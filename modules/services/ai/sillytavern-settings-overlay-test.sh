@@ -21,7 +21,7 @@ assert_jq() {
   local expr="$1"
   local file="$2"
   local msg="$3"
-  if ! jq -e --slurpfile overlay "$overlay_json" "$expr" "$file" >/dev/null; then
+  if ! jq -e --slurpfile overlay "$overlay_json" --slurpfile defaults "$default_file" "$expr" "$file" >/dev/null; then
     printf 'FAIL: %s\n' "$msg" >&2
     exit 1
   fi
@@ -42,13 +42,19 @@ assert_idempotent() {
 
 assert_jq '
   ($overlay[0]) as $expected
-  | .main_api == "openai"
+  | def forced($key; $fallback):
+      if ($expected.themePowerUser | type) == "object" and ($expected.themePowerUser | has($key)) then
+        $expected.themePowerUser[$key]
+      else
+        $fallback
+      end;
+  .main_api == "openai"
   and (has("seedPowerUser") | not)
   and (has("themePowerUser") | not)
   and (.oai_settings | contains($expected.oai_settings))
   and (.power_user | contains($expected.seedPowerUser))
-  and .power_user.theme == $expected.themePowerUser.theme
-  and .power_user.main_text_color == $expected.themePowerUser.main_text_color
+  and .power_user.theme == forced("theme"; $defaults[0].power_user.theme)
+  and .power_user.main_text_color == forced("main_text_color"; $defaults[0].power_user.main_text_color)
 ' "$target" "initial seed missed expected oai_settings, power_user RP defaults, or upstream defaults"
 
 assert_jq '
@@ -96,10 +102,16 @@ mv -f "${target}.tmp" "$target"
 
 assert_jq '
   ($overlay[0]) as $expected
-  | .customUserPref == "keep-me"
+  | def forced($key; $fallback):
+      if ($expected.themePowerUser | type) == "object" and ($expected.themePowerUser | has($key)) then
+        $expected.themePowerUser[$key]
+      else
+        $fallback
+      end;
+  .customUserPref == "keep-me"
   and .power_user.default_persona == "persona.png"
-  and .power_user.theme == $expected.themePowerUser.theme
-  and .power_user.main_text_color == $expected.themePowerUser.main_text_color
+  and .power_user.theme == forced("theme"; "Dark Lite")
+  and .power_user.main_text_color == forced("main_text_color"; "rgba(1, 2, 3, 1)")
   and .power_user.reasoning.auto_parse == false
   and .power_user.reasoning.separator == $expected.seedPowerUser.reasoning.separator
   and .main_api == "textgenerationwebui"
