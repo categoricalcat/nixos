@@ -96,7 +96,7 @@
         pkgs.nix-update # Swiss-knife for updating nix packages
         pkgs.nix-init # Generator for Nix packages from URLs
         pkgs.comma # Run software without installing it (, <pkg>)
-        pkgs.nvd # Package version diff tool for Nix store paths
+        pkgs.dix # Closure version diff tool for Nix store paths and generations
         pkgs.deploy-rs # Multi-profile NixOS deployment tool
         pkgs.fzf # Command-line fuzzy finder
         pkgs.git # Version control (needed for flakes/hooks on minimal hosts)
@@ -233,13 +233,12 @@
             "host-tree"
             "host-size"
             "host-diff"
-            "host-dead"
             "dns-warm"
             "host-why"
             "host-audit"
           ];
 
-      # Fleet maintenance helpers: both drive `nix`/`nh`/`gh`/`statix` on the
+      # Fleet maintenance helpers: both drive `nix`/`nh`/`gh` on the
       # repo, so they follow the rest of the dev tooling into the devshell.
       userScripts = [
         (pkgs.writeShellApplication {
@@ -248,10 +247,8 @@
           # pinning vanilla nix here would shadow it.
           runtimeInputs = [
             pkgs.coreutils
-            pkgs.deadnix
             pkgs.git
             pkgs.nh
-            pkgs.statix
             pkgs.util-linux
           ];
           text = builtins.readFile ../users/scripts/nix-sanity.sh;

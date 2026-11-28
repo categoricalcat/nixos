@@ -151,7 +151,7 @@ diff_closure() {
     "readlink -f /run/current-system || echo unknown")
 
   diff_out=$(ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"$target_ip" \
-    "export PATH=\"/run/current-system/sw/bin:\$PATH\"; if command -v nvd >/dev/null 2>&1; then nvd diff /run/current-system \"$new_system\"; elif [ -x \"$new_system/sw/bin/nvd\" ]; then \"$new_system/sw/bin/nvd\" diff /run/current-system \"$new_system\"; else nix store diff-closures /run/current-system \"$new_system\"; fi")
+    "export PATH=\"/run/current-system/sw/bin:\$PATH\"; if command -v dix >/dev/null 2>&1; then dix diff /run/current-system \"$new_system\"; elif [ -x \"$new_system/sw/bin/dix\" ]; then \"$new_system/sw/bin/dix\" diff /run/current-system \"$new_system\"; else nix store diff-closures /run/current-system \"$new_system\"; fi")
 
   printf '%s\n' "$diff_out"
   echo "::endgroup::"
@@ -164,7 +164,7 @@ diff_closure() {
       printf '| **Current System** | \140%s\140 |\n' "$current_system"
       printf '| **Target System** | \140%s\140 |\n' "$new_system"
       printf '| **Attic Cache** | Verified in \140%s\140 |\n\n' "${ATTIC_CACHE_NAME:-yi}"
-      printf '### Package Closure Diff (\140nvd\140)\n\n~~~text\n%s\n~~~\n\n' "$diff_out"
+      printf '### Package Closure Diff (\140dix\140)\n\n~~~text\n%s\n~~~\n\n' "$diff_out"
     } >>"$GITHUB_STEP_SUMMARY"
   fi
 }

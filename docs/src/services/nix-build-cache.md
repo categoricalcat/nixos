@@ -110,14 +110,13 @@ ______________________________________________________________________
 
 ## 5. Developer Shell Inspection Tools (`nix/devshell.nix`)
 
-Entering `nix develop` (both default and `.#sandbox`) launches the configured `zsh`, `starship`, TUI, and `git`/`delta` shell environment from `users/home/shell.nix` and `users/programs/git.nix`; that works even on minimal hosts without Home Manager. Besides the linters and the custom helper utilities/dev-AI wrappers (`nxd-agy`, `nxd-agent`, `nxd-opencode`, `seenix`, `diff-to-commit`, `lock-to-changelog`, `nixos-rebuild`, `git`, `neovim`), the shell carries the general CLI suite from `nix/cli-tools.nix` (e.g. `bat`, `ncdu`, `tree`, `fd`, `ripgrep`, archives) that no host installs system-wide, plus the network and container admin tools (e.g. `nmap`, `tcpdump`, `iftop`, `nethogs`, `iperf3`, `traceroute`, `ethtool`, `podman-compose`, `skopeo`, `dive`, `buildah`). The inspection scripts below are also on PATH:
+Entering `nix develop` (both default and `.#sandbox`) launches the configured `zsh`, `starship`, TUI, and `git`/`delta` shell environment from `users/home/shell.nix` and `users/programs/git.nix`; that works even on minimal hosts without Home Manager. Besides the unified formatter/linter gate (`nix fmt -- --fail-on-change` / `treefmt --fail-on-change`) and the custom helper utilities/dev-AI wrappers (`nxd-agy`, `nxd-agent`, `nxd-opencode`, `seenix`, `diff-to-commit`, `lock-to-changelog`, `nixos-rebuild`, `git`, `neovim`), the shell carries the general CLI suite from `nix/cli-tools.nix` (e.g. `bat`, `ncdu`, `tree`, `fd`, `ripgrep`, archives) that no host installs system-wide, plus the network and container admin tools (e.g. `nmap`, `tcpdump`, `iftop`, `nethogs`, `iperf3`, `traceroute`, `ethtool`, `podman-compose`, `skopeo`, `dive`, `buildah`). The inspection scripts below are also on PATH:
 
 | Command             | Purpose                                                                       |
 | ------------------- | ----------------------------------------------------------------------------- |
 | `host-tree <host>`  | Interactive visualizer for system closure dependencies using `nix-tree`       |
 | `host-size <host>`  | Lists the top 25 largest packages in a host's system closure                  |
-| `host-diff <host>`  | Compares package changes between current generation and new build using `nvd` |
-| `host-dead`         | Scans for dead code and statix linting warnings across the flake              |
+| `host-diff <host>`  | Compares package changes between current generation and new build using `dix` |
 | `dns-warm`          | Pre-warms the recursive Unbound DNS cache using top Majestic Million domains  |
 | `diff-to-commit`    | Generates AI commit messages from staged Git diffs                            |
 | `lock-to-changelog` | Generates AI patch notes from all updated inputs in `flake.lock`              |

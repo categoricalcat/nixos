@@ -47,8 +47,6 @@ fi
 HOST_NAME=${HOST:-$(hostname)}
 
 as_yi nix fmt
-as_yi statix check .
-as_yi deadnix --fail .
 nix run .#secrets
 as_yi git add .
 if "$check"; then

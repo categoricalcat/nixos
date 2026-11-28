@@ -80,7 +80,7 @@ in
         jq
         nodejs
         openssh
-        nvd
+        dix
         deploy-rs
         config.nix.package
         pkgs.attic-client
