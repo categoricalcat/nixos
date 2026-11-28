@@ -8,17 +8,10 @@ _: {
       pre-commit = {
         check.enable = true;
         settings.hooks = {
+          # treefmt already runs deadnix, nixf-diagnose, statix, and nixfmt via
+          # config.treefmt.build.wrapper (nix/treefmt.nix).
           treefmt.enable = true;
-          statix.enable = true;
-          deadnix.enable = true;
-
-          nixf-diagnose = {
-            enable = true;
-            name = "nixf-diagnose";
-            description = "Run nixf-diagnose to catch semantic errors";
-            entry = "${pkgs.nixf-diagnose}/bin/nixf-diagnose";
-            files = "\\.nix$";
-          };
+          gitleaks.enable = true;
 
           flake-check = {
             enable = false;

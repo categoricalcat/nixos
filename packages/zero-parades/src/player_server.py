@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 player_server.py — On-demand voiceover streaming server and minimal web player
 for Zero Parades: For Dead Spies.
@@ -6,10 +5,8 @@ for Zero Parades: For Dead Spies.
 
 import argparse
 import csv
-import functools
 import json
 import logging
-import os
 import sys
 import threading
 import urllib.parse
@@ -125,7 +122,7 @@ def load_dialogue_data(csv_path: Path, banks_dir: Path):
                     for s in fsb.samples:
                         c_id = s.name.split("-")[0]
                         voiced_card_keys.add((flow_id, c_id))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - isolate fsb5 decode failures per bank
                 logger.debug("Failed reading samples in %s: %s", bnk.name, e)
 
     logger.info(
@@ -213,7 +210,7 @@ def extract_audio_sample(flow_id: str, card_id: str) -> bytes | None:
                 if len(FSB_CACHE) > 50:
                     FSB_CACHE.pop(next(iter(FSB_CACHE)))
                 FSB_CACHE[flow_id] = fsb
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - isolate fsb5 parse failures per bank
                 logger.warning("Failed parsing bank %s: %s", bank_path.name, e)
                 return None
 
@@ -253,7 +250,7 @@ def extract_audio_sample(flow_id: str, card_id: str) -> bytes | None:
             AUDIO_BYTES_CACHE[cache_key] = audio_bytes
 
         return audio_bytes
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - isolate fsb5 rebuild failures per sample
         logger.warning(
             "Failed rebuilding sample %s in %s: %s",
             matched_sample.name,
@@ -261,6 +258,30 @@ def extract_audio_sample(flow_id: str, card_id: str) -> bytes | None:
             e,
         )
         return None
+
+
+def parse_byte_range(range_header: str, total: int) -> tuple[int, int] | None:
+    """Parse a single RFC 9110 byte range into inclusive (start, end) bounds."""
+    if total <= 0 or not range_header.startswith("bytes="):
+        return None
+    spec = range_header.removeprefix("bytes=").split(",", 1)[0].strip()
+    parts = spec.split("-")
+    if len(parts) != 2 or (not parts[0] and not parts[1]):
+        return None
+    try:
+        if not parts[0]:
+            suffix = int(parts[1])
+            if suffix <= 0:
+                return None
+            return (max(0, total - suffix), total - 1)
+        start = int(parts[0])
+        end = int(parts[1]) if parts[1] else total - 1
+    except ValueError:
+        return None
+    end = min(end, total - 1)
+    if start < 0 or start > end or start >= total:
+        return None
+    return (start, end)
 
 
 class PlayerRequestHandler(SimpleHTTPRequestHandler):
@@ -402,27 +423,22 @@ class PlayerRequestHandler(SimpleHTTPRequestHandler):
 
         # Check for HTTP Range requests from browser audio players
         range_header = self.headers.get("Range")
-        if range_header and range_header.startswith("bytes="):
-            try:
-                ranges = range_header.replace("bytes=", "").split("-")
-                start = int(ranges[0]) if ranges[0] else 0
-                end = int(ranges[1]) if ranges[1] else len(audio_bytes) - 1
-                end = min(end, len(audio_bytes) - 1)
-                chunk = audio_bytes[start : end + 1]
-                self.send_response(206)
-                self.send_header("Content-Type", "audio/ogg")
-                self.send_header(
-                    "Content-Range", f"bytes {start}-{end}/{len(audio_bytes)}"
-                )
-                self.send_header("Content-Length", str(len(chunk)))
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Cache-Control", "public, max-age=86400")
-                self.end_headers()
-                if not head_only:
-                    self.wfile.write(chunk)
-                return
-            except Exception:
-                pass
+        byte_range = (
+            parse_byte_range(range_header, len(audio_bytes)) if range_header else None
+        )
+        if byte_range is not None:
+            start, end = byte_range
+            chunk = audio_bytes[start : end + 1]
+            self.send_response(206)
+            self.send_header("Content-Type", "audio/ogg")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(audio_bytes)}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(chunk)
+            return
 
         self.send_response(200)
         self.send_header("Content-Type", "audio/ogg")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 extract_dialogue.py — Extract all original English dialogue text from Zero Parades.
 """
@@ -7,9 +6,9 @@ import argparse
 import csv
 import json
 import logging
-from datetime import datetime, timezone
-from pathlib import Path
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 try:
     import UnityPy
@@ -146,9 +145,7 @@ def run_extraction(bundle_path: Path, output_dir: Path, output_format: str) -> N
     env = UnityPy.load(str(bundle_path))
 
     chunk_asset_paths = [
-        k
-        for k in env.container.keys()
-        if "Assets/FELDRuntime/Scriptables/Main/Chunks/" in k
+        k for k in env.container if "Assets/FELDRuntime/Scriptables/Main/Chunks/" in k
     ]
     chunk_asset_paths.sort()
 
@@ -175,7 +172,7 @@ def run_extraction(bundle_path: Path, output_dir: Path, output_format: str) -> N
                 all_records.append(r)
                 spk = r["speaker"]
                 speaker_counts[spk] = speaker_counts.get(spk, 0) + 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - isolate UnityPy parse failures per chunk
             logger.warning("Failed to extract %s: %s", chunk_filename, e)
 
         if idx % 50 == 0 or idx == len(chunk_asset_paths):
@@ -233,7 +230,7 @@ def run_extraction(bundle_path: Path, output_dir: Path, output_format: str) -> N
         payload = {
             "metadata": {
                 "game": "Zero Parades: For Dead Spies",
-                "extracted_at": datetime.now(timezone.utc).isoformat(),
+                "extracted_at": datetime.now(UTC).isoformat(),
                 "source_bundle": str(bundle_path),
                 "total_chunks": len(chunk_asset_paths),
                 "chunk_types": chunk_type_counts,

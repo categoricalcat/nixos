@@ -28,7 +28,7 @@ ______________________________________________________________________
 
 ## Evidence Status
 
-- **Repository-verified 2026-11-22**: no impermanence input or module; `/` is Ext4 in [hardware.nix](../../hosts/yirukou/hardware.nix); `nixos-rebuild` is absent from `yirukou`'s closure (`system.disableInstallerTools = true`); `nginx` denies loopback via `restrictedProxyConfig`; sops runs as `sops-install-secrets.service`.
+- **Repository-verified 2026-11-22**: no impermanence input or module; `/` is Ext4 in [hardware.nix](../../../hosts/yirukou/hardware.nix); `nixos-rebuild` is absent from `yirukou`'s closure (`system.disableInstallerTools = true`); `nginx` denies loopback via `restrictedProxyConfig`; sops runs as `sops-install-secrets.service`.
 - **Input-verified 2026-11-22** against `/etc/nix/inputs`: bind mounts in a `fileSystems` entry are prefixed with `/sysroot` in the initrd and gain `x-systemd.requires-mounts-for=/sysroot/<depends>`; `utils.pathsNeededForBoot` includes `/var/log` and `/var/lib/nixos`; `findmnt` accepts one target per invocation; `nix flake lock --update-input` is deprecated under Lix 2.96.
 - **Live-host verified**: observations gathered on `yifuwuqi`, not `yirukou`. `yirukou` is `/` on `nvme0n1p2` Ext4 as of 2026-11-08; `tailscaled` active.
 - **Operational verification pending**: `yirukou` partition free space, `DynamicUser` paths, cache sizes, key staging, and every post-reboot acceptance check must be repeated in the maintenance window.
@@ -42,14 +42,14 @@ ______________________________________________________________________
    - `nvme0n1p2` (~239 GiB): Ext4 root, UUID `685d4cb2-aba3-44d5-b9ba-20a9692ff385`.
    - `nvme0n1p3` (~9 GiB): swap, UUID `29757075-8a2d-4171-af0f-1027608f9641`.
 1. **The store needs no migration.** Mounting `nvme0n1p2` at `/persist` moves the entire filesystem, so `<disk>/nix` becomes `/persist/nix`; every other absolute path (`<disk>/var/lib/tailscale`, `<disk>/etc/machine-id`) likewise reappears at the same relative location. `keys/` is the only directory whose path changes meaning, because the convention is `/persist/keys` while the disk path is `<disk>/persist/keys` (Decision 3).
-1. **Deployment lane** ([configuration.nix:25](../../hosts/yirukou/configuration.nix)): `system.disableInstallerTools = true`, so `nixos-rebuild` does not exist on the host. Deploys run from `yifuwuqi` via `deploy .#yirukou` (`nix/deploy.nix`) or `ci/deploy.sh`, both as root over key-based SSH. `sudo` is disabled fleet-wide.
-1. **Repository pre-alignment**: [keys.nix](../../secrets/keys.nix) defines `keysFolder = "/persist/keys"`; `modules/services/ssh` asserts the host key exists before `sshd` starts; [sops.nix](../../secrets/sops.nix) reads `defaultSopsFile` from the same folder and sets `useSystemdActivation = true`, producing **`sops-install-secrets.service`**.
+1. **Deployment lane** ([configuration.nix:25](../../../hosts/yirukou/configuration.nix)): `system.disableInstallerTools = true`, so `nixos-rebuild` does not exist on the host. Deploys run from `yifuwuqi` via `deploy .#yirukou` (`nix/deploy.nix`) or `ci/deploy.sh`, both as root over key-based SSH. `sudo` is disabled fleet-wide.
+1. **Repository pre-alignment**: [keys.nix](../../../secrets/keys.nix) defines `keysFolder = "/persist/keys"`; `modules/services/ssh` asserts the host key exists before `sshd` starts; [sops.nix](../../../secrets/sops.nix) reads `defaultSopsFile` from the same folder and sets `useSystemdActivation = true`, producing **`sops-install-secrets.service`**.
 1. **Monitoring that must survive**:
-   - `services.security-monitor` writes `${nodeTextfileDir}` = `/var/lib/prometheus-node-exporter/textfile` ([monitoring.nix](../../modules/addresses/monitoring.nix)) and keeps the NVD database in `/var/cache/vulnix` ([security-monitor/default.nix](../../modules/services/monitoring/security-monitor/default.nix)).
-   - The CVE scan's unowned-file sweep starts at `/` and uses `-xdev` ([cve-scan.sh:231](../../modules/services/monitoring/security-monitor/scripts/cve-scan.sh)).
+   - `services.security-monitor` writes `${nodeTextfileDir}` = `/var/lib/prometheus-node-exporter/textfile` ([monitoring.nix](../../../modules/addresses/monitoring.nix)) and keeps the NVD database in `/var/cache/vulnix` ([security-monitor/default.nix](../../../modules/services/monitoring/security-monitor/default.nix)).
+   - The CVE scan's unowned-file sweep starts at `/` and uses `-xdev` ([cve-scan.sh:231](../../../modules/services/monitoring/security-monitor/scripts/cve-scan.sh)).
    - Exporter state is otherwise `RuntimeDirectory`-only; `nginx` uses `/var/log/nginx`, `/var/cache/nginx`, `/var/lib/nginx`; `vector` is `DynamicUser` with `StateDirectory = vector`.
 1. **`DynamicUser` state**: AdGuardHome, kea and vector keep data in `/var/lib/private/<name>`; `/var/lib/<name>` is a systemd-managed symlink. Confirmed for AdGuardHome and vector on `yifuwuqi`; confirm kea on `yirukou` in Phase 2.
-1. **Generational rollback is time-boxed**: `boot.loader.systemd-boot.configurationLimit = 10` plus `nix.gc --delete-older-than 7d` ([configuration.nix:69](../../hosts/yirukou/configuration.nix)) means generation N-1 disappears about seven days after the cutover.
+1. **Generational rollback is time-boxed**: `boot.loader.systemd-boot.configurationLimit = 10` plus `nix.gc --delete-older-than 7d` ([configuration.nix:69](../../../hosts/yirukou/configuration.nix)) means generation N-1 disappears about seven days after the cutover.
 
 ______________________________________________________________________
 

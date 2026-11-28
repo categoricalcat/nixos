@@ -623,8 +623,8 @@ in
     in
     {
       checks = {
-        # A1: SUMMARY.md chapters (including plans) build cleanly via mdbook
-        # (internal markdown links would require mdbook-linkcheck).
+        # A1: SUMMARY.md chapters (including plans) build cleanly via mdbook;
+        # internal file/doc links are verified offline by `docs-links` below.
         docs = pkgs.runCommand "check-docs-build" { } ''
           ${lib.getExe (import ../docs/builder.nix { inherit pkgs; })} ${
             lib.fileset.toSource {
@@ -635,6 +635,30 @@ in
               ];
             }
           } "$out"
+        '';
+
+        # Offline link check across docs/src (SUMMARY.md uses mdbook `<>` group
+        # headings and is already checked by `docs` above). lychee builds its
+        # HTTP client even with --offline, so supply cacert over the sandbox's
+        # `/no-cert-file.crt` sentinel.
+        docs-links =
+          pkgs.runCommand "check-docs-links"
+            {
+              SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+            }
+            ''
+              ${lib.getExe pkgs.lychee} --offline --no-progress \
+                --root-dir ${self} \
+                --exclude-path ${self}/docs/src/SUMMARY.md \
+                ${self}/docs/src
+              touch "$out"
+            '';
+
+        # Scan the tracked flake tree for leaked secrets (pre-commit's gitleaks
+        # hook scans only staged diffs on local commits).
+        secrets-leak = pkgs.runCommand "check-secrets-leak" { } ''
+          ${lib.getExe pkgs.gitleaks} dir --no-banner --redact ${self}
+          touch "$out"
         '';
 
         # A3: the ai-gate behavior matrix (modules/services/ssh/scripts/).

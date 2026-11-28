@@ -18,6 +18,8 @@
         pkgs.nix-inspect
       ];
 
+      # Wrap pkgs.nixos-rebuild so its propagatedBuildInputs (vanilla pkgs.nix)
+      # do not leak onto mkShell PATH and shadow the host's Lix.
       nixosRebuildWrapper = pkgs.writeShellApplication {
         name = "nixos-rebuild";
         text = ''
@@ -53,6 +55,7 @@
         unfreePkgs.cursor-cli
         pkgs.gcc
         pkgs.gh
+        pkgs.ghorg
         pkgs.gnumake
         unfreePkgs.k6
         pkgs.kubectl
@@ -96,6 +99,8 @@
         pkgs.nix-update # Swiss-knife for updating nix packages
         pkgs.nix-init # Generator for Nix packages from URLs
         pkgs.comma # Run software without installing it (, <pkg>)
+        pkgs.nix-index # Index nixpkgs files for comma / nix-locate
+        pkgs.nix-diff # Explain why two Nix derivations differ
         pkgs.dix # Closure version diff tool for Nix store paths and generations
         pkgs.deploy-rs # Multi-profile NixOS deployment tool
         pkgs.fzf # Command-line fuzzy finder
@@ -238,31 +243,6 @@
             "host-audit"
           ];
 
-      # Fleet maintenance helpers: both drive `nix`/`nh`/`gh` on the
-      # repo, so they follow the rest of the dev tooling into the devshell.
-      userScripts = [
-        (pkgs.writeShellApplication {
-          name = "nix-sanity";
-          # No `pkgs.nix`: the devshell already put the host's Lix on PATH, and
-          # pinning vanilla nix here would shadow it.
-          runtimeInputs = [
-            pkgs.coreutils
-            pkgs.git
-            pkgs.nh
-            pkgs.util-linux
-          ];
-          text = builtins.readFile ../users/scripts/nix-sanity.sh;
-        })
-        (pkgs.writeShellApplication {
-          name = "gh-backup";
-          runtimeInputs = [
-            pkgs.gh
-            pkgs.git
-          ];
-          text = builtins.readFile ../users/scripts/gh-backup-repos.sh;
-        })
-      ];
-
       nxdShell = pkgs.mkShell {
         packages =
           rustPkgs
@@ -271,10 +251,23 @@
           ++ (builtins.attrValues wrappers)
           ++ [
             nixosRebuildWrapper
+            # Fleet maintenance helper: drives `nix`/`nh` on the repo, so it follows
+            # the rest of the dev tooling into the devshell.
+            (pkgs.writeShellApplication {
+              name = "nix-sanity";
+              # No `pkgs.nix`: the devshell already put the host's Lix on PATH, and
+              # pinning vanilla nix here would shadow it.
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.git
+                pkgs.nh
+                pkgs.util-linux
+              ];
+              text = builtins.readFile ../users/scripts/nix-sanity.sh;
+            })
             (pkgs.callPackage ../packages/dev-certs { })
           ]
           ++ devPkgs
-          ++ userScripts
           ++ repoScripts;
         shellHook = ''
           # Keep `pkgs.neovim` off the front of PATH: prepending plain neovim

@@ -8,82 +8,21 @@ let
   keys = import ../../secrets/keys.nix;
   colors = import ../../modules/theme.nix;
 
-  # Color helpers for theme-derived delta backgrounds.
-  hexToDec =
-    hex:
-    let
-      mapping = {
-        "0" = 0;
-        "1" = 1;
-        "2" = 2;
-        "3" = 3;
-        "4" = 4;
-        "5" = 5;
-        "6" = 6;
-        "7" = 7;
-        "8" = 8;
-        "9" = 9;
-        "a" = 10;
-        "b" = 11;
-        "c" = 12;
-        "d" = 13;
-        "e" = 14;
-        "f" = 15;
-        "A" = 10;
-        "B" = 11;
-        "C" = 12;
-        "D" = 13;
-        "E" = 14;
-        "F" = 15;
-      };
-      c1 = builtins.substring 0 1 hex;
-      c2 = builtins.substring 1 1 hex;
-    in
-    mapping.${c1} * 16 + mapping.${c2};
-
-  decToHex =
-    dec:
-    let
-      mapping = [
-        "0"
-        "1"
-        "2"
-        "3"
-        "4"
-        "5"
-        "6"
-        "7"
-        "8"
-        "9"
-        "a"
-        "b"
-        "c"
-        "d"
-        "e"
-        "f"
-      ];
-      val1 = builtins.elemAt mapping (dec / 16);
-      val2 = builtins.elemAt mapping (dec - (dec / 16 * 16));
-    in
-    val1 + val2;
-
-  mixChannel =
-    bg: fg: ratio:
-    (bg * (100 - ratio) + fg * ratio) / 100;
-
+  # Blend two 6-digit hex colors (ratio in 0..100 towards fg) for theme-derived delta backgrounds.
   blend =
     bgHex: fgHex: ratio:
     let
-      bgR = hexToDec (builtins.substring 0 2 bgHex);
-      bgG = hexToDec (builtins.substring 2 2 bgHex);
-      bgB = hexToDec (builtins.substring 4 2 bgHex);
-      fgR = hexToDec (builtins.substring 0 2 fgHex);
-      fgG = hexToDec (builtins.substring 2 2 fgHex);
-      fgB = hexToDec (builtins.substring 4 2 fgHex);
+      mix =
+        offset:
+        let
+          bg = lib.fromHexString (builtins.substring offset 2 bgHex);
+          fg = lib.fromHexString (builtins.substring offset 2 fgHex);
+        in
+        lib.toLower (
+          lib.fixedWidthString 2 "0" (lib.toHexString ((bg * (100 - ratio) + fg * ratio) / 100))
+        );
     in
-    "${decToHex (mixChannel bgR fgR ratio)}${decToHex (mixChannel bgG fgG ratio)}${
-      decToHex (mixChannel bgB fgB ratio)
-    }";
+    "${mix 0}${mix 2}${mix 4}";
 
   minusBg = blend colors.base00 colors.base08 28;
   minusBgEmph = blend colors.base00 colors.base08 42;

@@ -75,7 +75,15 @@
             enable = true;
             settings.formatting.align_comments = false;
           };
-          ruff-format.enable = true;
+          actionlint.enable = true;
+          ruff-check = {
+            enable = true;
+            priority = 1;
+          };
+          ruff-format = {
+            enable = true;
+            priority = 2;
+          };
           # mdformat owns Markdown; yamlfmt owns YAML. Prettier's defaults include both.
           prettier = {
             enable = true;
@@ -88,6 +96,15 @@
           };
         };
         settings.formatter = {
+          actionlint.options = [
+            "-config-file"
+            "${(pkgs.formats.yaml { }).generate "actionlint.yaml" {
+              self-hosted-runner.labels = [ "native" ];
+            }}"
+            # Forgejo Actions accepts full repository URLs in `uses:`.
+            "-ignore"
+            ''specifying action "https://github\.com/''
+          ];
           # Upstream statix program only runs `statix check`; wrap `fix` + `check` for treefmt.
           statix.command = lib.mkForce (
             pkgs.writeShellApplication {

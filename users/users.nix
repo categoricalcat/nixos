@@ -151,8 +151,8 @@ in
     systemPackages = lib.optional (config.services.opencode.enable or false) (
       # Read-only mesh access lane: the opencode systemd unit runs as yi but
       # does not see home-manager's ~/.nix-profile/bin, so this must be a
-      # system package rather than a devshell one. `nix-sanity` and `gh-backup`
-      # are repo tools and live in `nix develop`.
+      # system package rather than a devshell one. `nix-sanity` is a repo tool
+      # and lives in `nix develop`.
       pkgs.writeShellApplication {
         name = "ai-ssh";
         runtimeInputs = [ pkgs.coreutils ];

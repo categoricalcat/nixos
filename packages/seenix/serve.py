@@ -6,6 +6,7 @@ import shutil
 import signal
 import sys
 import urllib.parse
+from typing import ClassVar
 
 site_dir, closure_json = sys.argv[1], sys.argv[2]
 # The shell EXIT trap dies at exec; the interpreter owns cleanup from here on.
@@ -18,7 +19,7 @@ signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
 class Handler(http.server.SimpleHTTPRequestHandler):
     # The default translate_path (unquote + normpath + segment filter) is
     # traversal-safe; never override it.
-    extensions_map = {
+    extensions_map: ClassVar[dict[str, str]] = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".js": "text/javascript",
         ".json": "application/json",
