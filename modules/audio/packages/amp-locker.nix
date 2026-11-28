@@ -24,7 +24,7 @@ stdenv.mkDerivation {
   # S3 publishes no checksum; trust-on-first-use
   src = fetchurl {
     url = "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/AmpLockerLinux.zip";
-    hash = "sha256-xMKDM593Mbw6P8sKDMJMcTdnsOwLgc68CgqUDwBVYAY=";
+    hash = "sha256-DgzZZ4X/3eWdPAHVEUvcm4H3J+zurZF0xgdPi3Lh18w=";
   };
   # The zip has no top-level folder
   sourceRoot = ".";

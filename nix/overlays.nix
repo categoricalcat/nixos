@@ -95,5 +95,16 @@
         '')
       ];
     });
+
+    # CMake 4.5 rejects `source_group(<name> <dir> FILES ...)` (bundled NeuralAudio,
+    # NeuralAmpModelerCore, AudioDSPTools): the legacy form takes a regex or FILES,
+    # not both. Grouping only affects IDE projects, so drop the stray directory.
+    # Drop once pkgs.neural-amp-modeler-lv2 is past 0.2.3 and configures with CMake 4.5.
+    neural-amp-modeler-lv2 = prev.neural-amp-modeler-lv2.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        grep -rlZ --include=CMakeLists.txt 'source_group(' . \
+          | xargs -0 sed -E -i '/source_group\(TREE /!s/source_group\(([^ ]+) \$\{CMAKE_CURRENT_SOURCE_DIR\} FILES/source_group(\1 FILES/'
+      '';
+    });
   })
 ]
