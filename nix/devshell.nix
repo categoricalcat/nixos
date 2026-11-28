@@ -120,7 +120,7 @@
             home = {
               username = "devshell";
               homeDirectory = "/nonexistent-devshell-home";
-              stateVersion = "26.05";
+              stateVersion = "26.11";
             };
             manual.manpages.enable = lib.mkForce false;
             xdg.mime.enable = lib.mkForce false;

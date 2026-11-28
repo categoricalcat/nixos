@@ -25,6 +25,8 @@ in
   musnix = {
     enable = true;
     rtcqs.enable = true;
+    # PREEMPT_RT targets the deadline jitter that sets the xrun floor; rebuilds the kernel.
+    kernel.realtime = true;
     rtirq = {
       enable = true;
       # USB first so the Scarlett's xhci_hcd IRQ thread (95..90) outranks
@@ -46,12 +48,17 @@ in
     extraConfig = {
       pipewire."10-low-latency" = {
         "context.properties" = {
-          "default.clock.rate" = 96000;
+          "default.clock.rate" = 48000;
           "default.clock.allowed-rates" = rates;
-          # 512 @ 96k ≈ 5.33 ms; keep non-power-of-two quanta unrounded if tuned.
-          "default.clock.quantum" = 512;
-          "default.clock.min-quantum" = 512;
-          "default.clock.max-quantum" = 512;
+          # PipeWire scales the quantum with the graph rate, so latency in ms is
+          # rate-invariant (128 @ 48k = 256 @ 96k = 2.67 ms). The xrun floor is
+          # per-ms and CPU-load dependent: with the Scarlett 4i4 + REAPER project
+          # (60 s xrun counts) 48k holds 128 (7), but 112 → 37, 96 → 37, 88 → 123;
+          # 96k only held 448 (4.67 ms), 416 → 17, 256 → ~80. Re-measure after
+          # changing the project. Keep non-power-of-two quanta unrounded.
+          "default.clock.quantum" = 128;
+          "default.clock.min-quantum" = 128;
+          "default.clock.max-quantum" = 128;
           "clock.power-of-two-quantum" = false;
         };
       };

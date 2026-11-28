@@ -152,11 +152,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795861364,
-        "narHash": "sha256-f7iu5/m+ySEEV/3m+a5FNM56/gu2Rcemo5CCzL2ZGGE=",
+        "lastModified": 1795880683,
+        "narHash": "sha256-s0t7ycsSj/a6YUIVrHodAX1SzZA4RJOw9kCF15KUQoA=",
         "owner": "AvengeMedia",
         "repo": "DankMaterialShell",
-        "rev": "f83a78f2cefb4e9c79550fe0449cd548f1e33a95",
+        "rev": "f23d5adaa4fa813d7fefea82165a5bcf98a7406d",
         "type": "github"
       },
       "original": {
@@ -719,11 +719,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1795546490,
-        "narHash": "sha256-35vVm59QE15oPhDJ2y2J03w+h/4XTMJvvDMP3zRSrY0=",
-        "rev": "58d0d3e9d527ca7263be6a45d1f86eacdc700dab",
+        "lastModified": 1795761588,
+        "narHash": "sha256-ezVcMHqgm9JpcUJTp2LqhdBJ52vlvU2Xkl9SobPzJFk=",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-26.11pre1129576.58d0d3e9d527/nixexprs.tar.zst?lastModified=1795546490&rev=58d0d3e9d527ca7263be6a45d1f86eacdc700dab"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1131287.78cc855faf43/nixexprs.tar.zst?lastModified=1795761588&rev=78cc855faf4382e44b781c23bf9f456b924ef0e2"
       },
       "original": {
         "type": "tarball",
