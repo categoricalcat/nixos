@@ -253,7 +253,7 @@ atticd-atticadm make-token \
 
 ### Attic Bootstrap (After Database Resets)
 
-When resetting the database, the Attic caches are destroyed. You must manually recreate the admin token, cache, and push tokens before `attic-watch-store` or CI can push:
+When resetting the database, the Attic caches are destroyed. You must manually recreate the admin token, cache, and push tokens before `attic-closure-keeper` or CI can push:
 
 1. **Generate a new admin token (as root on yifuwuqi):**
 

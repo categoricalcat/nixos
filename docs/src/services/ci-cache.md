@@ -26,7 +26,6 @@ say "update the address" or "change the public key", here is where each value li
 | Forgejo configuration            | `modules/services/forgejo.nix`                                                |
 | Forgejo Actions runner           | `modules/services/forgejo-runner.nix`                                         |
 | Attic server                     | `modules/services/attic/server.nix`                                           |
-| Attic watch-store push           | `modules/services/attic/watch-store.nix`                                      |
 | Attic closure keeper             | `modules/services/attic/closure-keeper.nix`                                   |
 | Reverse proxy (nginx)            | `modules/services/nginx-proxy.nix`                                            |
 | Cache substituter + public key   | `modules/services/attic/client.nix` (imported via `modules/nix-settings.nix`) |
@@ -42,12 +41,12 @@ After deployment the endpoints resolve as:
 
 SOPS secrets in `secrets/secrets.yaml`:
 
-| Secret                        | Purpose                                  | How to obtain                                                        |
-| ----------------------------- | ---------------------------------------- | -------------------------------------------------------------------- |
-| `tokens/github-runner-nixos`  | Registers the self-hosted GitHub runner  | GitHub Repo Settings -> Actions -> Runners -> New self-hosted runner |
-| `tokens/attic-server-jwt-env` | Attic server JWT signing secret env file | See [Generate SOPS Secrets](#generate-sops-secrets)                  |
-| `tokens/attic-push-token`     | Token used by `attic-watch-store`        | See [Attic Bootstrap](#attic-bootstrap)                              |
-| `tokens/forgejo-runner`       | Forgejo runner registration token        | Forgejo Admin -> Actions -> Runners                                  |
+| Secret                        | Purpose                                     | How to obtain                                                        |
+| ----------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| `tokens/github-runner-nixos`  | Registers the self-hosted GitHub runner     | GitHub Repo Settings -> Actions -> Runners -> New self-hosted runner |
+| `tokens/attic-server-jwt-env` | Attic server JWT signing secret env file    | See [Generate SOPS Secrets](#generate-sops-secrets)                  |
+| `tokens/attic-push-token`     | Token used by `attic-closure-keeper` and CI | See [Attic Bootstrap](#attic-bootstrap)                              |
+| `tokens/forgejo-runner`       | Forgejo runner registration token           | Forgejo Admin -> Actions -> Runners                                  |
 
 GitHub Actions repository secrets:
 
@@ -161,7 +160,7 @@ Actions repository secrets as `FORGEJO_TOKEN`.
 Check services on `yifuwuqi`:
 
 ```bash
-systemctl status forgejo forgejo-runner-yifuwuqi atticd attic-watch-store attic-closure-keeper.timer github-runner-nixos
+systemctl status forgejo forgejo-runner-yifuwuqi atticd attic-closure-keeper.timer github-runner-nixos
 ```
 
 Check the cache endpoint from a mesh host:

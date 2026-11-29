@@ -39,19 +39,23 @@ concurrency:
   group: cd-deploy
   cancel-in-progress: false
 
+env:
+  CLICOLOR_FORCE: "1"
+  FORCE_COLOR: "1"
+  NIX_CONFIG: "log-format = raw-with-logs"
+
 jobs:
   deploy:
     name: "Preflight & Activate (${{ inputs.action }})"
     runs-on: native
     timeout-minutes: 120
-    env:
-      CLICOLOR_FORCE: "1"
-      FORCE_COLOR: "1"
     steps:
       # Loopback: the public hostname sits behind the Authelia gate.
+      # fetch-depth: 2 gives lock-to-changelog.sh access to HEAD~1:flake.lock.
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           github-server-url: http://127.0.0.1:24200
+          fetch-depth: 2
 
       - name: Resolve target hosts
         id: targets
@@ -70,10 +74,12 @@ jobs:
 
           printf 'Target hosts: %s\n' "${TARGETS[*]}"
           echo "hosts=${TARGETS[*]}" >> "$GITHUB_OUTPUT"
+          echo "DEPLOY_STATE_FILE=${RUNNER_TEMP:-/tmp}/deploy-${GITHUB_RUN_ID:-$$}.json" >> "$GITHUB_ENV"
 
       # Each step only gets the hosts that passed the previous one: a failing host fails
       # the run without holding back the rest. Forgejo drops the outputs of failed jobs,
-      # so preflight and activation must share one job.
+      # so preflight and activation must share one job. DEPLOY_STATE_FILE passes resolved
+      # store paths across steps so preflight never re-evaluates the flake.
       - id: gate
         run: ci/deploy.sh gate ${{ steps.targets.outputs.hosts }}
 

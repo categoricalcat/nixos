@@ -10,7 +10,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 echo "Stopping Attic services..."
-systemctl stop attic-watch-store.service attic-closure-keeper.timer attic-closure-keeper.service atticd.service
+systemctl stop attic-closure-keeper.timer attic-closure-keeper.service atticd.service
 
 echo "Truncating object, NAR, and chunk metadata in PostgreSQL..."
 runuser -u postgres -- psql -d atticd -c "TRUNCATE TABLE object, nar, chunk, chunkref CASCADE;"
@@ -22,7 +22,7 @@ if test -d /var/lib/private/atticd/storage; then
 fi
 
 echo "Starting Attic services..."
-systemctl start atticd.service attic-watch-store.service attic-closure-keeper.timer
+systemctl start atticd.service attic-closure-keeper.timer
 
 echo "Waiting for Attic daemon to be ready..."
 for _ in {1..30}; do

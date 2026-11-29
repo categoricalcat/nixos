@@ -70,7 +70,6 @@ in
 
   units = {
     yifuwuqi = {
-      attic-watch-store = { };
       cadvisor = {
         minus = [
           "CapabilityBoundingSet"

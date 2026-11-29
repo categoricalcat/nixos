@@ -120,7 +120,6 @@ ______________________________________________________________________
 ### 4.1 Attic Binary Cache
 
 - **Attic Server (`atticd`)**: Binds `127.0.0.1:24203` behind the local ingress (`attic.aset.love`), PostgreSQL backend, SOPS JWT authentication, chunk sizes 16KB–1MB (avg 256KB), daily garbage collection.
-- **Attic Watch-Store (`attic-watch-store.service`)**: Daemon running under user `nix-builder` that watches `/nix/store` and pushes new paths in real time (`-j 10`) via `http://127.0.0.1:24203`.
 - **Attic Closure-Keeper (`attic-closure-keeper.timer`)**: Runs every 15 minutes to guarantee all `-nixos-system-` closures are pinned and pushed.
 
 ### 4.2 Git Forge & Actions Runners

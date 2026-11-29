@@ -28,4 +28,4 @@ jobs:
         env:
           AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
           AUTO_MAINTENANCE_TOKEN: ${{ secrets.AUTO_MAINTENANCE_TOKEN }}
-        run: ci/auto-maintenance.sh
+        run: bash ci/auto-maintenance.sh

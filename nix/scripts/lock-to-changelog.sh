@@ -14,6 +14,11 @@ elif git diff --name-only | grep -q "^flake.lock$"; then
   old="HEAD:flake.lock"
 fi
 
+if ! git rev-parse --verify "${old%%:*}" >/dev/null 2>&1; then
+  echo "No parent commit available for ${old%%:*}; skipping flake.lock diff."
+  exit 0
+fi
+
 # 2. Extract changed inputs and fetch commit logs
 summary=""
 while IFS=$'\t' read -r name owner repo old_rev new_rev; do
@@ -71,4 +76,6 @@ fi
 
 # 4. Output
 printf '%s\n' "$changelog"
-[ "${GITHUB_STEP_SUMMARY:-}" != "" ] && printf '\n%s\n' "$changelog" >>"$GITHUB_STEP_SUMMARY"
+if [ "${GITHUB_STEP_SUMMARY:-}" != "" ] && [ "${FORGEJO_ACTIONS:-}" != "true" ] && [ "${GITEA_ACTIONS:-}" != "true" ]; then
+  printf '\n%s\n' "$changelog" >>"$GITHUB_STEP_SUMMARY"
+fi

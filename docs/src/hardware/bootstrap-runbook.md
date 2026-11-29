@@ -208,8 +208,7 @@ attic login local http://127.0.0.1:24203 <admin-token>
 # 2. Create the default binary cache
 attic cache create yi --public --priority 38
 
-# 3. Verify watch-store and closure-keeper units
-systemctl status attic-watch-store.service
+# 3. Verify closure-keeper unit
 systemctl status attic-closure-keeper.timer
 ```
 

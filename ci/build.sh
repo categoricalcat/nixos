@@ -8,7 +8,10 @@ set -euo pipefail
 #   build <item>  — build one evaluated derivation (clean logs) and push to Attic
 #   finalize      — pin GC roots on develop/auto-maintenance and print summary
 
-export NIX_CONFIG="log-format = raw-with-logs"$'\n'"${NIX_CONFIG:-}"
+case "${NIX_CONFIG:-}" in
+*log-format*) ;;
+*) export NIX_CONFIG="log-format = raw-with-logs"$'\n'"${NIX_CONFIG:-}" ;;
+esac
 
 GREEN=$'\033[1;32m'
 RED=$'\033[1;31m'
@@ -271,6 +274,26 @@ push_missing_eval_drvs() {
   push_to_attic each "eval derivations (${#missing[@]})" "${missing[@]}"
 }
 
+# Forgejo returns 404 on UpdateStepSummary and prints a discard warning; skip it there.
+can_write_summary() {
+  [ "${GITHUB_STEP_SUMMARY:-}" != "" ] && [ "${FORGEJO_ACTIONS:-}" != "true" ] && [ "${GITEA_ACTIONS:-}" != "true" ]
+}
+
+# Persist clean-HEAD host eval results for 24h so cd.yml skips preflight re-eval.
+write_eval_cache() {
+  local jobs="$1" sha cache_dir="$STATE_BASE/ci-eval-cache"
+  sha=$(git rev-parse HEAD 2>/dev/null || true)
+  [ "$sha" != "" ] && [ "$(git status --porcelain 2>/dev/null || true)" = "" ] || return 0
+  mkdir -p "$cache_dir"
+  find "$cache_dir" -mindepth 1 -maxdepth 1 -mmin +1440 -delete 2>/dev/null || true
+  jq -cs '
+    map(select(.error == null and (.attr | startswith("nixos-")) and (.outputs.out // "") != ""))
+    | map({key: (.attr | ltrimstr("nixos-")), value: {toplevel: .outputs.out, drvPath: .drvPath}})
+    | from_entries
+  ' "$jobs" >"$cache_dir/${sha}.json.tmp"
+  mv "$cache_dir/${sha}.json.tmp" "$cache_dir/${sha}.json"
+}
+
 emit_eval_outputs() {
   local jobs="$RUN_DIR/jobs.jsonl" items_json item_count summary_line
   items_json=$(jq -cs '
@@ -296,11 +319,11 @@ emit_eval_outputs() {
     printf 'items=%s\nhas_items=%s\nrun_dir=%s\n' "$items_json" "$has_items" "$RUN_DIR" >>"$GITHUB_OUTPUT"
   fi
 
-  [ "${GITHUB_STEP_SUMMARY:-}" != "" ] || return 0
+  can_write_summary || return 0
   local sha="${GITHUB_SHA:-unknown}"
   {
     printf '| Field | Value |\n| :--- | :--- |\n'
-    printf '| **Runner** | \140%s\140 |\n' "$(hostname)"
+    printf '| **Runner** | \140%s\140 |\n' "$(uname -n)"
     printf '| **Eval Mode** | \140%s\140 |\n' "$EVAL_MODE"
     printf '| **Remote Builder** | \140yitaishi (%s jobs, speed %s vs %s)\140 |\n' "$1" "$2" "$3"
     printf '| **Commit** | \140%s\140 (\140%s\140) |\n' "${sha:0:7}" "${REF_NAME:-unknown}"
@@ -345,7 +368,7 @@ cmd_eval() {
     printf '%s✔ yitaishi online%s (%s:%s) — eval ratio %s:%s\n' \
       "$GREEN" "$RESET" "$remote_host" "$remote_port" "$remote_speed" "$local_speed"
   else
-    printf '%s• yitaishi offline or key absent%s — evaluating 100%% locally on %s\n' "$DIM" "$RESET" "$(hostname)"
+    printf '%s• yitaishi offline or key absent%s — evaluating 100%% locally on %s\n' "$DIM" "$RESET" "$(uname -n)"
   fi
 
   local attrs_json split_json remote_attrs_json
@@ -364,6 +387,7 @@ cmd_eval() {
     eval_all_local "${all_attrs[@]}"
   fi
   push_missing_eval_drvs
+  write_eval_cache "$RUN_DIR/jobs.jsonl"
   emit_eval_outputs "$remote_jobs" "$remote_speed" "$local_speed"
 }
 
@@ -395,7 +419,7 @@ cmd_build() {
   if probe_remote "$remote_host" "$remote_port"; then
     printf '%s✔ yitaishi online%s — using /etc/nix/machines remote builder\n' "$GREEN" "$RESET"
   else
-    printf '%s• yitaishi offline%s — building locally on %s\n' "$DIM" "$RESET" "$(hostname)"
+    printf '%s• yitaishi offline%s — building locally on %s\n' "$DIM" "$RESET" "$(uname -n)"
     builder_args=(--option builders "")
   fi
 
@@ -497,7 +521,7 @@ cmd_finalize() {
     done
   )
   printf '%s\n' "$table"
-  if [ "${GITHUB_STEP_SUMMARY:-}" != "" ]; then
+  if can_write_summary; then
     printf '%s\n' "$table" >>"$GITHUB_STEP_SUMMARY"
   fi
 }

@@ -40,7 +40,6 @@
     ../../modules/services/firecrawl.nix
     ../../modules/services/opencode.nix
     ../../modules/services/attic/server.nix
-    ../../modules/services/attic/watch-store.nix
     ../../modules/services/attic/closure-keeper.nix
     ../../modules/services/arr
     ../../modules/services/pinepods.nix

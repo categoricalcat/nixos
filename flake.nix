@@ -16,11 +16,37 @@
         version = "27.05";
         homeVersion = "26.11";
       };
+
+      # Temporary 27.05 transition overrides: nixpkgs unstable rolled to 27.05
+      # ahead of home-manager, nixvim, and stylix (26.11). Overlays only
+      # transform `pkgs` and cannot suppress module-level release checks
+      # (HM/nixvim read `lib.trivial.release` from `inputs.nixpkgs.lib`; stylix
+      # compares `config.system.nixos.release`). Remove this block once upstream tags 27.05.
+      releaseCheckOverrides = {
+        hm.home.enableNixpkgsReleaseCheck = false;
+        nixvim.programs.nixvim.version.enableNixpkgsReleaseCheck = false;
+        stylix.stylix.enableReleaseChecks = false;
+      };
+      hmModules = [
+        home-manager.nixosModules.home-manager
+        {
+          home-manager.sharedModules = [
+            releaseCheckOverrides.hm
+            releaseCheckOverrides.nixvim
+          ];
+        }
+      ];
+      stylixModules = [
+        stylix.nixosModules.stylix
+        releaseCheckOverrides.stylix
+      ];
     in
     # https://flake.parts/module-arguments.html
     flake-parts.lib.mkFlake { inherit inputs; } (
       { self, ... }:
       {
+        _module.args.hmReleaseCheckOverride = releaseCheckOverrides.hm;
+
         imports = [
           inputs.treefmt-nix.flakeModule
           inputs.git-hooks.flakeModule
@@ -49,6 +75,8 @@
             modules = [
               ./users/home/yijia.nix
               { home.stateVersion = global.homeVersion; }
+              releaseCheckOverrides.hm
+              releaseCheckOverrides.nixvim
             ];
           };
 
@@ -69,27 +97,30 @@
                 };
             in
             {
-              yixiaoqing = mkNixosHost "yixiaoqing" [
-                home-manager.nixosModules.home-manager
-                stylix.nixosModules.stylix
-              ];
-              yitaishi = mkNixosHost "yitaishi" [
-                home-manager.nixosModules.home-manager
-                stylix.nixosModules.stylix
-                inputs.chaotic.nixosModules.default
-                inputs.musnix.nixosModules.musnix
-                inputs.lanzaboote.nixosModules.lanzaboote
-              ];
-              yifuwuqi = mkNixosHost "yifuwuqi" [
-                home-manager.nixosModules.home-manager
-                stylix.nixosModules.stylix
-                inputs.chaotic.nixosModules.default
-              ];
+              yixiaoqing = mkNixosHost "yixiaoqing" (hmModules ++ stylixModules);
+              yitaishi = mkNixosHost "yitaishi" (
+                hmModules
+                ++ stylixModules
+                ++ [
+                  inputs.chaotic.nixosModules.default
+                  inputs.musnix.nixosModules.musnix
+                  inputs.lanzaboote.nixosModules.lanzaboote
+                ]
+              );
+              yifuwuqi = mkNixosHost "yifuwuqi" (
+                hmModules
+                ++ stylixModules
+                ++ [
+                  inputs.chaotic.nixosModules.default
+                ]
+              );
               yirukou = mkNixosHost "yirukou" [ ];
-              yichuang = mkNixosHost "yichuang" [
-                home-manager.nixosModules.home-manager
-                nixos-wsl.nixosModules.default
-              ];
+              yichuang = mkNixosHost "yichuang" (
+                hmModules
+                ++ [
+                  nixos-wsl.nixosModules.default
+                ]
+              );
             };
         };
 
@@ -142,10 +173,7 @@
     # default mesa-git driver set.
     chaotic.url = "github:chaotic-cx/nyx/nyxpkgs-unstable";
 
-    flake-parts = {
-      url = "github:hercules-ci/flake-parts";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    flake-parts.url = "github:hercules-ci/flake-parts";
 
     deploy-rs = {
       url = "github:serokell/deploy-rs";

@@ -1,4 +1,9 @@
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  hmReleaseCheckOverride ? { },
+  ...
+}:
 {
   perSystem =
     {
@@ -121,6 +126,7 @@
           inputs.sops-nix.homeManagerModules.sops
           ../users/home/shell.nix
           ../users/programs/git.nix
+          hmReleaseCheckOverride
           {
             home = {
               username = "devshell";
