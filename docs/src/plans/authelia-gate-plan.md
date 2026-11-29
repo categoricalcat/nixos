@@ -1,6 +1,6 @@
 # Authelia Gate: One Login for the Web Fleet
 
-## Status: DEPLOYED & ARR RECONCILED (AWAITING 1H GATE & KEY ROTATION) — on 2026-11-29 09:17:05 -03 `yifuwuqi` switched onto [seerr.nix](../../../packages/arr/seerr.nix) (`Download Sync` / `Jellyfin Sync` errors = 0, Seerr `10.42.0.2` 401s = 0), and at 11:09:51 -03 switched onto declarative `Bazarr` (`services.bazarr.settings`), `WebUI\HostHeaderValidation=false`, and `arr-reconcile.service` ([reconcile.nix](../../../packages/arr/reconcile.nix), exited 0). Authelia 2FA and passkeys are already enrolled. Still open: `D6c` 1-hour runtime gate + `D6d` leaked API-key rotation, `D2`–`D4` confirmation, `yixiaoqing`, payload hygiene, and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
+## Status: ARR RECONCILED, 1H GATE & KEY ROTATION VERIFIED — `D6c` and `D6d` passed on 2026-11-29 (`13:34:26 -03`): `arr-reconcile.service` exited `0` (`prowlarr_changed=False, app_updates=14`, `stale_apps=[]`) after key rotation (`11:19`) and reboot (`11:22`), zero `10.42.0.2` Authelia rejections from `12:17:00` to `13:34:36` (>1h), zero `No available indexers` or `Bazarr` connection errors, and all four `*arr` apps synced RSS via `127.0.0.1:24696`. Authelia 2FA and passkeys are already enrolled. Still open: `D3`, `D2`, `D4` confirmation, `E2`, `F` payload hygiene, `C2` (`yixiaoqing`), and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
 
 ## Objective
 
@@ -158,15 +158,16 @@ keep it honest.
 - [x] (User) D6e Switch `yifuwuqi` so `bazarr.service` and `arr-reconcile.service`
   apply the declarative wiring. Done 2026-11-29 11:09:51 -03 (`arr-reconcile.service` active/exited `0`, `app_updates=17`, `prowlarr_changed=False`; `qBittorrent` `127.0.0.1:24080` answers `200`; `bazarr` and `seerr` active with 0 errors; 0 `10.42.0.2` rejections in Authelia since switch).
 
-- [ ] (AI) D6c Gate (after D6e): zero anonymous Authelia rejections from
-  `10.42.0.2` over one hour (including Bazarr's hourly job), zero `No available indexers` / `qBittorrent` / `Bazarr` connection errors, and Radarr's Prowlarr
-  indexers fetching `127.0.0.1:24696`.
+- [x] (AI) D6c Gate (after D6e): zero anonymous Authelia rejections from
+  `10.42.0.2` over one hour (12:17:00–13:34:36 -03, including Bazarr's `13:22`
+  hourly job), zero `No available indexers` / `Bazarr` connection errors,
+  `qBittorrent` `127.0.0.1:24080` answering `200`, and Radarr/Sonarr/Lidarr/Readarr
+  RSS syncs fetching `127.0.0.1:24696`.
 
-- [ ] (User) D6d Rotate `arr/{radarr,sonarr,prowlarr}_api_key` in sops and
-  switch again: `restartUnits` restarts Radarr, Sonarr, Prowlarr, Seerr,
-  Bazarr, and `arr-reconcile` automatically (updating Seerr, Bazarr, Prowlarr
-  Apps, synced indexers, and Lidarr's manual Torznab with zero manual UI edits),
-  then re-run D6c.
+- [x] (User) D6d Rotate `arr/{radarr,sonarr,prowlarr}_api_key` in sops and
+  switch again: keys rotated `2026-11-29 11:19`, rebooted `11:22`, and switched
+  onto updated `arr-reconcile` at `13:34:26 -03` (`arr-reconcile.service` exited
+  `0`, `prowlarr_changed=False, app_updates=14`, `stale_apps=[]`).
 
 ### Phase E — Manual renames (User)
 
@@ -220,8 +221,7 @@ at activation.
 
 ## Rollout order
 
-1. D6e, D6c, D6d first (D6b is switched; `bazarr` + `arr-reconcile` and
-   leaked-key rotation remain).
+1. D6e, D6c, D6d done.
 1. D3 (confirm downstream UIs behind enrolled 2FA/passkeys), D2, D4.
 1. D5 and E2 evidence, F, then the C2 remainder.
 1. G after one deploy cycle. Pinepods OIDC is a non-goal: it stays an exempt

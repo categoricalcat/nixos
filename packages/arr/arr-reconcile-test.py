@@ -94,6 +94,14 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
         f"https://{targets['prowlarrDomain']}/4/", targets["prowlarrUrl"], hosts
     )
     assert u1 == f"{targets['prowlarrUrl']}/4/"
+    assert (
+        mod.normalize_prowlarr_url(
+            f" https://{targets['prowlarrDomain']}:443/4/ ",
+            targets["prowlarrUrl"],
+            hosts,
+        )
+        == u1
+    )
     assert mod.normalize_prowlarr_url(u1, targets["prowlarrUrl"], hosts) == u1
     assert (
         mod.normalize_prowlarr_url(
@@ -187,7 +195,18 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
                         {"name": "apiKey", "value": "********", "privacy": "apiKey"},
                         {"name": "syncCategories", "value": [2000]},
                     ],
-                }
+                },
+                {
+                    "id": 2,
+                    "name": "Radarr (stale)",
+                    "implementation": "Radarr",
+                    "syncLevel": "addOnly",
+                    "fields": [
+                        {"name": "prowlarrUrl", "value": "https://prowlarr.aset.love"},
+                        {"name": "baseUrl", "value": "https://radarr.aset.love"},
+                        {"name": "apiKey", "value": "********", "privacy": "apiKey"},
+                    ],
+                },
             ],
             "applications/schema": [
                 {
@@ -227,6 +246,7 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
     )
     assert app_write < idx_write
     assert mod.get_field(p_client.store["applications"][0], "syncCategories") == [2000]
+    assert len(p_client.store["applications"]) == len(targets["apps"])
     p_client.writes.clear()
     assert mod.reconcile_prowlarr(p_client, targets, keys) is False
     assert all(w[1].startswith("applications/") for w in p_client.writes)
@@ -298,6 +318,30 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
         m == "POST" and p == "indexer" and pl is not None and pl["enableRss"] is False
         for m, p, pl in l_client.writes
     )
+
+    class AuthFlakyClient:
+        def __init__(self, fails: int) -> None:
+            self.fails = fails
+
+        def req(
+            self, method: str, path: str, payload: Any = None, timeout: float = 10.0
+        ) -> Any:
+            if self.fails > 0:
+                self.fails -= 1
+                raise RuntimeError(f"{method} {path} -> HTTP 401: Unauthorized")
+            return {"version": "1"}
+
+    mod.wait_ready(
+        {"prowlarr": AuthFlakyClient(1)}, deadline_sec=5.0, auth_grace_sec=5.0
+    )
+    try:
+        mod.wait_ready(
+            {"prowlarr": AuthFlakyClient(2)}, deadline_sec=5.0, auth_grace_sec=0.0
+        )
+        raise AssertionError("expected HTTP 401 after auth_grace_sec")
+    except RuntimeError as err:
+        assert "HTTP 401" in str(err)
+
     print("arr-reconcile: all unit and invariant tests passed")
 
 

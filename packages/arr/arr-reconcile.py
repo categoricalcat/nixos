@@ -68,7 +68,8 @@ def strip_masked(item: dict[str, Any]) -> dict[str, Any]:
 
 def prowlarr_hosts(prowlarr_url: str, prowlarr_domain: str) -> set[str]:
     parsed = urllib.parse.urlparse(prowlarr_url)
-    hosts = {prowlarr_domain.lower(), parsed.netloc.lower()}
+    domain = prowlarr_domain.lower()
+    hosts = {domain, f"{domain}:80", f"{domain}:443", parsed.netloc.lower()}
     if parsed.port is not None:
         hosts.update({f"127.0.0.1:{parsed.port}", f"localhost:{parsed.port}"})
     return hosts
@@ -77,7 +78,8 @@ def prowlarr_hosts(prowlarr_url: str, prowlarr_domain: str) -> set[str]:
 def normalize_prowlarr_url(
     raw_url: str, prowlarr_url: str, known_hosts: set[str]
 ) -> str | None:
-    parsed = urllib.parse.urlparse(raw_url)
+    cleaned = raw_url.strip()
+    parsed = urllib.parse.urlparse(cleaned)
     if parsed.netloc.lower() not in known_hosts:
         return None
     target_base = prowlarr_url.rstrip("/")
@@ -88,7 +90,7 @@ def normalize_prowlarr_url(
         and parsed.netloc.lower() == target.netloc.lower()
         and (not prefix or parsed.path.startswith(f"{prefix}/"))
     ):
-        return raw_url
+        return cleaned
     rel = (
         parsed.path[len(prefix) :]
         if prefix and parsed.path.startswith(f"{prefix}/")
@@ -205,15 +207,27 @@ def upsert(
     return drifted
 
 
-def wait_ready(clients: dict[str, ServarrClient], deadline_sec: float = 180.0) -> None:
-    deadline, pending, last_err = time.monotonic() + deadline_sec, dict(clients), ""
+def wait_ready(
+    clients: dict[str, ServarrClient],
+    deadline_sec: float = 180.0,
+    auth_grace_sec: float = 30.0,
+) -> None:
+    now = time.monotonic()
+    deadline, auth_grace, pending, last_err = (
+        now + deadline_sec,
+        now + auth_grace_sec,
+        dict(clients),
+        "",
+    )
     while pending and time.monotonic() < deadline:
         for name in list(pending):
             try:
                 pending[name].req("GET", "system/status", timeout=3.0)
                 del pending[name]
             except RuntimeError as err:
-                if "HTTP 401" in str(err) or "HTTP 403" in str(err):
+                if (
+                    "HTTP 401" in str(err) or "HTTP 403" in str(err)
+                ) and time.monotonic() >= auth_grace:
                     raise
                 last_err = str(err)
             except (urllib.error.URLError, TimeoutError, OSError) as err:
@@ -242,7 +256,17 @@ def reconcile_prowlarr(
         "FlareSolverr",
     )
     changed = False
+    existing_apps = prowlarr.req("GET", "applications")
     for name, cfg in targets["apps"].items():
+        dups = [
+            a for a in existing_apps if (a.get("implementation") or "").lower() == name
+        ]
+        for extra in dups[1:]:
+            print(
+                f"arr-reconcile: removing duplicate Prowlarr app id={extra['id']} name={extra.get('name')} impl={extra.get('implementation')}"
+            )
+            prowlarr.req("DELETE", f"applications/{extra['id']}")
+            changed = True
         changed |= upsert(
             prowlarr,
             "applications",
@@ -261,6 +285,12 @@ def reconcile_prowlarr(
             name,
             force_put=True,
         )
+    for app in prowlarr.req("GET", "applications"):
+        p_url = str(get_field(app, "prowlarrUrl", ""))
+        if targets["prowlarrDomain"] in p_url:
+            print(
+                f"arr-reconcile: warning Prowlarr app still references {targets['prowlarrDomain']}: id={app.get('id')} name={app.get('name')} impl={app.get('implementation')} prowlarrUrl={p_url}"
+            )
     app_profiles = prowlarr.req("GET", "appprofile")
     app_profile = next(
         (p for p in app_profiles if p.get("name") == "Standard"),
@@ -351,13 +381,29 @@ def reconcile_app(
     )
 
     for idx in client.req("GET", "indexer"):
-        if (idx.get("implementation") or "").lower() != "torznab":
-            continue
-        norm = normalize_prowlarr_url(
-            str(get_field(idx, "baseUrl", "")), targets["prowlarrUrl"], known_hosts
-        )
+        for field in idx.get("fields", []):
+            if field.get("privacy") == "apiKey" or field.get("name") in (
+                "apiKey",
+                "baseUrl",
+            ):
+                continue
+            val = str(field.get("value", ""))
+            if targets["prowlarrDomain"] in val:
+                print(
+                    f"arr-reconcile: warning {name} indexer field={field.get('name')} id={idx.get('id')} name={idx.get('name')} val={val}"
+                )
+        raw_url = str(get_field(idx, "baseUrl", ""))
+        norm = normalize_prowlarr_url(raw_url, targets["prowlarrUrl"], known_hosts)
         if norm is None:
+            if targets["prowlarrDomain"] in raw_url:
+                print(
+                    f"arr-reconcile: warning {name} indexer unnormalized: id={idx.get('id')} name={idx.get('name')} impl={idx.get('implementation')} baseUrl={raw_url}"
+                )
             continue
+        if targets["prowlarrDomain"] in raw_url:
+            print(
+                f"arr-reconcile: normalizing {name} indexer id={idx.get('id')} name={idx.get('name')} impl={idx.get('implementation')} {raw_url} -> {norm}"
+            )
         upd = set_fields(
             idx | {f: True for f in ENABLE_FLAGS if f in idx},
             {"baseUrl": norm, "apiKey": prowlarr_key},
@@ -404,13 +450,6 @@ def main(argv: list[str]) -> int:
     }
     wait_ready({"prowlarr": prowlarr, **apps})
 
-    need_sync = any(
-        not any(i.get("enable") for i in idxs)
-        or any(
-            targets["prowlarrDomain"] in str(get_field(i, "baseUrl", "")) for i in idxs
-        )
-        for idxs in (c.req("GET", "indexer") for c in apps.values())
-    )
     lt = next(
         (
             i
@@ -429,7 +468,17 @@ def main(argv: list[str]) -> int:
     # Reconcile apps before Prowlarr so normalized *arr indexers match during sync;
     # trigger ApplicationIndexerSync async so remote tracker latency never fails switch.
     prowlarr_changed = reconcile_prowlarr(prowlarr, targets, keys)
-    if prowlarr_changed or need_sync:
+    stale_apps = []
+    for n, c in apps.items():
+        idxs = c.req("GET", "indexer")
+        if not any(any(bool(i.get(f)) for f in ENABLE_FLAGS) for i in idxs) or any(
+            targets["prowlarrDomain"] in str(get_field(i, "baseUrl", "")) for i in idxs
+        ):
+            stale_apps.append(n)
+    if prowlarr_changed or stale_apps:
+        print(
+            f"arr-reconcile: triggering ApplicationIndexerSync (prowlarr_changed={prowlarr_changed}, stale_apps={stale_apps})"
+        )
         prowlarr.req(
             "POST", "command", {"name": "ApplicationIndexerSync", "forceSync": True}
         )
