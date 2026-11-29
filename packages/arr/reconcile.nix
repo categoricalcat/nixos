@@ -5,84 +5,71 @@
   config,
   lib,
   pkgs,
-  allAddresses,
-  systemdHardening,
   ...
 }:
 
 let
-  addrs = allAddresses.hosts.${config.networking.hostName};
-  inherit (addrs) services;
-  lanHost = addrs.network.lan.ipv4.host;
-  arrApps = [
+  cfg = config.yi.services.arr;
+  inherit (cfg) lanHost mediaDir;
+  inherit (cfg.services)
+    prowlarr
+    flaresolverr
+    qbittorrent
+    radarr
+    sonarr
+    readarr
+    lidarr
+    ;
+  secretNames = [
+    "prowlarr"
     "radarr"
     "sonarr"
     "lidarr"
     "readarr"
   ];
-  secretNames = [ "prowlarr" ] ++ arrApps;
 
   arrTargets = (pkgs.formats.json { }).generate "arr-reconcile-targets.json" {
-    prowlarrUrl = "http://127.0.0.1:${toString services.prowlarr.port}";
-    prowlarrDomain = services.prowlarr.domain;
-    flaresolverrUrl = "http://127.0.0.1:${toString services.flaresolverr.port}/";
+    prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
+    prowlarrDomain = prowlarr.domain;
+    flaresolverrUrl = "http://127.0.0.1:${toString flaresolverr.port}/";
     torrentIndexer = {
       name = "Torrent-Indexer BR";
       definitionName = "torrent-indexer";
     };
     qbittorrent = {
       host = "127.0.0.1";
-      inherit (services.qbittorrent) port;
+      inherit (qbittorrent) port;
       useSsl = false;
       urlBase = "";
     };
     apps = {
       radarr = {
-        url = "http://127.0.0.1:${toString services.radarr.port}";
+        url = "http://127.0.0.1:${toString radarr.port}";
         apiVersion = "v3";
-        rootFolder = "/persist/media/movies";
+        rootFolder = "${mediaDir}/movies";
       };
       sonarr = {
-        url = "http://127.0.0.1:${toString services.sonarr.port}";
+        url = "http://127.0.0.1:${toString sonarr.port}";
         apiVersion = "v3";
-        rootFolder = "/persist/media/tv";
+        rootFolder = "${mediaDir}/tv";
       };
       readarr = {
-        url = "http://127.0.0.1:${toString services.readarr.port}";
+        url = "http://127.0.0.1:${toString readarr.port}";
         apiVersion = "v1";
-        rootFolder = "/persist/media/books";
+        rootFolder = "${mediaDir}/books";
       };
       lidarr = {
-        url = "http://${lanHost}:${toString services.lidarr.port}";
+        url = "http://${lanHost}:${toString lidarr.port}";
         apiVersion = "v1";
-        rootFolder = "/persist/media/music";
+        rootFolder = "${mediaDir}/music";
         categoryField = "musicCategory";
         category = "music";
       };
     };
   };
-
-  arrReconcile = pkgs.writeShellApplication {
-    name = "arr-reconcile";
-    runtimeInputs = [ pkgs.python3 ];
-    text = ''
-      exec python3 ${./arr-reconcile.py} "$@"
-    '';
-  };
 in
 {
-  options.yi.services.arr.reconcile = lib.mkOption {
-    type = lib.types.attrsOf lib.types.package;
-    internal = true;
-    readOnly = true;
-    default = {
-      package = arrReconcile;
-      targets = arrTargets;
-    };
-    description = "Evaluated Servarr API reconciler package and target payload shared with flake checks.";
-  };
-
-  config = {
+  config = lib.mkIf cfg.enable {
     sops.secrets = lib.genAttrs (map (name: "arr/${name}_api_key") secretNames) (_: {
       restartUnits = [ "arr-reconcile.service" ];
     });
@@ -94,15 +81,15 @@ in
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [
         arrTargets
-        arrReconcile
+        cfg.package
       ];
-      serviceConfig = systemdHardening // {
+      serviceConfig = cfg.systemdHardening // {
         Type = "oneshot";
         # switch-to-configuration only restarts active units; keep active so
         # restartTriggers and sops restartUnits re-run reconciliation.
         RemainAfterExit = true;
         DynamicUser = true;
-        ExecStart = "${lib.getExe arrReconcile} ${arrTargets} %d";
+        ExecStart = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets} %d";
         IPAddressDeny = "any";
         IPAddressAllow = [
           "localhost"

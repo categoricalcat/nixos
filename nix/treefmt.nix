@@ -29,12 +29,12 @@
           statix = {
             enable = true;
             package = pkgs.statix;
-            priority = 3;
+            priority = 4;
           };
           nixfmt = {
             enable = true;
             package = pkgs.nixfmt;
-            priority = 4;
+            priority = 3;
           };
           # users/assets/dotfiles/zshrc stays deliberately unformatted:
           # shfmt/shellcheck support bash/POSIX only, not zsh.
@@ -67,8 +67,11 @@
           };
           jsonfmt = {
             enable = true;
-            # modules/keyboard/vial.vil is JSON; appended to the default *.json.
-            includes = [ "*.vil" ];
+            # modules/keyboard/vial.vil is JSON; include alongside *.json.
+            includes = [
+              "*.json"
+              "*.vil"
+            ];
             excludes = [ "modules/services/monitoring/dashboards/vendor/*" ];
           };
           taplo = {
@@ -78,11 +81,11 @@
           actionlint.enable = true;
           ruff-check = {
             enable = true;
-            priority = 1;
+            priority = 2;
           };
           ruff-format = {
             enable = true;
-            priority = 2;
+            priority = 1;
           };
           # mdformat owns Markdown; yamlfmt owns YAML. Prettier's defaults include both.
           prettier = {
@@ -106,15 +109,25 @@
             ''specifying action "https://github\.com/''
           ];
           # Upstream statix program only runs `statix check`; wrap `fix` + `check` for treefmt.
+          # Run after nixfmt (priority 3) so formatting completes even if statix check fails,
+          # and re-run nixfmt before checking in case statix fix rewrote syntax.
           statix.command = lib.mkForce (
             pkgs.writeShellApplication {
               name = "statix-fix";
-              runtimeInputs = [ pkgs.statix ];
+              runtimeInputs = [
+                pkgs.nixfmt
+                pkgs.statix
+              ];
               text = ''
                 for file in "$@"; do
                   statix fix "$file"
-                  statix check "$file"
                 done
+                nixfmt "$@"
+                rc=0
+                for file in "$@"; do
+                  statix check "$file" || rc=1
+                done
+                exit "$rc"
               '';
             }
           );

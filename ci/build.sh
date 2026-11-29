@@ -299,7 +299,7 @@ emit_eval_outputs() {
   local jobs="$RUN_DIR/jobs.jsonl" items_json item_count summary_line
   items_json=$(jq -cs '
     def order:
-      if test("^(gateway-failover|dr-recovery|arr-reconcile-vm)$") then 4
+      if test("^(gateway-failover|dr-recovery|arr-vm)$") then 4
       elif startswith("nixos-") then 3
       elif startswith("shell-") then 2
       elif startswith("package-") then 1

@@ -2,14 +2,22 @@
   config,
   lib,
   pkgs,
-  allAddresses,
-  systemdHardening,
   ...
 }:
 
 let
-  inherit (config.networking) hostName;
-  addrs = allAddresses.hosts.${hostName};
+  cfg = config.yi.services.arr;
+  inherit (cfg) lanHost mediaDir mediaGid;
+  inherit (cfg.services)
+    radarr
+    sonarr
+    lidarr
+    readarr
+    bazarr
+    prowlarr
+    torrentIndexer
+    flaresolverr
+    ;
   envFile = config.sops.templates."arr-secrets.env".path;
 
   # Recyclarr's `custom_formats` accepts only TRaSH guide trash_ids, so a local
@@ -30,10 +38,7 @@ let
         implementation = "ReleaseTitleSpecification";
         negate = false;
         required = false;
-        # Not arr-stack.md's old pattern: that one misses "Dual-Áudio",
-        # "DUALÁUDIO" and "_DUBLADO_" (accented Áudio; `_` is a word char, so
-        # \b never fires). This one matches all 9 corpus positives and rejects
-        # all 9 negatives, including "dualpixel".
+        # Matches "Dual-Áudio", "DUALÁUDIO" and "_DUBLADO_" while rejecting "dualpixel".
         fields.value = "(?i)(?:^|[^a-z0-9])(dublado|dual[\\W_]?(?:[aá]udio)|pt[\\W_]?br)(?:$|[^a-z0-9])";
       }
     ];
@@ -63,100 +68,13 @@ let
 
   # felipemarinho97/torrent-indexer exposes a JSON API rather than Torznab, so
   # Prowlarr consumes it through a custom Cardigann definition.
-  torrentIndexerDef = pkgs.writeText "torrent-indexer.yml" ''
-    ---
-    id: torrent-indexer
-    name: Torrent-Indexer BR
-    description: "Brazilian public trackers via felipemarinho97/torrent-indexer"
-    language: pt-BR
-    type: public
-    encoding: UTF-8
-    links:
-      - http://127.0.0.1:${toString addrs.services.torrent-indexer.port}/
-
-    caps:
-      categories:
-        Movies: Movies
-        TV: TV
-      modes:
-        search: [q]
-        tv-search: [q, season]
-        movie-search: [q]
-
-    settings:
-      - name: indexer
-        type: select
-        label: Indexer
-        default: torrent-dos-filmes
-        options:
-          search: Torrent-Indexer Cache
-          bludv: BLUDV
-          comando_torrents: Comando Torrents
-          torrent-dos-filmes: Torrent dos Filmes
-          starck-filmes: Starck Filmes
-          rede_torrent: Rede Torrent
-          vaca_torrent: Vaca Torrent
-
-    search:
-      paths:
-        - path: "{{ if eq .Config.indexer \"search\" }}/search{{ else }}/indexers/{{ .Config.indexer }}{{ end }}"
-          response:
-            type: json
-      inputs:
-        filter_results: "true"
-        q: "{{ .Keywords }}"
-      keywordsfilters:
-        - name: tolower
-        - name: re_replace
-          args: ["(?i)(S0)(\\d{1,2})$", "temporada $2"]
-        - name: re_replace
-          args: ["(?i)(S)(\\d{1,3})$", "temporada $2"]
-      rows:
-        selector: $.results
-        count:
-          selector: $.count
-      fields:
-        download:
-          selector: magnet_link
-        title:
-          selector: title
-        description:
-          selector: original_title
-          optional: true
-        details:
-          selector: details
-          optional: true
-        infohash:
-          selector: info_hash
-          optional: true
-        date:
-          selector: date
-          optional: true
-        size:
-          selector: size
-          optional: true
-        seeders:
-          selector: seed_count
-          optional: true
-        leechers:
-          selector: leech_count
-          optional: true
-        imdb:
-          selector: imdb
-          optional: true
-        category_is_tv_show:
-          selector: title
-          optional: true
-          filters:
-            - name: regexp
-              args: "\\b(S\\d+(?:E\\d+)?)\\b"
-        category:
-          text: "{{ if .Result.category_is_tv_show }}TV{{ else }}Movies{{ end }}"
-  '';
+  torrentIndexerDef = pkgs.replaceVars ./torrent-indexer.yml {
+    port = toString torrentIndexer.port;
+  };
 
   # radarr and sonarr get this set from nixpkgs; its lidarr, readarr and prowlarr modules set none of it
   servarrHardening =
-    removeAttrs systemdHardening [
+    removeAttrs cfg.systemdHardening [
       "ProtectSystem"
       "MemoryDenyWriteExecute"
     ]
@@ -165,22 +83,18 @@ let
       SystemCallFilter = lib.splitString " " "@system-service ~@privileged ~@debug ~@mount @chown";
     };
 
+  # Upstream radarr/sonarr/bazarr modules default UMask/PrivateUsers; override to share mediaDir.
   mediaService = {
     UMask = lib.mkForce "0002";
     PrivateUsers = lib.mkForce "identity";
-    ReadWritePaths = [ "/persist/media" ];
+    ReadWritePaths = [ mediaDir ];
   };
 
   # The Authelia gate on yirukou is the only login in front of the UIs; API
   # clients keep using the arr/*_api_key secrets.
   externalAuth.method = "External";
 in
-{
-  imports = [
-    ./seerr.nix
-    ./reconcile.nix
-  ];
-
+lib.mkIf cfg.enable {
   sops.secrets = {
     "arr/radarr_api_key".restartUnits = [
       "radarr.service"
@@ -205,25 +119,25 @@ in
 
   users = {
     groups = {
-      media.gid = 330;
-      torrent-indexer.gid = 342;
+      media.gid = mediaGid;
+      torrent-indexer.gid = torrentIndexer.gid;
     };
     users.torrent-indexer = {
       isSystemUser = true;
-      uid = 342;
+      inherit (torrentIndexer) uid;
       group = "torrent-indexer";
     };
   };
 
   systemd.tmpfiles.rules = [
-    "d /persist/media 2775 root media - -"
-    "d /persist/media/downloads 2775 root media - -"
-    "d /persist/media/downloads/incomplete 2775 root media - -"
-    "d /persist/media/downloads/complete 2775 root media - -"
-    "d /persist/media/movies 2775 root media - -"
-    "d /persist/media/tv 2775 root media - -"
-    "d /persist/media/music 2775 root media - -"
-    "d /persist/media/books 2775 root media - -"
+    "d ${mediaDir} 2775 root media - -"
+    "d ${mediaDir}/downloads 2775 root media - -"
+    "d ${mediaDir}/downloads/incomplete 2775 root media - -"
+    "d ${mediaDir}/downloads/complete 2775 root media - -"
+    "d ${mediaDir}/movies 2775 root media - -"
+    "d ${mediaDir}/tv 2775 root media - -"
+    "d ${mediaDir}/music 2775 root media - -"
+    "d ${mediaDir}/books 2775 root media - -"
   ];
 
   services = {
@@ -231,7 +145,7 @@ in
       enable = true;
       group = "media";
       settings.server = {
-        port = addrs.services.radarr.port;
+        inherit (radarr) port;
         bindaddress = "127.0.0.1";
       };
       settings.auth = externalAuth;
@@ -240,7 +154,7 @@ in
       enable = true;
       group = "media";
       settings.server = {
-        port = addrs.services.sonarr.port;
+        inherit (sonarr) port;
         bindaddress = "127.0.0.1";
       };
       settings.auth = externalAuth;
@@ -251,8 +165,8 @@ in
       enable = true;
       group = "media";
       settings.server = {
-        port = addrs.services.lidarr.port;
-        bindaddress = addrs.network.lan.ipv4.host;
+        inherit (lidarr) port;
+        bindaddress = lanHost;
       };
       settings.auth = externalAuth;
     };
@@ -260,7 +174,7 @@ in
       enable = true;
       group = "media";
       settings.server = {
-        port = addrs.services.readarr.port;
+        inherit (readarr) port;
         bindaddress = "127.0.0.1";
       };
       settings.auth = externalAuth;
@@ -270,37 +184,33 @@ in
       group = "media";
       settings = {
         general = {
-          port = addrs.services.bazarr.port;
+          inherit (bazarr) port;
           ip = "127.0.0.1";
           use_sonarr = true;
           use_radarr = true;
         };
-        # No login of its own; the Authelia gate on yirukou fronts the UI.
+        # No login of its own; the Authelia gate fronts the UI.
         auth.type = null;
         sonarr = {
           ip = "127.0.0.1";
-          port = addrs.services.sonarr.port;
+          inherit (sonarr) port;
           base_url = "";
           ssl = false;
           apikey._secret = config.sops.secrets."arr/sonarr_api_key".path;
         };
         radarr = {
           ip = "127.0.0.1";
-          port = addrs.services.radarr.port;
+          inherit (radarr) port;
           base_url = "";
           ssl = false;
           apikey._secret = config.sops.secrets."arr/radarr_api_key".path;
         };
       };
     };
-    jellyfin = {
-      enable = true;
-      group = "media";
-    };
     prowlarr = {
       enable = true;
       settings.server = {
-        port = addrs.services.prowlarr.port;
+        inherit (prowlarr) port;
         bindaddress = "127.0.0.1";
       };
       settings.auth = externalAuth;
@@ -311,7 +221,7 @@ in
       configuration = {
         radarr = {
           radarr-main = {
-            base_url = "http://127.0.0.1:${toString addrs.services.radarr.port}";
+            base_url = "http://127.0.0.1:${toString radarr.port}";
             api_key = {
               _secret = config.sops.secrets."arr/radarr_api_key".path;
             };
@@ -324,7 +234,7 @@ in
         };
         sonarr = {
           sonarr-main = {
-            base_url = "http://127.0.0.1:${toString addrs.services.sonarr.port}";
+            base_url = "http://127.0.0.1:${toString sonarr.port}";
             api_key = {
               _secret = config.sops.secrets."arr/sonarr_api_key".path;
             };
@@ -342,18 +252,18 @@ in
   virtualisation.oci-containers.containers.torrent-indexer = {
     # Trivy 2026-11: 39 C+H (all fixable); :latest == newest release 0.15.3 —
     # the upstream image pre-dates the fixes. Accepted; auto-update tracks fixes.
-    image = "docker.io/felipemarinho97/torrent-indexer:latest";
+    inherit (torrentIndexer) image;
     # Share gluetun's network namespace (like FlareSolverr): outbound traffic
     # goes through the VPN and FlareSolverr is reachable on 127.0.0.1.
     dependsOn = [ "gluetun" ];
-    extraOptions = [ "--network=container:gluetun" ];
+    extraOptions = [ "--network=container:${cfg.services.gluetun.network.name}" ];
     user = "${toString config.users.users.torrent-indexer.uid}:${toString config.users.groups.torrent-indexer.gid}";
     environment = {
       # 8080 is taken by qBittorrent inside the shared namespace; the host
       # publishes this port through gluetun.
-      PORT = toString addrs.services.torrent-indexer.port;
+      PORT = toString torrentIndexer.port;
       # Same netns as FlareSolverr: use the in-container listen port, not the host publish.
-      FLARESOLVERR_URL = "http://127.0.0.1:${toString addrs.services.flaresolverr.internalPort}";
+      FLARESOLVERR_URL = "http://127.0.0.1:${toString flaresolverr.internalPort}";
     };
   };
 
@@ -377,30 +287,6 @@ in
         EnvironmentFile = envFile;
       };
     bazarr.serviceConfig = mediaService;
-    jellyfin = {
-      # Jellyfin has no declarative port option: InternalHttpPort lives in
-      # mutable network.xml. Only rewrite listen ports on an existing file;
-      # PublicHttpPort is advertised/UPnP and stays untouched.
-      preStart = lib.mkBefore ''
-        networkXml=${lib.escapeShellArg "${config.services.jellyfin.configDir}/network.xml"}
-        port=${toString addrs.services.jellyfin.port}
-        if [ -e "$networkXml" ]; then
-          ${pkgs.gnused}/bin/sed -i \
-            -e "s|<InternalHttpPort>[0-9]*</InternalHttpPort>|<InternalHttpPort>$port</InternalHttpPort>|" \
-            -e "s|<HttpServerPortNumber>[0-9]*</HttpServerPortNumber>|<HttpServerPortNumber>$port</HttpServerPortNumber>|" \
-            "$networkXml"
-        fi
-      '';
-      serviceConfig = {
-        UMask = lib.mkForce "0002";
-        PrivateUsers = lib.mkForce "identity";
-        ReadWritePaths = [ "/persist/media" ];
-        SupplementaryGroups = [
-          "render"
-          "video"
-        ];
-      };
-    };
     prowlarr = {
       preStart = lib.mkAfter ''
         install -Dm644 ${torrentIndexerDef} /var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml

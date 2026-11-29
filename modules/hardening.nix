@@ -15,14 +15,14 @@ let
       "MemoryDenyWriteExecute"
       "SystemCallFilter"
     ];
-    why = "writes /persist/media, JITs, and needs @chown; upstream lidarr/readarr/prowlarr modules set none of the baseline (modules/services/arr/default.nix)";
+    why = "writes /persist/media, JITs, and needs @chown; upstream lidarr/readarr/prowlarr modules set none of the baseline (packages/arr/services.nix)";
   };
   nodeMinus = {
     minus = [
       "MemoryDenyWriteExecute"
       "SystemCallFilter"
     ];
-    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (modules/services/{arr/default,ai/sillytavern}.nix)";
+    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/seerr.nix, modules/services/ai/sillytavern.nix)";
   };
   gpuMinus = {
     minus = [ "PrivateDevices" ];

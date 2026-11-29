@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Idempotent declarative reconciler for Prowlarr and *arr REST APIs."""
 
 from __future__ import annotations

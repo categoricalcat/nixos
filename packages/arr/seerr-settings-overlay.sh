@@ -75,7 +75,7 @@ jq -n \
     | $settings[0]
     | pin("radarr"; $t; $keys)
     | pin("sonarr"; $t; $keys)
-    | if (.jellyfin | type) == "object" and ((.jellyfin.ip | type) == "string") and (.jellyfin.ip != "") then
+    | if ($t.jellyfin | type) == "object" and (.jellyfin | type) == "object" and ((.jellyfin.ip | type) == "string") and (.jellyfin.ip != "") then
         .jellyfin += $t.jellyfin
       else
         .

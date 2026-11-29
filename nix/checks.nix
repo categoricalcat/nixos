@@ -688,39 +688,6 @@ in
               touch "$out"
             '';
 
-        seerr-settings-overlay =
-          let
-            inherit (self.nixosConfigurations.yifuwuqi.config.yi.services.seerr) settingsOverlay;
-          in
-          pkgs.runCommand "check-seerr-settings-overlay"
-            {
-              nativeBuildInputs = [
-                pkgs.diffutils
-                pkgs.jq
-              ];
-            }
-            ''
-              bash ${../modules/services/arr/seerr-settings-overlay-test.sh} \
-                ${lib.getExe settingsOverlay.package} \
-                ${settingsOverlay.targets}
-              touch "$out"
-            '';
-
-        arr-reconcile =
-          let
-            inherit (self.nixosConfigurations.yifuwuqi.config.yi.services.arr) reconcile;
-          in
-          pkgs.runCommand "check-arr-reconcile"
-            {
-              nativeBuildInputs = [ pkgs.python3 ];
-            }
-            ''
-              python3 ${../modules/services/arr/arr-reconcile-test.py} \
-                ${../modules/services/arr/arr-reconcile.py} \
-                ${reconcile.targets}
-              touch "$out"
-            '';
-
         sillytavern-theme-font =
           pkgs.runCommand "check-sillytavern-theme-font"
             {

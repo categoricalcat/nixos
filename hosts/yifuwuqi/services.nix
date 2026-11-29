@@ -3,7 +3,9 @@
 {
   addresses,
   allAddresses,
+  config,
   pkgs,
+  systemdHardening,
   ...
 }:
 
@@ -41,10 +43,8 @@
     ../../modules/services/opencode.nix
     ../../modules/services/attic/server.nix
     ../../modules/services/attic/closure-keeper.nix
-    ../../modules/services/arr
+    ../../modules/services/jellyfin.nix
     ../../modules/services/pinepods.nix
-    ../../modules/services/qbittorrent-vpn.nix
-    ../../modules/services/slskd.nix
     ../../modules/services/homepage.nix
     ../../modules/services/ai/sillytavern.nix
     ../../modules/services/authelia.nix
@@ -52,29 +52,68 @@
 
   docs.enable = true;
 
-  yi.tailscale = {
-    # Subnet router for the fallback uplink's router only: enp4s0 is the sole
-    # tailnet foothold in 192.168.0.0/24, so advertising that one address
-    # exposes its admin UI to tailnet devices. A /32 rather than the /24 keeps
-    # a roaming client that sits on its own 192.168.0.0/24 from routing that
-    # whole subnet here. tailscaled SNATs subnet-route traffic to the enp4s0
-    # address by default, so the router needs no route back. The route needs
-    # approval in the Tailscale admin console, and only peers with
-    # acceptRoutes use it - plain LAN clients have no path here.
-    routingMode = "server";
-    advertiseRoutes = [ addresses.network.secondary.ipv4.gatewayRoute ];
-    # Servers must NOT use an exit node. With one set, tailscaled installs
-    # `default dev tailscale0` (and, with --exit-node-allow-lan-access=false,
-    # captures RFC1918 subnets too) into route table 52. Replies to LAN
-    # traffic - both 192.168.0.0/24 via enp4s0 and 10.42.0.0/24 via eno1 -
-    # then leave through tailscale0 instead of the interface they arrived
-    # on, so on-LAN peers see 100% packet loss to this host.
-    exitNodeHost = null;
-    acceptRoutes = false;
-    # MagicDNS off: eno1 is the one resolver path this host is allowed, and a
-    # second `~.` link from tailscale0 would race it and survive a DoT cutover.
-    acceptDns = false;
-    ssh = true;
+  yi = {
+    tailscale = {
+      # Subnet router for the fallback uplink's router only: enp4s0 is the sole
+      # tailnet foothold in 192.168.0.0/24, so advertising that one address
+      # exposes its admin UI to tailnet devices. A /32 rather than the /24 keeps
+      # a roaming client that sits on its own 192.168.0.0/24 from routing that
+      # whole subnet here. tailscaled SNATs subnet-route traffic to the enp4s0
+      # address by default, so the router needs no route back. The route needs
+      # approval in the Tailscale admin console, and only peers with
+      # acceptRoutes use it - plain LAN clients have no path here.
+      routingMode = "server";
+      advertiseRoutes = [ addresses.network.secondary.ipv4.gatewayRoute ];
+      # Servers must NOT use an exit node. With one set, tailscaled installs
+      # `default dev tailscale0` (and, with --exit-node-allow-lan-access=false,
+      # captures RFC1918 subnets too) into route table 52. Replies to LAN
+      # traffic - both 192.168.0.0/24 via enp4s0 and 10.42.0.0/24 via eno1 -
+      # then leave through tailscale0 instead of the interface they arrived
+      # on, so on-LAN peers see 100% packet loss to this host.
+      exitNodeHost = null;
+      acceptRoutes = false;
+      # MagicDNS off: eno1 is the one resolver path this host is allowed, and a
+      # second `~.` link from tailscale0 would race it and survive a DoT cutover.
+      acceptDns = false;
+      ssh = true;
+    };
+
+    services = {
+      arr = {
+        enable = true;
+        lanHost = addresses.network.lan.ipv4.host;
+        inherit systemdHardening;
+        inherit (config.time) timeZone;
+        services = {
+          radarr.port = addresses.services.radarr.port;
+          sonarr.port = addresses.services.sonarr.port;
+          lidarr.port = addresses.services.lidarr.port;
+          readarr.port = addresses.services.readarr.port;
+          bazarr.port = addresses.services.bazarr.port;
+          prowlarr = {
+            inherit (addresses.services.prowlarr) port domain;
+          };
+          torrentIndexer.port = addresses.services.torrent-indexer.port;
+          seerr.port = addresses.services.jellyseerr.port;
+          jellyfin.port = addresses.services.jellyfin.port;
+          qbittorrent.port = addresses.services.qbittorrent.port;
+          flaresolverr = {
+            inherit (addresses.services.flaresolverr) port internalPort;
+          };
+          gluetun = {
+            inherit (addresses.services.gluetun) port internalPort;
+            inherit (addresses.containers.gluetun) network;
+            rotateCalendar = config.yi.maintenance.slots.gluetunRotate.calendar;
+            rotateTimerConfig = config.yi.maintenance.slots.gluetunRotate.timerConfig;
+          };
+          slskd = {
+            inherit (addresses.services.slskd) port listenPort;
+          };
+        };
+      };
+
+      sillytavern.enable = true;
+    };
   };
 
   security.pam = {
@@ -129,7 +168,6 @@
     opencode.enable = true;
     security-monitor.enable = true;
   };
-  yi.services.sillytavern.enable = true;
 
   environment.systemPackages = with pkgs; [
     google-authenticator

@@ -1,24 +1,64 @@
-# Full-stack VM integration check for arr-reconcile, Prowlarr custom Cardigann
-# loading, Bazarr Dynaconf wiring, and qBittorrent 5.x [WebUI] HostHeaderValidation.
-{ sopsNix }:
+# Full-stack VM integration check for packages/arr: real Servarr daemons,
+# Bazarr Dynaconf wiring, arr-reconcile, custom Cardigann parser, and
+# qBittorrent 5.x [WebUI] HostHeaderValidation=false behind a port remap.
+{
+  sopsNix,
+  arrPackage ? null,
+}:
 let
-  allAddresses = import ../../addresses.nix;
-  inherit (allAddresses.hosts) yifuwuqi;
-  systemdHardening = (import ../../hardening.nix).baseline;
-  lan = yifuwuqi.network.lan.ipv4.host;
-  inherit (yifuwuqi.services)
-    prowlarr
-    radarr
-    sonarr
-    lidarr
-    readarr
-    qbittorrent
-    flaresolverr
-    torrent-indexer
-    ;
+  lan = "10.42.0.2";
+  prowlarrDomain = "prowlarr.example.invalid";
+  ports = {
+    radarr = 24878;
+    sonarr = 24989;
+    lidarr = 24686;
+    readarr = 24787;
+    bazarr = 24767;
+    prowlarr = 24696;
+    torrentIndexer = 24181;
+    seerr = 24055;
+    jellyfin = 24096;
+    qbittorrent = 24080;
+    flaresolverr = 24191;
+    flaresolverrInternal = 8191;
+    gluetun = 8889;
+    gluetunInternal = 8888;
+    slskd = 24530;
+    slskdListen = 2234;
+  };
+  testHardening = {
+    CapabilityBoundingSet = "";
+    NoNewPrivileges = true;
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    ProtectClock = true;
+    ProtectHostname = true;
+    ProtectKernelLogs = true;
+    ProtectKernelModules = true;
+    ProtectKernelTunables = true;
+    ProtectControlGroups = true;
+    ProtectProc = "invisible";
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_INET"
+      "AF_INET6"
+    ];
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    SystemCallArchitectures = "native";
+    SystemCallFilter = [
+      "@system-service"
+      "~@privileged"
+    ];
+  };
 in
 {
-  name = "arr-reconcile-vm";
+  name = "arr-vm";
 
   nodes.arr =
     { lib, pkgs, ... }:
@@ -67,7 +107,7 @@ in
             def log_message(self, *args):
                 pass
 
-        for port in (${toString torrent-indexer.port}, ${toString flaresolverr.port}):
+        for port in (${toString ports.torrentIndexer}, ${toString ports.flaresolverr}):
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -77,25 +117,58 @@ in
     {
       imports = [
         sopsNix.nixosModules.sops
-        ./default.nix
+        ./module.nix
       ];
-      _module.args = {
-        inherit allAddresses systemdHardening;
-      };
 
       virtualisation.memorySize = 3072;
       networking = {
-        hostName = "yifuwuqi";
+        hostName = "arr";
         useNetworkd = true;
         useDHCP = false;
         firewall.enable = false;
       };
-      # Disable container/external-fetch units covered separately; keep real Servarr,
-      # Bazarr, and arr-reconcile units from ./default.nix intact.
+
+      yi.services.arr = {
+        enable = true;
+        package = lib.mkIf (arrPackage != null) arrPackage;
+        lanHost = lan;
+        systemdHardening = testHardening;
+        services = {
+          radarr.port = ports.radarr;
+          sonarr.port = ports.sonarr;
+          lidarr.port = ports.lidarr;
+          readarr.port = ports.readarr;
+          bazarr.port = ports.bazarr;
+          prowlarr = {
+            port = ports.prowlarr;
+            domain = prowlarrDomain;
+          };
+          torrentIndexer.port = ports.torrentIndexer;
+          seerr.port = ports.seerr;
+          jellyfin.port = ports.jellyfin;
+          qbittorrent.port = ports.qbittorrent;
+          flaresolverr = {
+            port = ports.flaresolverr;
+            internalPort = ports.flaresolverrInternal;
+          };
+          gluetun = {
+            port = ports.gluetun;
+            internalPort = ports.gluetunInternal;
+          };
+          slskd = {
+            port = ports.slskd;
+            listenPort = ports.slskdListen;
+          };
+        };
+      };
+
+      # Container and external-fetch units are stubbed or tested separately; keep
+      # real Servarr, Bazarr, and arr-reconcile units from ./module.nix intact.
       virtualisation.oci-containers.containers = lib.mkForce { };
       services = {
-        jellyfin.enable = lib.mkForce false;
+        # No upstream network access inside the VM test sandbox.
         recyclarr.enable = lib.mkForce false;
+        # Seerr overlay is tested standalone in packages/arr default.nix installCheckPhase.
         seerr.enable = lib.mkForce false;
         prowlarr.settings.log.consolelevel = "Warn";
         radarr.settings.log.consolelevel = "Warn";
@@ -116,9 +189,18 @@ in
           matchConfig.Name = "lo";
           address = [ "${lan}/32" ];
         };
+        # OCI containers and Seerr/VPN timers stay disabled in the offline VM.
+        timers."restart-gluetun".enable = lib.mkForce false;
         services = {
+          "podman-gluetun".enable = lib.mkForce false;
+          "podman-qbittorrent".enable = lib.mkForce false;
+          "podman-flaresolverr".enable = lib.mkForce false;
           "podman-torrent-indexer".enable = lib.mkForce false;
+          "podman-slskd".enable = lib.mkForce false;
+          "podman-soularr".enable = lib.mkForce false;
+          "restart-gluetun".enable = lib.mkForce false;
           seerr.enable = lib.mkForce false;
+
           arr-test-sops-seed = {
             wantedBy = [ "sops-install-secrets.service" ];
             after = [ "local-fs.target" ];
@@ -136,21 +218,28 @@ in
               pkgs.sops
             ];
             script = ''
-                mkdir -p /run/test-sops
-                chmod 700 /run/test-sops
-                age-keygen -o /run/test-sops/age-key.txt 2>/dev/null
-                pub=$(age-keygen -y /run/test-sops/age-key.txt)
-              # Synthetic test-only hex API keys (never real secrets).
+              mkdir -p /run/test-sops
+              chmod 700 /run/test-sops
+              age-keygen -o /run/test-sops/age-key.txt 2>/dev/null
+              pub=$(age-keygen -y /run/test-sops/age-key.txt)
+              # Synthetic test-only secrets (never real keys).
               printf '%s\n' \
                 'arr:' \
                 '  radarr_api_key: "a1111111111111111111111111111111"' \
                 '  sonarr_api_key: "b2222222222222222222222222222222"' \
                 '  lidarr_api_key: "c3333333333333333333333333333333"' \
                 '  readarr_api_key: "d4444444444444444444444444444444"' \
-                '  prowlarr_api_key: "e5555555555555555555555555555555"' > /run/test-sops/plain.yaml
-                sops --encrypt --age "$pub" /run/test-sops/plain.yaml > /run/test-sops/secrets.yaml
-                rm -f /run/test-sops/plain.yaml
-                chmod 600 /run/test-sops/age-key.txt /run/test-sops/secrets.yaml
+                '  prowlarr_api_key: "e5555555555555555555555555555555"' \
+                'services:' \
+                '  proton:' \
+                '    wireguard_private_key: "test-wireguard-key"' \
+                '  slskd:' \
+                '    username: "test-slskd-user"' \
+                '    password: "test-slskd-password"' \
+                '    api_key: "f6666666666666666666666666666666"' > /run/test-sops/plain.yaml
+              sops --encrypt --age "$pub" /run/test-sops/plain.yaml > /run/test-sops/secrets.yaml
+              rm -f /run/test-sops/plain.yaml
+              chmod 600 /run/test-sops/age-key.txt /run/test-sops/secrets.yaml
             '';
           };
 
@@ -160,7 +249,7 @@ in
               "prowlarr.service"
               "arr-reconcile.service"
             ];
-            serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${stubScript}";
+            serviceConfig.ExecStart = "${lib.getExe pkgs.python3} ${stubScript}";
           };
 
           # Real qBittorrent listening on 8080 behind a 24080->8080 proxy, reproducing
@@ -172,14 +261,14 @@ in
             preStart = ''
               conf=/var/lib/test-qbt/.config/qBittorrent/qBittorrent.conf
               mkdir -p "$(dirname "$conf")"
-              ${pkgs.crudini}/bin/crudini --set "$conf" WebUI LocalHostAuth false
-              ${pkgs.crudini}/bin/crudini --set "$conf" WebUI HostHeaderValidation false
-              ${pkgs.crudini}/bin/crudini --set "$conf" WebUI AuthSubnetWhitelistEnabled true
-              ${pkgs.crudini}/bin/crudini --set "$conf" WebUI AuthSubnetWhitelist "127.0.0.1/32"
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI LocalHostAuth false
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI HostHeaderValidation false
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI AuthSubnetWhitelistEnabled true
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI AuthSubnetWhitelist "127.0.0.1/32"
             '';
             serviceConfig = {
               StateDirectory = "test-qbt";
-              ExecStart = "${pkgs.qbittorrent-nox}/bin/qbittorrent-nox --webui-port=8080 --confirm-legal-notice";
+              ExecStart = "${lib.getExe' pkgs.qbittorrent-nox "qbittorrent-nox"} --webui-port=8080 --confirm-legal-notice";
             };
           };
 
@@ -188,7 +277,7 @@ in
             requires = [ "arr-test-qbittorrent.service" ];
             wantedBy = [ "multi-user.target" ];
             before = [ "arr-reconcile.service" ];
-            serviceConfig.ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:${toString qbittorrent.port},bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:8080";
+            serviceConfig.ExecStart = "${lib.getExe pkgs.socat} TCP-LISTEN:${toString ports.qbittorrent},bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:8080";
           };
         };
       };
@@ -233,37 +322,37 @@ in
     arr.wait_for_unit("sops-install-secrets.service")
     arr.wait_for_unit("arr-test-stubs.service")
     arr.wait_for_unit("arr-test-qbt-proxy.service")
-    arr.wait_for_open_port(${toString qbittorrent.port})
+    arr.wait_for_open_port(${toString ports.qbittorrent})
     arr.wait_for_unit("arr-reconcile.service")
     arr.wait_for_unit("bazarr.service")
 
     with subtest("qBittorrent [WebUI] HostHeaderValidation=false accepts port-remapped Host"):
         ver = arr.succeed(
-            "curl -sf http://127.0.0.1:${toString qbittorrent.port}/api/v2/app/webapiVersion"
+            "curl -sf http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/webapiVersion"
         ).strip()
         assert ver, "empty qBittorrent webapiVersion"
 
     with subtest("Prowlarr has FlareSolverr, Cardigann Torrent-Indexer BR, and all 4 Applications"):
-        proxies = api("http://127.0.0.1:${toString prowlarr.port}/api/v1/indexerproxy", KEYS["prowlarr"])
+        proxies = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexerproxy", KEYS["prowlarr"])
         assert any(p["implementation"] == "FlareSolverr" for p in proxies)
 
-        indexers = api("http://127.0.0.1:${toString prowlarr.port}/api/v1/indexer", KEYS["prowlarr"])
+        indexers = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
         ti = next(i for i in indexers if i["name"] == "Torrent-Indexer BR")
         assert ti["implementation"] == "Cardigann"
         assert ti["definitionName"] == "torrent-indexer"
         assert ti["appProfileId"] > 0 and ti["enable"] is True
         # Exercise the real Cardigann YAML parser against the JSON stub.
-        api("http://127.0.0.1:${toString prowlarr.port}/api/v1/indexer/test", KEYS["prowlarr"], "POST", ti)
+        api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/test", KEYS["prowlarr"], "POST", ti)
 
-        apps = api("http://127.0.0.1:${toString prowlarr.port}/api/v1/applications", KEYS["prowlarr"])
+        apps = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/applications", KEYS["prowlarr"])
         assert {a["implementation"].lower() for a in apps} == {"radarr", "sonarr", "lidarr", "readarr"}
 
     with subtest("Every *arr app has its RootFolder and a working qBittorrent client"):
         checks = [
-            ("http://127.0.0.1:${toString radarr.port}/api/v3", KEYS["radarr"], "rootfolder", "/persist/media/movies"),
-            ("http://127.0.0.1:${toString sonarr.port}/api/v3", KEYS["sonarr"], "rootfolder", "/persist/media/tv"),
-            ("http://127.0.0.1:${toString readarr.port}/api/v1", KEYS["readarr"], "rootFolder", "/persist/media/books"),
-            ("http://${lan}:${toString lidarr.port}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music"),
+            ("http://127.0.0.1:${toString ports.radarr}/api/v3", KEYS["radarr"], "rootfolder", "/persist/media/movies"),
+            ("http://127.0.0.1:${toString ports.sonarr}/api/v3", KEYS["sonarr"], "rootfolder", "/persist/media/tv"),
+            ("http://127.0.0.1:${toString ports.readarr}/api/v1", KEYS["readarr"], "rootFolder", "/persist/media/books"),
+            ("http://${lan}:${toString ports.lidarr}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music"),
         ]
         for base, key, rf_ep, rf_path in checks:
             rfs = api(f"{base}/{rf_ep}", key)
@@ -283,7 +372,7 @@ in
                     return json.loads(raw) if raw else None
 
             pkey, rkey = "e5555555555555555555555555555555", "a1111111111111111111111111111111"
-            pbase, rbase = "http://127.0.0.1:${toString prowlarr.port}/api/v1", "http://127.0.0.1:${toString radarr.port}/api/v3"
+            pbase, rbase = "http://127.0.0.1:${toString ports.prowlarr}/api/v1", "http://127.0.0.1:${toString ports.radarr}/api/v3"
 
             ti = next(i for i in call(f"{pbase}/indexer", pkey) if i["name"] == "Torrent-Indexer BR")
             call(f"{pbase}/indexer/{ti['id']}", pkey, "DELETE")
@@ -293,7 +382,7 @@ in
             torznab["appProfileId"] = ti["appProfileId"]
             for f in torznab["fields"]:
                 if f["name"] == "baseUrl":
-                    f["value"] = "http://127.0.0.1:${toString torrent-indexer.port}"
+                    f["value"] = "http://127.0.0.1:${toString ports.torrentIndexer}"
             call(f"{pbase}/indexer?forceSave=true", pkey, "POST", torznab)
 
             r_torznab = next(s for s in call(f"{rbase}/indexer/schema", rkey) if s["implementation"] == "Torznab")
@@ -301,7 +390,7 @@ in
             r_torznab["enableRss"] = False
             for f in r_torznab["fields"]:
                 if f["name"] == "baseUrl":
-                    f["value"] = "https://${prowlarr.domain}/1/"
+                    f["value"] = "https://${prowlarrDomain}/1/"
                 elif f["name"] == "apiKey":
                     f["value"] = "stale"
             call(f"{rbase}/indexer?forceSave=true", rkey, "POST", r_torznab)
@@ -309,14 +398,14 @@ in
         arr.succeed(f"python3 -c {shlex.quote(dirty)}")
 
         arr.succeed("systemctl restart arr-reconcile.service")
-        indexers2 = api("http://127.0.0.1:${toString prowlarr.port}/api/v1/indexer", KEYS["prowlarr"])
+        indexers2 = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
         ti2 = next(i for i in indexers2 if i["name"] == "Torrent-Indexer BR")
         assert ti2["implementation"] == "Cardigann" and ti2["enable"] is True
 
-        r_idxs = api("http://127.0.0.1:${toString radarr.port}/api/v3/indexer", KEYS["radarr"])
+        r_idxs = api("http://127.0.0.1:${toString ports.radarr}/api/v3/indexer", KEYS["radarr"])
         stale_fixed = next(i for i in r_idxs if i["name"] == "Stale Prowlarr")
         base_f = next(f["value"] for f in stale_fixed["fields"] if f["name"] == "baseUrl")
-        assert base_f == "http://127.0.0.1:${toString prowlarr.port}/1/", base_f
+        assert base_f == "http://127.0.0.1:${toString ports.prowlarr}/1/", base_f
         assert stale_fixed["enableRss"] is True
 
         arr.succeed("systemctl restart arr-reconcile.service")

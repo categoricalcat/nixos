@@ -5,17 +5,16 @@
   config,
   lib,
   pkgs,
-  allAddresses,
-  systemdHardening,
   ...
 }:
 
 let
-  inherit (allAddresses.hosts.${config.networking.hostName}.services)
+  cfg = config.yi.services.arr;
+  inherit (cfg.services)
     radarr
     sonarr
     jellyfin
-    jellyseerr
+    seerr
     ;
   servarrServer = port: {
     hostname = "127.0.0.1";
@@ -23,41 +22,26 @@ let
     useSsl = false;
     baseUrl = "";
   };
-  seerrOverlay = pkgs.writeShellApplication {
-    name = "seerr-settings-overlay";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-    ];
-    text = builtins.readFile ./seerr-settings-overlay.sh;
-  };
-  seerrTargets = (pkgs.formats.json { }).generate "seerr-loopback-targets.json" {
-    radarr = servarrServer radarr.port;
-    sonarr = servarrServer sonarr.port;
-    jellyfin = {
-      ip = "127.0.0.1";
-      inherit (jellyfin) port;
-      useSsl = false;
-      urlBase = "";
-    };
-  };
+  seerrTargets = (pkgs.formats.json { }).generate "seerr-loopback-targets.json" (
+    {
+      radarr = servarrServer radarr.port;
+      sonarr = servarrServer sonarr.port;
+    }
+    // lib.optionalAttrs (jellyfin.port != null) {
+      jellyfin = {
+        ip = "127.0.0.1";
+        inherit (jellyfin) port;
+        useSsl = false;
+        urlBase = "";
+      };
+    }
+  );
 in
 {
-  options.yi.services.seerr.settingsOverlay = lib.mkOption {
-    type = lib.types.attrsOf lib.types.package;
-    internal = true;
-    readOnly = true;
-    default = {
-      package = seerrOverlay;
-      targets = seerrTargets;
-    };
-    description = "Evaluated Seerr settings overlay package and target payload shared with flake checks.";
-  };
-
-  config = {
+  config = lib.mkIf cfg.enable {
     services.seerr = {
       enable = true;
-      inherit (jellyseerr) port;
+      inherit (seerr) port;
     };
 
     sops.secrets = {
@@ -67,14 +51,14 @@ in
 
     systemd.services.seerr = {
       preStart = ''
-        ${lib.getExe seerrOverlay} \
+        ${lib.getExe' cfg.package "seerr-settings-overlay"} \
           ${lib.escapeShellArg "${lib.removeSuffix "/" config.services.seerr.configDir}/settings.json"} \
           ${seerrTargets} \
           "$CREDENTIALS_DIRECTORY"
       '';
       # Node.js JIT needs writable executable mappings, and its fs layer chowns
       # (@chown sits outside @system-service; same exception as servarrHardening).
-      serviceConfig = removeAttrs systemdHardening [ "MemoryDenyWriteExecute" ] // {
+      serviceConfig = removeAttrs cfg.systemdHardening [ "MemoryDenyWriteExecute" ] // {
         SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
         UMask = "0077";
         LoadCredential = [

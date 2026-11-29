@@ -1,26 +1,37 @@
 {
   config,
-  allAddresses,
+  lib,
   ...
 }:
 
 let
-  inherit (config.networking) hostName;
-  addrs = allAddresses.hosts.${hostName};
-  inherit (addrs) services;
-  lanHost = addrs.network.lan.ipv4.host;
+  cfg = config.yi.services.arr;
+  inherit (cfg)
+    lanHost
+    mediaDir
+    mediaGid
+    containerVolumesDir
+    timeZone
+    ;
+  inherit (cfg.services)
+    slskd
+    soularr
+    lidarr
+    gluetun
+    ;
+  gluetunNet = gluetun.network.name;
 in
-{
-  # One account per container (policy: 330-399 pins, one principal per ID; see
-  # nix/checks.nix); both keep the shared media group for the downloads volume.
+lib.mkIf cfg.enable {
+  # One account per container (policy: 330-399 pins, one principal per ID);
+  # both keep the shared media group for the downloads volume.
   users.users.soularr = {
     isSystemUser = true;
-    uid = 340;
+    inherit (soularr) uid;
     group = "media";
   };
   users.users.slskd = {
     isSystemUser = true;
-    uid = 341;
+    inherit (slskd) uid;
     group = "media";
   };
 
@@ -32,18 +43,18 @@ in
 
   sops.templates = {
     # Owned by the container accounts: the files are bind-mounted into
-    # containers that no longer run as root (sops default is root 0400).
+    # containers that do not run as root (sops default is root 0400).
     "slskd.yml".owner = "slskd";
     "slskd.yml".content = ''
       soulseek:
         username: ${config.sops.placeholder."services/slskd/username"}
         password: ${config.sops.placeholder."services/slskd/password"}
         listen_ip_address: 0.0.0.0
-        listen_port: ${toString services.slskd.listenPort}
+        listen_port: ${toString slskd.listenPort}
       directories:
         downloads: /downloads
       web:
-        port: ${toString services.slskd.port}
+        port: ${toString slskd.port}
         ip_address: 0.0.0.0
         # The Authelia gate on yirukou is the only login in front of the UI.
         authentication:
@@ -61,16 +72,15 @@ in
       [Lidarr]
       api_key = ${config.sops.placeholder."arr/lidarr_api_key"}
       # Lidarr is a host service. soularr shares gluetun's netns, which only
-      # escapes the tunnel for FIREWALL_OUTBOUND_SUBNETS
-      # (modules/services/qbittorrent-vpn.nix); the host firewall rule then
-      # admits the container subnets to this port.
-      host_url = http://${lanHost}:${toString services.lidarr.port}
-      download_dir = /persist/media/downloads/soulseek
+      # escapes the tunnel for FIREWALL_OUTBOUND_SUBNETS (packages/arr/vpn.nix);
+      # the host firewall rule admits the container subnets to this port.
+      host_url = http://${lanHost}:${toString lidarr.port}
+      download_dir = ${mediaDir}/downloads/soulseek
       disable_sync = False
 
       [Slskd]
       api_key = ${config.sops.placeholder."services/slskd/api_key"}
-      host_url = http://127.0.0.1:${toString services.slskd.port}
+      host_url = http://127.0.0.1:${toString slskd.port}
       url_base = /
       download_dir = /downloads
       delete_searches = False
@@ -113,10 +123,10 @@ in
   };
 
   systemd.tmpfiles.rules = [
-    "d /var/lib/container-volumes/slskd 0775 slskd media - -"
-    "d /var/lib/container-volumes/soularr 0775 soularr media - -"
-    "d /persist/media/downloads/soulseek 2775 root media - -"
-    "Z /persist/media/downloads/soulseek 2775 root media - -"
+    "d ${containerVolumesDir}/slskd 0775 slskd media - -"
+    "d ${containerVolumesDir}/soularr 0775 soularr media - -"
+    "d ${mediaDir}/downloads/soulseek 2775 root media - -"
+    "Z ${mediaDir}/downloads/soulseek 2775 root media - -"
   ];
 
   # Trivy 2026-11: soularr 858 / slskd 2 C+H; :latest == newest releases
@@ -124,47 +134,41 @@ in
   # Accepted; daily auto-update + CVE rescan track upstream fixes.
   virtualisation.oci-containers.containers = {
     slskd = {
-      image = "docker.io/slskd/slskd:latest";
+      inherit (slskd) image;
       # Upstream documents Docker's --user as the supported way to run as a
       # host identity (preferred over its PUID/PGID fallback, which stays root).
-      user = "${toString config.users.users.slskd.uid}:${toString config.users.groups.media.gid}";
-      # Share gluetun's network namespace: outbound Soulseek traffic goes
-      # through the VPN. The Web UI port is published via gluetun.
+      user = "${toString config.users.users.slskd.uid}:${toString mediaGid}";
       dependsOn = [ "gluetun" ];
       environment = {
         # The image entrypoint re-sets umask from SLSKD_UMASK (Dockerfile
-        # default 0022) before exec, defeating podman's --umask. 0002 keeps
-        # slskd-created download dirs/files group-writable so soularr
-        # (different uid, shared media group) can move them for Lidarr.
+        # default 0022) before exec, defeating podman's --umask.
         SLSKD_UMASK = "0002";
       };
       extraOptions = [
-        "--network=container:gluetun"
+        "--network=container:${gluetunNet}"
       ];
       volumes = [
-        "/var/lib/container-volumes/slskd:/app"
-        "/persist/media/downloads/soulseek:/downloads"
+        "${containerVolumesDir}/slskd:/app"
+        "${mediaDir}/downloads/soulseek:/downloads"
         "${config.sops.templates."slskd.yml".path}:/app/slskd.yml:ro"
       ];
     };
     soularr = {
-      image = "ghcr.io/mrusse/soularr:latest";
-      # The image's run.sh is a plain bash loop that ignores PUID/PGID (no
-      # s6/su), so the identity must come from podman itself.
-      user = "${toString config.users.users.soularr.uid}:${toString config.users.groups.media.gid}";
+      inherit (soularr) image;
+      # The image's run.sh is a plain bash loop that ignores PUID/PGID.
+      user = "${toString config.users.users.soularr.uid}:${toString mediaGid}";
       dependsOn = [ "slskd" ];
       extraOptions = [
-        "--network=container:gluetun"
-        # Keep downloads group-writable (files may be created during renames)
+        "--network=container:${gluetunNet}"
         "--umask=0002"
       ];
       environment = {
-        SCRIPT_INTERVAL = "300";
-        TZ = "America/Sao_Paulo";
+        SCRIPT_INTERVAL = toString soularr.intervalSec;
+        TZ = timeZone;
       };
       volumes = [
-        "/var/lib/container-volumes/soularr:/data"
-        "/persist/media/downloads/soulseek:/downloads"
+        "${containerVolumesDir}/soularr:/data"
+        "${mediaDir}/downloads/soulseek:/downloads"
         "${config.sops.templates."soularr.ini".path}:/data/config.ini:ro"
       ];
     };

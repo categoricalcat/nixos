@@ -43,7 +43,7 @@
     in
     # https://flake.parts/module-arguments.html
     flake-parts.lib.mkFlake { inherit inputs; } (
-      { self, ... }:
+      { self, withSystem, ... }:
       {
         _module.args.hmReleaseCheckOverride = releaseCheckOverrides.hm;
 
@@ -62,6 +62,7 @@
           # Path, not flake-parts' flakeModules module: that module aliases
           # `flakeModule` to `flakeModules.default`, which `nix flake check` evaluates.
           flakeModules.treefmt = ./nix/treefmt.nix;
+          nixosModules.arr = ./packages/arr/module.nix;
 
           homeConfigurations.yijia = home-manager.lib.homeManagerConfiguration {
             pkgs = import nixpkgs {
@@ -112,6 +113,10 @@
                 ++ stylixModules
                 ++ [
                   inputs.chaotic.nixosModules.default
+                  self.nixosModules.arr
+                  {
+                    yi.services.arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
+                  }
                 ]
               );
               yirukou = mkNixosHost "yirukou" [ ];
@@ -133,6 +138,7 @@
           }:
           {
             packages = {
+              arr = pkgs.callPackage ./packages/arr { };
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
               fluxer = pkgs.callPackage ./packages/fluxer { };
               firecrawl-mcp = pkgs.callPackage ./packages/firecrawl-mcp { };
@@ -147,8 +153,11 @@
               '';
               gateway-failover = pkgs.testers.runNixOSTest ./packages/gateway-failover/test.nix;
               dr-recovery = pkgs.testers.runNixOSTest (import ./secrets/test.nix { sopsNix = sops-nix; });
-              arr-reconcile-vm = pkgs.testers.runNixOSTest (
-                import ./modules/services/arr/reconcile-vm-test.nix { sopsNix = sops-nix; }
+              arr-vm = pkgs.testers.runNixOSTest (
+                import ./packages/arr/test.nix {
+                  sopsNix = sops-nix;
+                  arrPackage = config.packages.arr;
+                }
               );
               # `nix flake check` builds checks and only evaluates packages.
               # `default` aliases zero-parades and `docs-generated` is already

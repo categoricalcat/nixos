@@ -1,6 +1,6 @@
 # Authelia Gate: One Login for the Web Fleet
 
-## Status: DEPLOYED & ARR RECONCILED (AWAITING 1H GATE & KEY ROTATION) — on 2026-11-29 09:17:05 -03 `yifuwuqi` switched onto [seerr.nix](../../../modules/services/arr/seerr.nix) (`Download Sync` / `Jellyfin Sync` errors = 0, Seerr `10.42.0.2` 401s = 0), and at 11:09:51 -03 switched onto declarative `Bazarr` (`services.bazarr.settings`), `WebUI\HostHeaderValidation=false`, and `arr-reconcile.service` ([reconcile.nix](../../../modules/services/arr/reconcile.nix), exited 0). Authelia 2FA and passkeys are already enrolled. Still open: `D6c` 1-hour runtime gate + `D6d` leaked API-key rotation, `D2`–`D4` confirmation, `yixiaoqing`, payload hygiene, and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
+## Status: DEPLOYED & ARR RECONCILED (AWAITING 1H GATE & KEY ROTATION) — on 2026-11-29 09:17:05 -03 `yifuwuqi` switched onto [seerr.nix](../../../packages/arr/seerr.nix) (`Download Sync` / `Jellyfin Sync` errors = 0, Seerr `10.42.0.2` 401s = 0), and at 11:09:51 -03 switched onto declarative `Bazarr` (`services.bazarr.settings`), `WebUI\HostHeaderValidation=false`, and `arr-reconcile.service` ([reconcile.nix](../../../packages/arr/reconcile.nix), exited 0). Authelia 2FA and passkeys are already enrolled. Still open: `D6c` 1-hour runtime gate + `D6d` leaked API-key rotation, `D2`–`D4` confirmation, `yixiaoqing`, payload hygiene, and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
 
 ## Objective
 
@@ -128,12 +128,12 @@ keep it honest.
   the auto-maintenance job, so its push is still unconfirmed.
 
 - [x] (AI) D6a Repoint Seerr's mutable app URLs declaratively, in
-  [seerr.nix](../../../modules/services/arr/seerr.nix): `seerr.preStart` overlays
+  [seerr.nix](../../../packages/arr/seerr.nix): `seerr.preStart` overlays
   `settings.json` (every Radarr/Sonarr server and a configured Jellyfin go to
   `127.0.0.1`, API keys from sops via `LoadCredential`), and
   `sops.secrets."arr/*_api_key".restartUnits` restarts each Arr unit plus
   `seerr.service` on key rotation. The pure jq transform is example/smoke-tested
-  by `checks.x86_64-linux.seerr-settings-overlay` (guards, fail-closed
+  by `checks.x86_64-linux.package-arr` (guards, fail-closed
   credential checks, mode `0600`, absent-`jellyfin` boundary, and idempotence).
 
 - [x] (User) D6b Switch `yifuwuqi` (done `2026-11-29 09:17:05 -03`: `seerr`
@@ -143,17 +143,17 @@ keep it honest.
 - [x] (AI) D6e-prep Make remaining \*arr stack declarative:
 
   - Bazarr (`services.bazarr.settings` in
-    [default.nix](../../../modules/services/arr/default.nix)): pins
+    [services.nix](../../../packages/arr/services.nix)): pins
     `127.0.0.1:24989` (Sonarr), `127.0.0.1:24878` (Radarr), SSL off, and
     injects `arr/{sonarr,radarr}_api_key` via `LoadCredential` (`restartUnits`
     restarts `bazarr.service` on key rotation).
-  - `arr-reconcile.service` ([reconcile.nix](../../../modules/services/arr/reconcile.nix)):
+  - `arr-reconcile.service` ([reconcile.nix](../../../packages/arr/reconcile.nix)):
     reconciles Prowlarr (`FlareSolverr` proxy, `Torrent-Indexer BR` custom
     Cardigann YAML installed via `prowlarr.preStart`, `Applications`,
     `ApplicationIndexerSync`), Radarr/Sonarr/Lidarr/Readarr `RootFolders`,
     `qBittorrent` (`127.0.0.1:24080` with `WebUI\HostHeaderValidation=false` in
-    [qbittorrent-vpn.nix](../../../modules/services/qbittorrent-vpn.nix)),
-    normalized/re-enabled Prowlarr indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry via local REST APIs, tested by `checks.x86_64-linux.arr-reconcile` and `checks.x86_64-linux.arr-reconcile-vm`.
+    [vpn.nix](../../../packages/arr/vpn.nix)),
+    normalized/re-enabled Prowlarr indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry via local REST APIs, tested by `checks.x86_64-linux.package-arr` and `checks.x86_64-linux.arr-vm`.
 
 - [x] (User) D6e Switch `yifuwuqi` so `bazarr.service` and `arr-reconcile.service`
   apply the declarative wiring. Done 2026-11-29 11:09:51 -03 (`arr-reconcile.service` active/exited `0`, `app_updates=17`, `prowlarr_changed=False`; `qBittorrent` `127.0.0.1:24080` answers `200`; `bazarr` and `seerr` active with 0 errors; 0 `10.42.0.2` rejections in Authelia since switch).

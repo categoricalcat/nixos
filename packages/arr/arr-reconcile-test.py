@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Unit and invariant tests for arr-reconcile.py against evaluated targets."""
 
 from __future__ import annotations
