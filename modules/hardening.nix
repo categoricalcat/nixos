@@ -85,6 +85,7 @@ in
       lidarr = servarrMinus;
       readarr = servarrMinus;
       prowlarr = servarrMinus;
+      arr-reconcile = { };
       seerr = nodeMinus;
       llama-cpp = gpuMinus;
       llama-cpp-idle-unload = { };

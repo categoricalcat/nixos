@@ -91,12 +91,15 @@ in
       WIREGUARD_PRIVATE_KEY=${config.sops.placeholder."services/proton/wireguard_private_key"}
     '';
     "qbittorrent.conf".content = ''
-      [Preferences]
-      Connection\Interface=tun0
-      Connection\InterfaceName=tun0
-      WebUI\LocalHostAuth=false
-      WebUI\AuthSubnetWhitelistEnabled=true
-      WebUI\AuthSubnetWhitelist=127.0.0.1
+      [BitTorrent]
+      Session\Interface=tun0
+      Session\InterfaceName=tun0
+
+      [WebUI]
+      LocalHostAuth=false
+      HostHeaderValidation=false
+      AuthSubnetWhitelistEnabled=true
+      AuthSubnetWhitelist=127.0.0.1/32, ${gluetunNetwork.ipv4.gateway}/32
     '';
   };
 
@@ -257,12 +260,13 @@ in
               cp ${config.sops.templates."qbittorrent.conf".path} ${conf}
             fi
 
-            # Always enforce auth / interface settings
-            ${pkgs.crudini}/bin/crudini --set ${conf} Preferences 'Connection\Interface'              tun0
-            ${pkgs.crudini}/bin/crudini --set ${conf} Preferences 'Connection\InterfaceName'          tun0
-            ${pkgs.crudini}/bin/crudini --set ${conf} Preferences 'WebUI\LocalHostAuth'               false
-            ${pkgs.crudini}/bin/crudini --set ${conf} Preferences 'WebUI\AuthSubnetWhitelistEnabled'  true
-            ${pkgs.crudini}/bin/crudini --set ${conf} Preferences 'WebUI\AuthSubnetWhitelist'         "127.0.0.1"
+            # Always enforce auth / interface settings (qBittorrent 5.x reads [BitTorrent]/[WebUI])
+            ${pkgs.crudini}/bin/crudini --set ${conf} BitTorrent 'Session\Interface'             tun0
+            ${pkgs.crudini}/bin/crudini --set ${conf} BitTorrent 'Session\InterfaceName'         tun0
+            ${pkgs.crudini}/bin/crudini --set ${conf} WebUI      LocalHostAuth                   false
+            ${pkgs.crudini}/bin/crudini --set ${conf} WebUI      HostHeaderValidation            false
+            ${pkgs.crudini}/bin/crudini --set ${conf} WebUI      AuthSubnetWhitelistEnabled      true
+            ${pkgs.crudini}/bin/crudini --set ${conf} WebUI      AuthSubnetWhitelist             "127.0.0.1/32, ${gluetunNetwork.ipv4.gateway}/32"
 
             # Bound libtorrent teardown (default -1: unlimited). Its `stopped`
             # announces to every tracker below otherwise outlast --stop-timeout.

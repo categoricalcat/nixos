@@ -12,17 +12,22 @@ for app in radarr sonarr lidarr readarr prowlarr; do echo "    ${app}_api_key: $
 
 Place the output under the `arr:` section in your `secrets.yaml` file. The applications receive these keys as `*__AUTH__APIKEY` environment variables; Recyclarr reads them through systemd credentials (`LoadCredential`), not environment variables.
 
-## Port remap (mutable DBs)
+## Port remap & declarative wiring
 
-Nix only moves listen/proxy ports. After switching host ports to the `24xxx` range, update stored URLs in each UI (they are not rewritten):
+Machine clients must use local listeners: the `*.aset.love` names sit behind the Authelia gate, which rejects API calls without a session. Almost the entire stack is now reconciled declaratively on start, switch, and SOPS secret rotation (`restartUnits`):
 
-- qBittorrent download clients in Radarr/Sonarr/Lidarr/Readarr: `127.0.0.1:24080` (not `8080`).
-- Prowlarr FlareSolverr proxy: `http://127.0.0.1:24191/` (host). torrent-indexer still uses `8191` inside gluetun.
-- Prowlarr Generic Torznab torrent-indexer: `http://127.0.0.1:24181/api/torznab`.
-- Prowlarr application integrations: `127.0.0.1` with Radarr `24878`, Sonarr `24989`, Lidarr `24686`, Readarr `24787`. Lidarr manual Torznab: `http://localhost:24696/<id>/`.
-- Seerr / Jellyseerr: Jellyfin server URL if it still has `:8096` (listen is now `24096`).
-- Jellyfin: the preStart only rewrites an existing `network.xml`, so a genuinely first deploy listens on the default port until one restart.
-- Unbound on `yirukou`: confirm it can reach its own Valkey at `/run/redis/redis.sock` (host-local; it no longer connects to `yifuwuqi`).
+- **Seerr** ([seerr.nix](../../../modules/services/arr/seerr.nix)): `seerr.preStart` pins every Radarr and Sonarr server, plus a configured Jellyfin server, to `127.0.0.1` on its registry port with `arr/{radarr,sonarr}_api_key` injected via `LoadCredential`.
+
+- **Bazarr** (`services.bazarr.settings` in `modules/services/arr/default.nix`): `DYNACONF_*` env vars + `LoadCredential` override `config.yaml` on start with `127.0.0.1:24989` (Sonarr), `127.0.0.1:24878` (Radarr), SSL off, and SOPS API keys.
+
+- **Prowlarr & \*arr SQLite DBs** ([reconcile.nix](../../../modules/services/arr/reconcile.nix), `arr-reconcile.service`): reconciles via local Servarr REST APIs using `LoadCredential`:
+
+  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`), `Torrent-Indexer BR` (custom Cardigann YAML installed in `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` targeting `http://127.0.0.1:24181/`), and `Applications` (`127.0.0.1:{24878,24989,24787}` plus Lidarr `http://10.42.0.2:24686`) followed by `ApplicationIndexerSync` (public Cardigann indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain managed in Prowlarr UI/DB).
+  - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, Lidarr `music` category), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
+
+- **Jellyfin**: `preStart` rewrites listen ports in an existing `network.xml` (`24096`), so a genuinely first deploy listens on the default port until one restart.
+
+- **Unbound on `yirukou`**: confirm it can reach its own Valkey at `/run/redis/redis.sock` (host-local; it no longer connects to `yifuwuqi`).
 
 ## 1. Authentication
 
@@ -58,7 +63,7 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 ## 5. Prowlarr Configuration
 
 - In Prowlarr, add your desired indexers (see below).
-- Add application integrations for Radarr, Sonarr, Lidarr, and Readarr. Use `127.0.0.1` and their respective backend ports (`24878`, `24989`, `24686`, `24787`) with the API keys from `secrets.yaml` to link them locally.
+- Add application integrations for Radarr, Sonarr, Lidarr, and Readarr using Prowlarr server `http://127.0.0.1:24696` and each app's local listener (`http://127.0.0.1:24878` Radarr, `http://127.0.0.1:24989` Sonarr, `http://127.0.0.1:24787` Readarr, `http://10.42.0.2:24686` Lidarr — Lidarr binds the LAN address for soularr) with the API keys from `secrets.yaml`.
 - Sync indexers to the configured applications.
 
 **Indexers to use:**
@@ -66,7 +71,7 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 - The Pirate Bay (Cardigann, base URL `https://thepiratebay.org/`)
 - Nyaa.si (Cardigann, base URL `https://nyaa.si/`)
 - LimeTorrents (Cardigann, base URL `https://www.limetorrents.lol/`)
-- `Torrent-Indexer BR` (Generic Torznab, URL `http://127.0.0.1:24181/api/torznab`) — the local container scraping Brazilian public trackers, for pt-BR content
+- `Torrent-Indexer BR` (Custom Cardigann `torrent-indexer`, URL `http://127.0.0.1:24181/`) — the local container scraping Brazilian public trackers, for pt-BR content
 - `RuTracker.org` **should not be used**: since 2025 it requires a paid account for search/RSS and its Cloudflare challenge blocks automated login. FlareSolverr does not help. Remove it if present.
 
 **FlareSolverr:** Cloudflare-protected indexers (e.g. EZTV) need it. Prowlarr's indexer settings show an "info_flaresolverr" note on those indexers; add a FlareSolverr indexer proxy pointing at `http://127.0.0.1:24191/` (host publish of the gluetun mapping `24191:8191`). `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_URL` (set in `modules/services/arr/default.nix`).
@@ -107,7 +112,7 @@ Setup:
 To automatically discover and download foreign movies and TV shows with Brazilian Portuguese voice acting (Dublado / Dual Áudio):
 
 **1. Prowlarr Indexer Setup:**
-The `torrent-indexer` container scrapes Brazilian public trackers (comando_torrents, bludv, filme_torrent, etc.) and is exposed on `http://127.0.0.1:24181/api/torznab`. Add it in Prowlarr as a **Generic Torznab** indexer named `Torrent-Indexer BR` (see section 5) and sync it to Radarr and Sonarr.
+The `torrent-indexer` container scrapes Brazilian public trackers (comando_torrents, bludv, filme_torrent, etc.) as a JSON API on `http://127.0.0.1:24181/`. `prowlarr.preStart` installs `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` and `arr-reconcile.service` ensures `Torrent-Indexer BR` is enabled and synced to Radarr and Sonarr.
 
 **2. Radarr / Sonarr Custom Formats:**
 The pt-BR format is declarative: `modules/services/arr/default.nix` generates a local recyclarr `custom-formats` resource provider (`settings.yml` + one JSON) and both instances assign it to `All-in-One`. The score (50) lives once, as `trash_scores.default` in that JSON; recyclarr applies it to every assigning profile.

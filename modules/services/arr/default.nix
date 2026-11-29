@@ -61,6 +61,99 @@ let
     }
   ];
 
+  # felipemarinho97/torrent-indexer exposes a JSON API rather than Torznab, so
+  # Prowlarr consumes it through a custom Cardigann definition.
+  torrentIndexerDef = pkgs.writeText "torrent-indexer.yml" ''
+    ---
+    id: torrent-indexer
+    name: Torrent-Indexer BR
+    description: "Brazilian public trackers via felipemarinho97/torrent-indexer"
+    language: pt-BR
+    type: public
+    encoding: UTF-8
+    links:
+      - http://127.0.0.1:${toString addrs.services.torrent-indexer.port}/
+
+    caps:
+      categories:
+        Movies: Movies
+        TV: TV
+      modes:
+        search: [q]
+        tv-search: [q, season]
+        movie-search: [q]
+
+    settings:
+      - name: indexer
+        type: select
+        label: Indexer
+        default: torrent-dos-filmes
+        options:
+          search: Torrent-Indexer Cache
+          bludv: BLUDV
+          comando_torrents: Comando Torrents
+          torrent-dos-filmes: Torrent dos Filmes
+          starck-filmes: Starck Filmes
+          rede_torrent: Rede Torrent
+          vaca_torrent: Vaca Torrent
+
+    search:
+      paths:
+        - path: "{{ if eq .Config.indexer \"search\" }}/search{{ else }}/indexers/{{ .Config.indexer }}{{ end }}"
+          response:
+            type: json
+      inputs:
+        filter_results: "true"
+        q: "{{ .Keywords }}"
+      keywordsfilters:
+        - name: tolower
+        - name: re_replace
+          args: ["(?i)(S0)(\\d{1,2})$", "temporada $2"]
+        - name: re_replace
+          args: ["(?i)(S)(\\d{1,3})$", "temporada $2"]
+      rows:
+        selector: $.results
+        count:
+          selector: $.count
+      fields:
+        download:
+          selector: magnet_link
+        title:
+          selector: title
+        description:
+          selector: original_title
+          optional: true
+        details:
+          selector: details
+          optional: true
+        infohash:
+          selector: info_hash
+          optional: true
+        date:
+          selector: date
+          optional: true
+        size:
+          selector: size
+          optional: true
+        seeders:
+          selector: seed_count
+          optional: true
+        leechers:
+          selector: leech_count
+          optional: true
+        imdb:
+          selector: imdb
+          optional: true
+        category_is_tv_show:
+          selector: title
+          optional: true
+          filters:
+            - name: regexp
+              args: "\\b(S\\d+(?:E\\d+)?)\\b"
+        category:
+          text: "{{ if .Result.category_is_tv_show }}TV{{ else }}Movies{{ end }}"
+  '';
+
   # radarr and sonarr get this set from nixpkgs; its lidarr, readarr and prowlarr modules set none of it
   servarrHardening =
     removeAttrs systemdHardening [
@@ -83,12 +176,23 @@ let
   externalAuth.method = "External";
 in
 {
+  imports = [
+    ./seerr.nix
+    ./reconcile.nix
+  ];
+
   sops.secrets = {
-    "arr/radarr_api_key" = { };
-    "arr/sonarr_api_key" = { };
-    "arr/lidarr_api_key" = { };
-    "arr/readarr_api_key" = { };
-    "arr/prowlarr_api_key" = { };
+    "arr/radarr_api_key".restartUnits = [
+      "radarr.service"
+      "bazarr.service"
+    ];
+    "arr/sonarr_api_key".restartUnits = [
+      "sonarr.service"
+      "bazarr.service"
+    ];
+    "arr/lidarr_api_key".restartUnits = [ "lidarr.service" ];
+    "arr/readarr_api_key".restartUnits = [ "readarr.service" ];
+    "arr/prowlarr_api_key".restartUnits = [ "prowlarr.service" ];
   };
 
   sops.templates."arr-secrets.env".content = ''
@@ -164,20 +268,34 @@ in
     bazarr = {
       enable = true;
       group = "media";
-      settings.general = {
-        port = addrs.services.bazarr.port;
-        ip = "127.0.0.1";
+      settings = {
+        general = {
+          port = addrs.services.bazarr.port;
+          ip = "127.0.0.1";
+          use_sonarr = true;
+          use_radarr = true;
+        };
+        # No login of its own; the Authelia gate on yirukou fronts the UI.
+        auth.type = null;
+        sonarr = {
+          ip = "127.0.0.1";
+          port = addrs.services.sonarr.port;
+          base_url = "";
+          ssl = false;
+          apikey._secret = config.sops.secrets."arr/sonarr_api_key".path;
+        };
+        radarr = {
+          ip = "127.0.0.1";
+          port = addrs.services.radarr.port;
+          base_url = "";
+          ssl = false;
+          apikey._secret = config.sops.secrets."arr/radarr_api_key".path;
+        };
       };
-      # No login of its own; the Authelia gate on yirukou fronts the UI.
-      settings.auth.type = null;
     };
     jellyfin = {
       enable = true;
       group = "media";
-    };
-    seerr = {
-      enable = true;
-      port = addrs.services.jellyseerr.port;
     };
     prowlarr = {
       enable = true;
@@ -283,15 +401,14 @@ in
         ];
       };
     };
-    # Node.js JIT needs writable executable mappings, and its fs layer chowns
-    # (@chown sits outside @system-service; same exception as servarrHardening).
-    seerr.serviceConfig = removeAttrs systemdHardening [ "MemoryDenyWriteExecute" ] // {
-      SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
-      UMask = lib.mkForce "0002";
-    };
-    prowlarr.serviceConfig = servarrHardening // {
-      PrivateUsers = true;
-      EnvironmentFile = envFile;
+    prowlarr = {
+      preStart = lib.mkAfter ''
+        install -Dm644 ${torrentIndexerDef} /var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml
+      '';
+      serviceConfig = servarrHardening // {
+        PrivateUsers = true;
+        EnvironmentFile = envFile;
+      };
     };
     recyclarr = {
       # The module generates only config.yml; the pt-BR custom format needs a

@@ -237,10 +237,11 @@ run_shared_eval() {
   echo "::group::Parallel evaluation (yitaishi + yifuwuqi)"
   printf 'yitaishi (%s): %s\n' "${#remote_attrs[@]}" "${remote_attrs[*]}"
   printf 'yifuwuqi (%s): %s\n' "$#" "$*"
-  # Drop immediately to unprivileged nix-builder on yitaishi; pass URI & select via stdin.
+  # Drop immediately to unprivileged nix-builder on yitaishi with a clean env
+  # (root's SSH session exports XDG_DATA_HOME=/root/.local/share -> EACCES).
   printf '%s\n%s\n' "$flake_uri" "$(mk_select_expr "${remote_attrs[@]}")" |
     ssh "${ssh_opts[@]}" "root@${remote_host}" \
-      'exec env PATH="/run/current-system/sw/bin:$PATH" HOME=/var/lib/nix-builder setpriv --reuid=nix-builder --regid=nix-builder --clear-groups --no-new-privs -- bash -euo pipefail -c '\''IFS= read -r uri; IFS= read -r sel; tmp=$(mktemp -d); trap "rm -rf \"\$tmp\"" EXIT; nix-eval-jobs --flake "$uri" --select "$sel" --force-recurse --check-cache-status --show-trace --workers 4 --max-memory-size 4096 --gc-roots-dir "$tmp"'\''' \
+      'exec env -i PATH="/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin" HOME=/var/lib/nix-builder USER=nix-builder SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt setpriv --reuid=nix-builder --regid=nix-builder --clear-groups --no-new-privs -- bash -euo pipefail -c '\''IFS= read -r uri; IFS= read -r sel; tmp=$(mktemp -d); trap "rm -rf \"\$tmp\"" EXIT; [ -w "$HOME" ] || export HOME="$tmp"; nix-eval-jobs --flake "$uri" --select "$sel" --force-recurse --check-cache-status --show-trace --workers 4 --max-memory-size 4096 --gc-roots-dir "$tmp"'\''' \
       >"$RUN_DIR/remote.raw.jsonl" 2>"$RUN_DIR/remote.err" &
   local remote_pid=$!
 
@@ -298,7 +299,7 @@ emit_eval_outputs() {
   local jobs="$RUN_DIR/jobs.jsonl" items_json item_count summary_line
   items_json=$(jq -cs '
     def order:
-      if test("^(gateway-failover|dr-recovery)$") then 4
+      if test("^(gateway-failover|dr-recovery|arr-reconcile-vm)$") then 4
       elif startswith("nixos-") then 3
       elif startswith("shell-") then 2
       elif startswith("package-") then 1

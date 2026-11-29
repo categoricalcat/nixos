@@ -147,6 +147,9 @@
               '';
               gateway-failover = pkgs.testers.runNixOSTest ./packages/gateway-failover/test.nix;
               dr-recovery = pkgs.testers.runNixOSTest (import ./secrets/test.nix { sopsNix = sops-nix; });
+              arr-reconcile-vm = pkgs.testers.runNixOSTest (
+                import ./modules/services/arr/reconcile-vm-test.nix { sopsNix = sops-nix; }
+              );
               # `nix flake check` builds checks and only evaluates packages.
               # `default` aliases zero-parades and `docs-generated` is already
               # built by `docs-registry-sync`. `doCheck` runs as part of the build.

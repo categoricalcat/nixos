@@ -132,7 +132,7 @@ if [ "${SSH_KEY:-}" != "" ]; then
 elif [ -r /var/lib/nix-builder/.ssh/id_ed25519 ]; then
   SSH_KEY_ARGS=(-i /var/lib/nix-builder/.ssh/id_ed25519)
 fi
-SSH_ROOT_OPTS=(-p "$SSH_PORT" -o StrictHostKeyChecking=accept-new)
+SSH_ROOT_OPTS=(-T -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new)
 
 # Resolve {toplevel, drvPath} once for all targets, preferring DEPLOY_STATE_FILE,
 # then CI's clean-HEAD eval cache, and falling back to one batched `nix eval`.
@@ -195,7 +195,7 @@ dry_activate() {
   target_ip="${HOST_IP[$target]}"
   new_system=$(target_field "$target" toplevel)
   ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"$target_ip" \
-    'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; nix-store --realise "$sys" >/dev/null && "$sys/bin/switch-to-configuration" dry-activate' \
+    'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; nix build --no-link "$sys" && "$sys/bin/switch-to-configuration" dry-activate' \
     <<<"$new_system"
   printf '%s✔ Dry-activation succeeded%s for %s\n' "$GREEN" "$RESET" "$target"
   echo "::endgroup::"

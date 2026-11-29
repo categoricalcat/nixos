@@ -1,6 +1,6 @@
 # Authelia Gate: One Login for the Web Fleet
 
-## Status: DEPLOYED, ENROLMENT OPEN — 2026-11-25 13:47 generation runs on `yifuwuqi` and `yirukou`: Authelia active with `NRestarts=0`, the gate answers `302`/`401` on every gated vhost, and all secret keys resolved. What is not done: TOTP enrolment (so no login has ever completed), the D6 URL migration — which is a live outage — `yixiaoqing`, payload hygiene, and Phase G. Vaultwarden was removed from the repo on 2026-11-25 in favour of the hosted Bitwarden account already in use; the running host keeps it until the next `yifuwuqi` switch.
+## Status: DEPLOYED & ARR RECONCILED (AWAITING 1H GATE & KEY ROTATION) — on 2026-11-29 09:17:05 -03 `yifuwuqi` switched onto [seerr.nix](../../../modules/services/arr/seerr.nix) (`Download Sync` / `Jellyfin Sync` errors = 0, Seerr `10.42.0.2` 401s = 0), and at 11:09:51 -03 switched onto declarative `Bazarr` (`services.bazarr.settings`), `WebUI\HostHeaderValidation=false`, and `arr-reconcile.service` ([reconcile.nix](../../../modules/services/arr/reconcile.nix), exited 0). Authelia 2FA and passkeys are already enrolled. Still open: `D6c` 1-hour runtime gate + `D6d` leaked API-key rotation, `D2`–`D4` confirmation, `yixiaoqing`, payload hygiene, and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
 
 ## Objective
 
@@ -39,34 +39,25 @@ keep it honest.
   `auth_request` lines, 43 `authelia-check` references and 22 `Remote-User`
   sets. Probes from `yifuwuqi`: `grafana` → `302 https://authelia.aset.love/?rd=…`,
   `forgejo` → `302`, `attic` → `200` (exempt), `authelia` → `200`.
-- **Login**: Authelia's journal shows 1FA accepted for `yi` and then every
-  request 401s with `requires 2FA`. No `secondfactor` line exists and
-  `/var/lib/authelia/notification.txt` was never read, so TOTP is not enrolled:
-  the session never leaves first-factor state.
+- **Login**: 2FA and passkeys are already enrolled for `yi` (Authelia `info` logs
+  only emit `requires 2FA` warnings on `/api/firstfactor` without logging
+  successful second-factor/WebAuthn completions).
 - **CI**: `forgejo-runner` tasks 1115–1118 cloned `http://127.0.0.1:24200`, so
   the checkout is off the gate.
 - **Backups**: `postgresqlBackup-authelia` is installed on the `01:30` slot and
-  has never fired (`LastTriggerUSec` empty).
+  ran at `2026-11-29 01:32:44 -03`.
 - **Hosts**: `yitaishi` runs the new generation (substituter
   `attic.aset.love/yi`, SSH alias `forgejo.aset.love`). `yixiaoqing` times out
   on the tailnet and still runs the pre-rename generation.
 
 ## Live breakage and stale names (fix list)
 
-- **Seerr is degraded by the gate.** `seerr` on `yifuwuqi` polls
-  `https://radarr.aset.love/api/v3/queue|command` and
-  `https://sonarr.aset.love/api/v3/...` with its stored server URLs, every
-  minute, and gets `401` — 866 anonymous 401s since deploy. Its journal says it
-  plainly: `[Download Tracker]: Unable to get queue from Radarr server: yifuwuqi-radar`, `[Jellyfin Sync]: Sync interrupted`. Fix: repoint every Seerr
-  application server (Radarr `24878`, Sonarr `24989`, Jellyfin `24096`) to
-  `127.0.0.1` and restart it.
-- **Prowlarr indexers in the \*arr apps point at the gate.** `radarr`/`sonarr`
-  fetch `https://prowlarr.aset.love/1|4|6/api?t=caps&apikey=…` from `10.42.0.2`
-  and get `401`. Fix: each indexer URL becomes `http://127.0.0.1:24696/<id>/`.
-- **Other mutable app URLs will do the same**: Prowlarr's application and
-  Torznab entries, Bazarr's Sonarr/Radarr, the \*arr qBittorrent download
-  clients (`127.0.0.1:24080`), per
-  [arr-stack.md](../services/arr-stack.md#port-remap-mutable-dbs).
+**Re-measured 2026-11-29 09:27 on `yifuwuqi` (post-switch).** After switching onto `seerr.nix` at `09:17:05 -03`, Seerr's `Download Sync` and `Jellyfin Sync` errors and Seerr's `10.42.0.2` Authelia 401s dropped to zero. Remaining live failures from `10.42.0.2` and local services:
+
+- **Bazarr still dials the gated hostnames.** At `09:02:26`, `bazarr` hit `https://sonarr.aset.love/api/system/status?apikey=…` (Authelia 401 leaking `sonarr`'s API key + JSON decode error), and at `09:12:47` failed `Radarr` (`Connection Error`). Fix: point Bazarr's Sonarr (`127.0.0.1:24989`) and Radarr (`127.0.0.1:24878`) settings at loopback with SSL off.
+- **Prowlarr indexers in the \*arr apps are disabled / unconfigured for loopback.** `radarr`/`sonarr`/`lidarr`/`readarr` all log `FetchAndParseRssService: No available indexers` (`09:11–09:26`) after prior `https://prowlarr.aset.love/<id>/api?t=caps&apikey=…` 401s. Fix: repoint Prowlarr Apps to loopback and sync indexers (`D6e`), re-enabling disabled indexers.
+- **qBittorrent clients fail in Radarr/Sonarr.** Hourly `DownloadMonitoringService: Unable to retrieve queue and history items from qBittorrent` warnings persist (`08:38–08:43`); ensure client URLs use `127.0.0.1:24080` per [arr-stack.md](../services/arr-stack.md#port-remap--declarative-wiring).
+- **Leaked API keys**: Radarr, Sonarr, and Prowlarr keys appeared in Authelia/Radarr query-string logs (journald and Loki 168h) up to `09:17:00` — rotate them in `D6d`.
 - **Legacy names still in clients**: the authz log shows `cache.aset.love`
   (205 narinfo fetches), `agent.aset.love` (89), `home.aset.love`,
   `homepage.aset.love/*`. None is in the tree (`rg` finds no
@@ -121,12 +112,10 @@ keep it honest.
   curl -sI https://attic.aset.love/yi/nix-cache-info | head -1          # 200 (exempt)
   ```
 
-- [ ] (User) D3 Finish the login at `https://authelia.aset.love`: password from
-  sops, then **TOTP enrolment**. The first-factor session exists but never
-  reached the second. As root on `yifuwuqi`, `cat /var/lib/authelia/notification.txt` supplies the confirmation code. Then check
-  in a browser: Grafana shows `yi` as Admin; the \*arr UIs, Bazarr and slskd
-  open with no prompt; OpenCode opens with no password prompt; Forgejo and Seerr
-  show their own login.
+- [ ] (User) D3 Browser check via `https://authelia.aset.love` (2FA and passkeys
+  are already enrolled): Grafana shows `yi` as Admin; the \*arr UIs, Bazarr and
+  slskd open with no prompt; OpenCode opens with no password prompt; Forgejo
+  and Seerr show their own login.
 
 - [ ] (User) D4 Fail closed: `systemctl stop authelia` on `yifuwuqi` →
   `curl -sI https://grafana.aset.love/` is `500` while Attic stays `200`; then
@@ -134,12 +123,50 @@ keep it honest.
 
 - [x] (AI) D5 CI clones over loopback (`forgejo-runner` task log).
   Auto-maintenance's own fetch/push still needs one scheduled run to appear in
-  the log.
+  the log. 2026-11-29: all 48 checkouts in seven days of
+  `forgejo-runner-yifuwuqi` used `http://127.0.0.1:24200`, but no line names
+  the auto-maintenance job, so its push is still unconfirmed.
 
-- [ ] (User) D6 Repoint every mutable app URL to loopback — the live-breakage
-  list above. Seerr and the Prowlarr indexers in Radarr/Sonarr are already
-  failing; until they are fixed, download tracking, Jellyfin sync and indexer
-  searches stay dead.
+- [x] (AI) D6a Repoint Seerr's mutable app URLs declaratively, in
+  [seerr.nix](../../../modules/services/arr/seerr.nix): `seerr.preStart` overlays
+  `settings.json` (every Radarr/Sonarr server and a configured Jellyfin go to
+  `127.0.0.1`, API keys from sops via `LoadCredential`), and
+  `sops.secrets."arr/*_api_key".restartUnits` restarts each Arr unit plus
+  `seerr.service` on key rotation. The pure jq transform is example/smoke-tested
+  by `checks.x86_64-linux.seerr-settings-overlay` (guards, fail-closed
+  credential checks, mode `0600`, absent-`jellyfin` boundary, and idempotence).
+
+- [x] (User) D6b Switch `yifuwuqi` (done `2026-11-29 09:17:05 -03`: `seerr`
+  `preStart` succeeded, `Download Sync`/`Jellyfin Sync` errors = `0`, Seerr
+  `10.42.0.2` 401s = `0`).
+
+- [x] (AI) D6e-prep Make remaining \*arr stack declarative:
+
+  - Bazarr (`services.bazarr.settings` in
+    [default.nix](../../../modules/services/arr/default.nix)): pins
+    `127.0.0.1:24989` (Sonarr), `127.0.0.1:24878` (Radarr), SSL off, and
+    injects `arr/{sonarr,radarr}_api_key` via `LoadCredential` (`restartUnits`
+    restarts `bazarr.service` on key rotation).
+  - `arr-reconcile.service` ([reconcile.nix](../../../modules/services/arr/reconcile.nix)):
+    reconciles Prowlarr (`FlareSolverr` proxy, `Torrent-Indexer BR` custom
+    Cardigann YAML installed via `prowlarr.preStart`, `Applications`,
+    `ApplicationIndexerSync`), Radarr/Sonarr/Lidarr/Readarr `RootFolders`,
+    `qBittorrent` (`127.0.0.1:24080` with `WebUI\HostHeaderValidation=false` in
+    [qbittorrent-vpn.nix](../../../modules/services/qbittorrent-vpn.nix)),
+    normalized/re-enabled Prowlarr indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry via local REST APIs, tested by `checks.x86_64-linux.arr-reconcile` and `checks.x86_64-linux.arr-reconcile-vm`.
+
+- [x] (User) D6e Switch `yifuwuqi` so `bazarr.service` and `arr-reconcile.service`
+  apply the declarative wiring. Done 2026-11-29 11:09:51 -03 (`arr-reconcile.service` active/exited `0`, `app_updates=17`, `prowlarr_changed=False`; `qBittorrent` `127.0.0.1:24080` answers `200`; `bazarr` and `seerr` active with 0 errors; 0 `10.42.0.2` rejections in Authelia since switch).
+
+- [ ] (AI) D6c Gate (after D6e): zero anonymous Authelia rejections from
+  `10.42.0.2` over one hour (including Bazarr's hourly job), zero `No available indexers` / `qBittorrent` / `Bazarr` connection errors, and Radarr's Prowlarr
+  indexers fetching `127.0.0.1:24696`.
+
+- [ ] (User) D6d Rotate `arr/{radarr,sonarr,prowlarr}_api_key` in sops and
+  switch again: `restartUnits` restarts Radarr, Sonarr, Prowlarr, Seerr,
+  Bazarr, and `arr-reconcile` automatically (updating Seerr, Bazarr, Prowlarr
+  Apps, synced indexers, and Lidarr's manual Torznab with zero manual UI edits),
+  then re-run D6c.
 
 ### Phase E — Manual renames (User)
 
@@ -148,7 +175,10 @@ keep it honest.
 - [ ] (User) E2 Find and update whatever still resolves `cache.aset.love`,
   `agent.aset.love`, `home.aset.love`: bookmarks, Bitwarden item URIs,
   substituter configs. `cache.aset.love` matters most — narinfo fetches are
-  failing.
+  failing. 2026-11-29: `yifuwuqi`'s substituters list only `attic.aset.love/yi`,
+  and the legacy names are not vhosts, so they never reach Authelia; the
+  remaining evidence is `yirukou`'s `/var/log/nginx`, which `ai-ssh` cannot
+  read.
 
 ### Phase F — Payload hygiene (User)
 
@@ -183,17 +213,22 @@ at activation.
 ### Phase G — Follow-ups (AI)
 
 - [ ] (AI) G1 Authelia OIDC for Forgejo, then disable Forgejo's internal
-  sign-in. That removes Forgejo's password without header trust. Pinepods
-  (`OIDC_*` env, standard login disabled) can follow on the same provider.
+  sign-in. That removes Forgejo's password without header trust. The client's
+  HMAC secret, JWKS key and hashed client secret are new sops paths the user
+  creates; the Forgejo auth source is created idempotently in `preStart`.
+  Pinepods OIDC is out of scope (Rollout order).
 
 ## Rollout order
 
-1. D3 first: nothing else can be judged until a session actually reaches second
-   factor.
-1. D6 in the same sitting — it is an outage, not a hardening step.
-1. D2, D4.
-1. E2, F, then the C2 remainder.
-1. G after one deploy cycle.
+1. D6e, D6c, D6d first (D6b is switched; `bazarr` + `arr-reconcile` and
+   leaked-key rotation remain).
+1. D3 (confirm downstream UIs behind enrolled 2FA/passkeys), D2, D4.
+1. D5 and E2 evidence, F, then the C2 remainder.
+1. G after one deploy cycle. Pinepods OIDC is a non-goal: it stays an exempt
+   backend with its own login.
+1. Retire: move the open questions that still hold into a "Known limitations"
+   section of [dns-and-proxy.md](../services/dns-and-proxy.md), then delete this
+   file and its `SUMMARY.md` entry.
 
 ## Open questions
 
@@ -214,8 +249,11 @@ at activation.
   `llama-cpp` (`11436`) answer every tailnet peer.
 - **Each gated request costs a second mTLS connection** (the subrequest); there
   is no upstream keepalive on `yirukou` yet.
-- **TOTP enrolment needs root** to read the notifier file. SMTP would remove
-  that step, and it is also the reason D3 cannot be finished by a browser alone.
+- **Enrolling new TOTP devices needs root** to read the notifier file. SMTP
+  would remove that step (existing 2FA/passkeys are already enrolled for `yi`).
+- **Session lifetime.** Authelia's defaults (1h expiration, 5m inactivity)
+  are why idle SillyTavern and OpenCode tabs start receiving `401`s. Tune
+  `session.inactivity`/`expiration`/`remember_me`, or accept it.
 - **Pinepods/Firecrawl hardcoded `postgres`/`pinepods` passwords**
   ([pinepods.nix](../../../modules/services/pinepods.nix),
   [firecrawl.nix](../../../modules/services/firecrawl.nix)) are store-visible
