@@ -3,11 +3,14 @@ import { test } from "node:test";
 
 import {
   callTool,
+  dnsError,
+  dnsState,
   expectToolError,
   expectToolErrors,
   FIRECRAWL,
   jsonResponse,
   mockState,
+  resolvesEveryHost,
   toolText,
 } from "./test-support.ts";
 
@@ -63,6 +66,34 @@ test("map rejects out-of-bounds limits and bad types", async () => {
     [{ url: "  https://example.com  " }, /absolute http\(s\) URL/],
     [{ url: "https://example.com\n" }, /absolute http\(s\) URL/],
   ]);
+});
+
+test("map: empty links from an unresolvable host name the DNS failure", async () => {
+  const empty = JSON.stringify({ id: "m", links: [], success: true });
+  mockState.handler = () => jsonResponse(empty);
+  dnsState.lookup = () => Promise.reject(dnsError("ENOTFOUND"));
+
+  try {
+    await expectToolError(
+      "map",
+      { url: "https://nope.invalid" },
+      /^map: nope\.invalid does not resolve \(ENOTFOUND\)$/,
+    );
+  } finally {
+    dnsState.lookup = resolvesEveryHost;
+  }
+
+  // A resolvable host with no links is a valid, verbatim answer.
+  const result = await callTool("map", { url: "https://example.com" });
+  assert.equal(toolText(result), empty);
+});
+
+test("map never looks up a host when links come back", async () => {
+  mockState.handler = () =>
+    jsonResponse(JSON.stringify({ links: ["https://a"], success: true }));
+  dnsState.lookups.length = 0;
+  await callTool("map", { url: "https://example.com" });
+  assert.deepEqual(dnsState.lookups, []);
 });
 
 test("map: a response without links is a tool error", async () => {

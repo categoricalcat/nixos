@@ -1,6 +1,8 @@
 // Firecrawl API access shared by the scrape and map tools: the HTTP call and
 // the request-argument checks both tools apply.
 
+import dns from "node:dns/promises";
+
 import { isNonEmptyString, isRecord } from "./guards.ts";
 
 const API = (
@@ -21,6 +23,26 @@ interface ApiResponse {
   links?: unknown;
   success?: unknown;
   warning?: unknown;
+}
+
+// Firecrawl misreports a host that does not resolve: scrape's SSRF guard
+// calls it a private/internal address, and map answers success with no
+// links. Called on those failure paths only, so successful calls never pay
+// for a lookup; ENOTFOUND (NXDOMAIN) names the real cause, and any other
+// outcome (resolved, EAI_AGAIN, ...) leaves Firecrawl's answer standing.
+export async function assertResolves(tool: string, url: string): Promise<void> {
+  // IPv6 literals keep their brackets in URL.hostname; lookup wants them bare.
+  const host = new URL(url).hostname.replaceAll(/^\[|\]$/g, "");
+
+  try {
+    await dns.lookup(host);
+  } catch (error) {
+    if (isRecord(error) && error["code"] === "ENOTFOUND") {
+      throw new Error(`${tool}: ${host} does not resolve (ENOTFOUND)`, {
+        cause: error,
+      });
+    }
+  }
 }
 
 export async function callApi(

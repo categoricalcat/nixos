@@ -2,6 +2,7 @@
 // Firecrawl API.
 
 import {
+  assertResolves,
   callApi,
   optionalBoolean,
   optionalInt,
@@ -49,11 +50,13 @@ export const mapDefinition = {
 export async function map(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
-  const json = await callApi("/v2/map", mapRequest(arguments_));
+  const request = mapRequest(arguments_);
+  const json = await callApi("/v2/map", request);
   // { success, id, links, warning? }; the answer is passed through whole,
   // warning included, so a base-domain hint never hides from the agent.
   if (!Array.isArray(json.links))
     throw new TypeError("map: response carried no links");
+  if (json.links.length === 0) await assertResolves("map", request.url);
   return JSON.stringify(json);
 }
 

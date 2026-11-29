@@ -3,6 +3,7 @@
 
 import {
   API_TIMEOUT_MS,
+  assertResolves,
   callApi,
   optionalBoolean,
   optionalInt,
@@ -70,6 +71,8 @@ export const scrapeDefinition = {
   },
 };
 
+const EMPTY_HTML_SHELL = /^<html><body><\/body><\/html>$/i;
+
 export async function scrape(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
@@ -79,12 +82,24 @@ export async function scrape(
   if (!isRecord(data))
     throw new Error(`scrape: ${request.url} returned no data`);
 
+  const metadata = data["metadata"];
+  const metaError = isRecord(metadata) ? metadata["error"] : undefined;
+  const statusCode = isRecord(metadata) ? metadata["statusCode"] : undefined;
+  const requestedFormats = request.formats ?? ["markdown"];
+  const hasNonMarkdown = requestedFormats.some(
+    (format) => format !== "markdown" && Object.hasOwn(data, format),
+  );
+  const hasError =
+    isNonEmptyString(metaError) ||
+    (typeof statusCode === "number" && statusCode >= 400);
+
   // A returned format requested beyond markdown sends the whole document, so
-  // no requested format hides behind the markdown text.
+  // no requested format hides behind the markdown text — unless Firecrawl only
+  // synthesized an empty shell/list alongside metadata.error or HTTP >= 400.
   if (
-    request.formats?.some(
-      (format) => format !== "markdown" && Object.hasOwn(data, format),
-    )
+    hasNonMarkdown &&
+    (!hasError ||
+      requestedFormats.some((format) => hasFormatContent(format, data)))
   ) {
     return JSON.stringify(data);
   }
@@ -92,26 +107,55 @@ export async function scrape(
   const markdown = data["markdown"];
 
   if (isNonEmptyString(markdown)) {
-    // The engine warns on degraded renders (e.g. stealthProxy fallback);
-    // partial content must not silently pass as complete.
+    // Degraded renders (e.g. stealthProxy fallback) and HTTP error pages
+    // must not silently pass as complete, intended content.
     const warning = data["warning"];
-    return isNonEmptyString(warning)
-      ? `${markdown}\n\n[firecrawl warning] ${warning}`
-      : markdown;
+    const notes = [
+      ...(isNonEmptyString(warning) ? [`[firecrawl warning] ${warning}`] : []),
+      ...(typeof statusCode === "number" && statusCode >= 400
+        ? [`[firecrawl status] HTTP ${statusCode}`]
+        : []),
+    ];
+    return [markdown, ...notes].join("\n\n");
   }
 
-  // Firecrawl answers 200/success:true with empty markdown when an engine
-  // fails to render; the reason hides in warning/metadata.error. Surface it
-  // instead of handing the agent an empty result.
-  const metadata = data["metadata"];
-  const reasons = [
-    data["warning"],
-    isRecord(metadata) ? metadata["error"] : undefined,
-  ].filter((reason) => isNonEmptyString(reason));
+  // Firecrawl answers 200/success:true with empty content when an engine fails
+  // to render; the reason hides in warning/metadata.error/statusCode. Surface
+  // it instead of handing the agent an empty result.
+  await assertResolves("scrape", request.url);
+  const reasons = [data["warning"], metaError].filter((reason) =>
+    isNonEmptyString(reason),
+  );
+
+  if (
+    typeof statusCode === "number" &&
+    statusCode >= 400 &&
+    reasons.length === 0
+  ) {
+    reasons.push(`HTTP ${statusCode}`);
+  }
+
   throw new Error(
     `scrape: ${request.url} returned no content` +
       (reasons.length > 0 ? ` (${reasons.join("; ")})` : ""),
   );
+}
+
+function hasFormatContent(
+  format: string,
+  data: Record<string, unknown>,
+): boolean {
+  const value = data[format];
+
+  if (format === "html") {
+    return isNonEmptyString(value) && !EMPTY_HTML_SHELL.test(value.trim());
+  }
+
+  if (format === "links" || format === "images") {
+    return Array.isArray(value) && value.length > 0;
+  }
+
+  return isNonEmptyString(value);
 }
 
 // Mirrors upstream v2.11.0 zod: waitFor int 0..WAIT_FOR_MAX_MS, timeout int

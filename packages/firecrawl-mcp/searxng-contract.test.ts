@@ -6,6 +6,7 @@ import {
   encodePageno,
   encodeSearchQuery,
   encodeTimeoutLimit,
+  type EngineInfo,
   normalizeLanguage,
   parseSearxEnvelopeBody,
   parseSearxngConfig,
@@ -17,12 +18,13 @@ import {
   fixtureCategories,
   fixtureConfig,
   fixtureEngines,
+  fixtureEngineTable,
   searxBody,
 } from "./test-support.ts";
 
 const fixtureListing: SearxngListing = {
   categoryNames: new Set(fixtureCategories),
-  engineNames: new Set(fixtureEngines),
+  engines: new Map(Object.entries(fixtureEngineTable)),
 };
 
 // --- example: contract units --------------------------------------------------
@@ -54,6 +56,46 @@ test("parseSearxngConfig reads the listing and rejects malformed ones", () => {
     { categories: [7] },
     { categories: [], engines: ["brave"] },
     { categories: [], engines: [{ name: "" }] },
+    { categories: [], engines: [{ name: "brave" }] },
+    {
+      categories: [],
+      engines: [
+        {
+          categories: ["general"],
+          enabled: true,
+          name: "brave",
+          paging: "yes",
+          shortcut: "br",
+          time_range_support: true,
+        },
+      ],
+    },
+    {
+      categories: [],
+      engines: [
+        {
+          categories: "general",
+          enabled: true,
+          name: "brave",
+          paging: true,
+          shortcut: "br",
+          time_range_support: true,
+        },
+      ],
+    },
+    {
+      categories: [],
+      engines: [
+        {
+          categories: ["general"],
+          enabled: true,
+          name: "brave",
+          paging: true,
+          shortcut: "",
+          time_range_support: true,
+        },
+      ],
+    },
   ]) {
     assert.throws(
       () => parseSearxngConfig(malformed),
@@ -127,6 +169,78 @@ test("the retry verdict covers every SearXNG engine error text", () => {
       }) !== transient,
   );
   assert.deepEqual(wrong, []);
+});
+
+const GUARD_ERROR = /would make SearXNG skip every selected engine/;
+
+test("the engine-drop guard rejects exactly the requests SearXNG would answer empty", () => {
+  const rejected: [Record<string, unknown>, RegExp][] = [
+    [{ categories: ["it"], time_range: "year" }, /time_range .*\(github\)/],
+    [{ engines: ["wikipedia"], pageno: 2 }, /pageno .*\(wikipedia\)/],
+    // google scholar is disabled, so the category contributes arxiv alone.
+    [{ categories: ["science"], time_range: "day" }, /\(arxiv\)/],
+    // books has no enabled engines, so SearXNG falls back to disabled ones.
+    [{ categories: ["books"], time_range: "year" }, /\(openlibrary\)/],
+    // Unknown `!tokens`, bare `!`, and external `!!` bangs do not change selection.
+    [
+      { categories: ["it"], query: "!notabang nix", time_range: "year" },
+      /\(github\)/,
+    ],
+    [
+      { categories: ["it"], query: "!!gh nix", time_range: "year" },
+      /\(github\)/,
+    ],
+    [{ categories: ["it"], query: "! nix", time_range: "year" }, /\(github\)/],
+    [
+      { engines: ["arxiv", "wikinews"], pageno: 2, time_range: "day" },
+      /time_range and pageno .*\(arxiv, wikinews\)/,
+    ],
+  ];
+
+  for (const [overrides, match] of rejected) {
+    assert.throws(
+      () => encodeSearchQuery({ query: "q", ...overrides }, fixtureListing),
+      (error: unknown) =>
+        error instanceof Error &&
+        GUARD_ERROR.test(error.message) &&
+        match.test(error.message),
+      JSON.stringify(overrides),
+    );
+  }
+
+  const accepted: [Record<string, unknown>, null | SearxngListing][] = [
+    [{ categories: ["general"], time_range: "year" }, fixtureListing],
+    [{ categories: ["news"], pageno: 2, time_range: "day" }, fixtureListing],
+    [{ categories: ["books"], pageno: 2 }, fixtureListing],
+    // An explicitly named engine runs even when disabled.
+    [{ engines: ["google scholar"], time_range: "day" }, fixtureListing],
+    [
+      { categories: ["it"], engines: ["brave"], time_range: "year" },
+      fixtureListing,
+    ],
+    // A matching shortcut, engine name, or category bang picks its own engines.
+    [
+      { categories: ["it"], query: "!gh nix", time_range: "year" },
+      fixtureListing,
+    ],
+    [
+      { categories: ["it"], query: "!google-scholar nix", time_range: "year" },
+      fixtureListing,
+    ],
+    [
+      { categories: ["it"], query: "!news nix", time_range: "year" },
+      fixtureListing,
+    ],
+    [{ time_range: "year" }, fixtureListing],
+    [{ categories: ["it"], time_range: "year" }, null],
+  ];
+
+  for (const [overrides, listing] of accepted) {
+    assert.doesNotThrow(
+      () => encodeSearchQuery({ query: "q", ...overrides }, listing),
+      JSON.stringify(overrides),
+    );
+  }
 });
 
 // --- seeded properties ------------------------------------------------------
@@ -286,6 +400,24 @@ const SEARX_PARSERS: Record<string, (raw: string) => unknown> = {
   timeout_limit: Number,
 };
 
+// Every engine pages and filters by time, so the engine-drop guard never
+// fires and the round trip below covers the encoding alone.
+const capableListing: SearxngListing = {
+  ...fixtureListing,
+  engines: new Map(
+    fixtureEngines.map((name) => [
+      name,
+      {
+        categories: [],
+        enabled: true,
+        paging: true,
+        shortcut: name,
+        timeRange: true,
+      },
+    ]),
+  ),
+};
+
 test("property: decoding the wire query through SearXNG's parsers recovers every argument", () => {
   const random = mulberry32(SEED + 2);
   const failures: string[] = [];
@@ -320,7 +452,7 @@ test("property: decoding the wire query through SearXNG's parsers recovers every
     let wire: string;
 
     try {
-      wire = encodeSearchQuery(arguments_, fixtureListing).toString();
+      wire = encodeSearchQuery(arguments_, capableListing).toString();
     } catch (error) {
       failures.push(
         `rejected ${JSON.stringify(arguments_)} (${String(error)})`,
@@ -427,6 +559,223 @@ test("property: out-of-domain values always throw, naming the parameter", () => 
           `rejected ${parameter} for another reason: ${String(error)}`,
         );
       }
+    }
+  }
+
+  assertNoFailures(failures);
+});
+
+// --- seeded properties: the engine-drop guard -------------------------------
+
+const GUARD_CATEGORIES = ["general", "it", "news"];
+
+type BangKind =
+  "category" | "engine" | "external" | "none" | "shortcut" | "unknown";
+
+const SPECIFIC_BANGS = new Set<BangKind>(["category", "engine", "shortcut"]);
+const BANG_CHOICES: BangKind[] = [
+  "shortcut",
+  "engine",
+  "category",
+  "unknown",
+  "external",
+];
+
+interface GuardCase {
+  bang: BangKind;
+  categories: string[];
+  engines: string[];
+  listing: SearxngListing;
+  pageno: number;
+  timeRange: boolean;
+}
+
+const randomNames = (names: string[], random: () => number) =>
+  random() < 0.4 ? [] : randomSubset(names, random);
+
+const randomGuardCase = (random: () => number): GuardCase => {
+  const names = Array.from(
+    { length: 1 + Math.floor(random() * 5) },
+    (_, index) => `e${index}`,
+  );
+  const engines = new Map(
+    names.map((name, index): [string, EngineInfo] => [
+      name,
+      {
+        categories: randomSubset(GUARD_CATEGORIES, random),
+        enabled: random() < 0.55,
+        paging: random() < 0.5,
+        shortcut: `s${index}`,
+        timeRange: random() < 0.5,
+      },
+    ]),
+  );
+  const bang: BangKind =
+    random() < 0.55
+      ? "none"
+      : (BANG_CHOICES[Math.floor(random() * BANG_CHOICES.length)] ?? "none");
+
+  return {
+    bang,
+    categories: randomNames(GUARD_CATEGORIES, random),
+    engines: randomNames(names, random),
+    listing: { categoryNames: new Set(GUARD_CATEGORIES), engines },
+    pageno: 1 + Math.floor(random() * 3),
+    timeRange: random() < 0.6,
+  };
+};
+
+const BANG_QUERIES: Record<BangKind, string> = {
+  category: "!it q",
+  engine: "!e0 q",
+  external: "!!s0 q",
+  none: "q",
+  shortcut: "!s0 q",
+  unknown: "!notabang q",
+};
+
+const guardArguments = (guardCase: GuardCase) => ({
+  categories: guardCase.categories,
+  engines: guardCase.engines,
+  pageno: guardCase.pageno,
+  query: BANG_QUERIES[guardCase.bang],
+  ...(guardCase.timeRange && { time_range: "week" }),
+});
+
+// In-domain arguments only, so the guard is the sole possible rejection:
+// any other error escapes and fails the property (totality).
+const isGuardRejecting = (guardCase: GuardCase): boolean => {
+  try {
+    encodeSearchQuery(guardArguments(guardCase), guardCase.listing);
+    return false;
+  } catch (error) {
+    if (error instanceof Error && GUARD_ERROR.test(error.message)) return true;
+    throw error;
+  }
+};
+
+// Reference model, from the specification rather than the implementation:
+// reject iff no matching bang, a non-empty selection (enabled-first, falling
+// back to disabled category members when categories were named), and every
+// selected engine fails an active filter.
+const isModelRejecting = (guardCase: GuardCase): boolean => {
+  if (SPECIFIC_BANGS.has(guardCase.bang)) return false;
+  const engines = [...guardCase.listing.engines];
+  const enabledSelected = engines.filter(
+    ([name, engine]) =>
+      guardCase.engines.includes(name) ||
+      (engine.enabled &&
+        engine.categories.some((category) =>
+          guardCase.categories.includes(category),
+        )),
+  );
+  const selected =
+    enabledSelected.length > 0 || guardCase.categories.length === 0
+      ? enabledSelected
+      : engines.filter(([, engine]) =>
+          engine.categories.some((category) =>
+            guardCase.categories.includes(category),
+          ),
+        );
+  return (
+    selected.length > 0 &&
+    selected.every(
+      ([, engine]) =>
+        (guardCase.timeRange && !engine.timeRange) ||
+        (guardCase.pageno > 1 && !engine.paging),
+    )
+  );
+};
+
+const capableEngine: EngineInfo = {
+  categories: [],
+  enabled: true,
+  paging: true,
+  shortcut: "capable",
+  timeRange: true,
+};
+
+test("property: the guard agrees with the reference model and only ever throws its own error", () => {
+  const random = mulberry32(SEED + 5);
+  const failures: string[] = [];
+  let rejections = 0;
+  let disabledFallbackCases = 0;
+  let specificBangCases = 0;
+  let ignoredBangCases = 0;
+
+  for (let index = 0; index < CASES; index += 1) {
+    const guardCase = randomGuardCase(random);
+    const label = JSON.stringify({
+      ...guardCase,
+      listing: [...guardCase.listing.engines],
+    });
+
+    if (SPECIFIC_BANGS.has(guardCase.bang)) specificBangCases += 1;
+    else if (guardCase.bang !== "none") ignoredBangCases += 1;
+
+    const hasEnabledMatch = [...guardCase.listing.engines].some(
+      ([name, engine]) =>
+        guardCase.engines.includes(name) ||
+        (engine.enabled &&
+          engine.categories.some((category) =>
+            guardCase.categories.includes(category),
+          )),
+    );
+
+    if (!hasEnabledMatch && guardCase.categories.length > 0) {
+      disabledFallbackCases += 1;
+    }
+
+    try {
+      const isRejected = isGuardRejecting(guardCase);
+      if (isRejected) rejections += 1;
+      if (isRejected !== isModelRejecting(guardCase))
+        failures.push(`guard ${String(isRejected)} vs model: ${label}`);
+    } catch (error) {
+      failures.push(`unexpected ${String(error)}: ${label}`);
+    }
+  }
+
+  assertNoFailures(failures);
+  // A generator that never reaches these branches would make the model check vacuous.
+  assert.ok(rejections > CASES / 20, `only ${rejections} rejections`);
+  assert.ok(disabledFallbackCases > 0, "no disabled-fallback cases");
+  assert.ok(specificBangCases > 0, "no specific-bang cases");
+  assert.ok(ignoredBangCases > 0, "no ignored-bang cases");
+});
+
+test("property: removing a filter never adds a rejection; a capable engine clears one", () => {
+  const random = mulberry32(SEED + 6);
+  const failures: string[] = [];
+
+  for (let index = 0; index < CASES; index += 1) {
+    const guardCase = randomGuardCase(random);
+    const isRejected = isGuardRejecting(guardCase);
+    const label = JSON.stringify(guardArguments(guardCase));
+
+    if (!isRejected) {
+      if (isGuardRejecting({ ...guardCase, timeRange: false }))
+        failures.push(`dropping time_range added a rejection: ${label}`);
+      if (isGuardRejecting({ ...guardCase, pageno: 1 }))
+        failures.push(`pageno 1 added a rejection: ${label}`);
+      continue;
+    }
+
+    if (isGuardRejecting({ ...guardCase, pageno: 1, timeRange: false }))
+      failures.push(`still rejected without filters: ${label}`);
+    const engines = new Map(guardCase.listing.engines).set(
+      "capable",
+      capableEngine,
+    );
+
+    if (
+      isGuardRejecting({
+        ...guardCase,
+        engines: [...guardCase.engines, "capable"],
+        listing: { ...guardCase.listing, engines },
+      })
+    ) {
+      failures.push(`a capable explicit engine did not clear: ${label}`);
     }
   }
 

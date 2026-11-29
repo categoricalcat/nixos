@@ -9,7 +9,10 @@
 // compatibility.
 
 import assert from "node:assert/strict";
-import { after, before } from "node:test";
+import dns from "node:dns/promises";
+import { after, before, mock } from "node:test";
+
+import type { EngineInfo } from "./searxng-contract.ts";
 
 export const FIRECRAWL = "http://firecrawl.test";
 export const SEARXNG = "http://searxng.test";
@@ -57,12 +60,32 @@ const installFetch = (transport: typeof fetch) =>
     writable: true,
   });
 
+// The resolver is mocked like the transport, so the Nix sandbox (no
+// network) stays deterministic; by default every host resolves.
+export const resolvesEveryHost = () =>
+  Promise.resolve({ address: "192.0.2.1", family: 4 });
+export const dnsState: {
+  lookup: (host: string) => Promise<unknown>;
+  lookups: string[];
+} = {
+  lookup: resolvesEveryHost,
+  lookups: [],
+};
+
 before(() => {
   installFetch(mockFetch);
+  mock.method(dns, "lookup", (host: string) => {
+    dnsState.lookups.push(host);
+    return dnsState.lookup(host);
+  });
 });
 after(() => {
   installFetch(realFetch);
+  mock.restoreAll();
 });
+
+export const dnsError = (code: string) =>
+  Object.assign(new Error(`getaddrinfo ${code}`), { code });
 
 export const jsonResponse = (body: string, status = 200) =>
   new Response(body, { status });
@@ -82,6 +105,7 @@ export const searxBody = (overrides: Record<string, unknown>) =>
 // --- fixture instance listing ---------------------------------------------
 
 export const fixtureCategories = [
+  "books",
   "general",
   "it",
   "news",
@@ -90,18 +114,92 @@ export const fixtureCategories = [
   "repos",
   "science",
 ];
-export const fixtureEngines = [
-  "arxiv",
-  "brave",
-  "brave.news",
-  "duckduckgo",
-  "duckduckgo news",
-  "google scholar",
-  "wikinews",
-];
+// Covers every paging/time_range combination, a disabled engine, a non-tab
+// category with only disabled engines (books), and categories (it, repos)
+// whose only engine lacks both, as on the live instance.
+export const fixtureEngineTable: Record<string, EngineInfo> = {
+  arxiv: {
+    categories: ["science"],
+    enabled: true,
+    paging: true,
+    shortcut: "ar",
+    timeRange: false,
+  },
+  brave: {
+    categories: ["general"],
+    enabled: true,
+    paging: true,
+    shortcut: "br",
+    timeRange: true,
+  },
+  "brave.news": {
+    categories: ["news"],
+    enabled: true,
+    paging: true,
+    shortcut: "bn",
+    timeRange: true,
+  },
+  duckduckgo: {
+    categories: ["general"],
+    enabled: true,
+    paging: true,
+    shortcut: "ddg",
+    timeRange: true,
+  },
+  "duckduckgo news": {
+    categories: ["news"],
+    enabled: true,
+    paging: true,
+    shortcut: "ddgn",
+    timeRange: true,
+  },
+  github: {
+    categories: ["it", "repos"],
+    enabled: true,
+    paging: false,
+    shortcut: "gh",
+    timeRange: false,
+  },
+  "google scholar": {
+    categories: ["science"],
+    enabled: false,
+    paging: true,
+    shortcut: "gs",
+    timeRange: true,
+  },
+  openlibrary: {
+    categories: ["general", "books"],
+    enabled: false,
+    paging: true,
+    shortcut: "ol",
+    timeRange: false,
+  },
+  wikinews: {
+    categories: ["news"],
+    enabled: true,
+    paging: false,
+    shortcut: "wn",
+    timeRange: true,
+  },
+  wikipedia: {
+    categories: ["general"],
+    enabled: true,
+    paging: false,
+    shortcut: "wp",
+    timeRange: false,
+  },
+};
+export const fixtureEngines = Object.keys(fixtureEngineTable);
 export const fixtureConfig = JSON.stringify({
   categories: fixtureCategories,
-  engines: fixtureEngines.map((name) => ({ name })),
+  engines: Object.entries(fixtureEngineTable).map(([name, engine]) => ({
+    categories: engine.categories,
+    enabled: engine.enabled,
+    name,
+    paging: engine.paging,
+    shortcut: engine.shortcut,
+    time_range_support: engine.timeRange,
+  })),
 });
 
 // --- RPC helpers ------------------------------------------------------------

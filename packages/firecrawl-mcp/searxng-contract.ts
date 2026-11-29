@@ -58,6 +58,18 @@ export function encodeTimeRange(value: unknown): string {
 // maximum derives from the same constant.
 export const MAX_TIMEOUT_LIMIT = 15;
 
+// What the instance's /config states about one engine: its categories,
+// whether a category search picks it (enabled), its `!shortcut`, and
+// whether its processor keeps it under pageno > 1 (paging) and under a
+// time_range (timeRange).
+export interface EngineInfo {
+  categories: string[];
+  enabled: boolean;
+  paging: boolean;
+  shortcut: string;
+  timeRange: boolean;
+}
+
 // The fields the retry policy depends on; everything else in the envelope
 // passes through to the caller verbatim.
 export interface SearxEnvelope {
@@ -65,12 +77,12 @@ export interface SearxEnvelope {
   unresponsiveEngines: [string, string][];
 }
 
-// Category and engine names this instance accepts, from its own /config
+// Category names and engines this instance accepts, from its own /config
 // listing; null when the listing is unavailable (then names cannot be
 // checked and run unconstrained).
 export interface SearxngListing {
   categoryNames: Set<string>;
-  engineNames: Set<string>;
+  engines: Map<string, EngineInfo>;
 }
 
 // Whole tool-arguments -> SearXNG query encoding; throws on anything the
@@ -112,8 +124,103 @@ export function encodeSearchQuery(
     if (value !== undefined) parameters.set(key, encode(value));
   }
 
+  assertSomeEngineRuns(query, arguments_, listing);
   return parameters;
 }
+
+// SearXNG's processors skip, without reporting it, every engine that cannot
+// honour a time_range or pageno > 1 (processors/abstract.py get_params);
+// when that skips them all, the answer is an empty envelope. Selection
+// follows webadapter.py parse_generic: explicit engines run even when
+// disabled, categories add their enabled engines. Unsure cases are never
+// rejected: no listing, a matching `!` bang in the query, or no explicit
+// engines or categories (instance preferences pick them).
+function assertSomeEngineRuns(
+  query: string,
+  arguments_: Record<string, unknown>,
+  listing: null | SearxngListing,
+): void {
+  if (listing === null || hasSpecificBang(query, listing)) return;
+  const pageno = arguments_["pageno"];
+  const filters = [
+    ...(arguments_["time_range"] === undefined
+      ? []
+      : [
+          {
+            parameter: "time_range",
+            runs: (engine: EngineInfo) => engine.timeRange,
+          },
+        ]),
+    ...(typeof pageno === "number" && pageno > 1
+      ? [{ parameter: "pageno", runs: (engine: EngineInfo) => engine.paging }]
+      : []),
+  ];
+  if (filters.length === 0) return;
+  const explicit = nameSet(arguments_["engines"]);
+  const categories = nameSet(arguments_["categories"]);
+  const enabledSelected = [...listing.engines].filter(
+    ([name, engine]) =>
+      explicit.has(name) ||
+      (engine.enabled &&
+        engine.categories.some((category) => categories.has(category))),
+  );
+  // Non-tab categories omit disabled_engines in SearXNG's Preferences, so
+  // disabled engines in them still run; when no enabled engine matched an
+  // explicit category list, reject only if even disabled engines in those
+  // categories fail an active filter.
+  const selected =
+    enabledSelected.length > 0 || categories.size === 0
+      ? enabledSelected
+      : [...listing.engines].filter(([, engine]) =>
+          engine.categories.some((category) => categories.has(category)),
+        );
+
+  if (
+    selected.length === 0 ||
+    selected.some(([, engine]) => filters.every(({ runs }) => runs(engine)))
+  ) {
+    return;
+  }
+
+  const parameters = filters.map(({ parameter }) => parameter).join(" and ");
+  throw new Error(
+    `search: ${parameters} would make SearXNG skip every selected engine ` +
+      `(${selected.map(([name]) => name).join(", ")}); omit ${parameters} ` +
+      "or add an engine that supports it",
+  );
+}
+
+// SearXNG's BangParser (searx/query.py) switches engines only for single-`!`
+// whitespace tokens whose normalized suffix names an engine, shortcut, or
+// category; `!!` external bangs and unknown `!tokens` fall back to normal
+// engine selection.
+function hasSpecificBang(query: string, listing: SearxngListing): boolean {
+  if (!query.includes("!")) return false;
+  const shortcuts = new Set(
+    Array.from(listing.engines.values(), (engine) => engine.shortcut),
+  );
+  return query
+    .trim()
+    .split(/\s+/)
+    .some((token) => {
+      if (
+        token.length < 2 ||
+        !token.startsWith("!") ||
+        token.startsWith("!!")
+      ) {
+        return false;
+      }
+
+      const target = token.slice(1).replaceAll(/[-_]/g, " ").toLowerCase();
+      return (
+        shortcuts.has(target) ||
+        listing.engines.has(target) ||
+        listing.categoryNames.has(target)
+      );
+    });
+}
+
+const nameSet = (value: unknown) => new Set(isStringArray(value) ? value : []);
 
 export function encodeTimeoutLimit(value: unknown): string {
   if (
@@ -230,7 +337,7 @@ function validateName(
   }
 
   const known =
-    kind === "categories" ? listing?.categoryNames : listing?.engineNames;
+    kind === "categories" ? listing?.categoryNames : listing?.engines;
 
   if (known !== undefined && !known.has(name)) {
     throw new Error(
@@ -250,6 +357,15 @@ function validateName(
 const TRANSIENT_ENGINE_ERROR =
   /timeout|too many requests|access denied|suspended|captcha|proxy error|connection error|network error|protocol error/i;
 
+interface ConfigEngine {
+  categories: string[];
+  enabled: boolean;
+  name: string;
+  paging: boolean;
+  shortcut: string;
+  time_range_support: boolean;
+}
+
 // GET /config is the only authoritative source of the category and engine
 // names this instance accepts (33 categories, 261 engines today); the
 // server keeps the first successful answer for the life of the process.
@@ -263,23 +379,38 @@ export function parseSearxngConfig(json: unknown): SearxngListing {
 
   const engines = json["engines"];
 
-  if (
-    !Array.isArray(engines) ||
-    !engines.every(
-      (engine): engine is { name: string } =>
-        isRecord(engine) && isNonEmptyString(engine["name"]),
-    )
-  ) {
+  if (!Array.isArray(engines) || !engines.every(isConfigEngine)) {
     throw new TypeError(
-      "searxng config: engines must be an array of objects with a name",
+      "searxng config: engines must be an array of objects with a name, " +
+        "shortcut, categories, and boolean enabled/paging/time_range_support",
     );
   }
 
   return {
     categoryNames: new Set(categories),
-    engineNames: new Set(engines.map((engine) => engine.name)),
+    engines: new Map(
+      engines.map((engine) => [
+        engine.name,
+        {
+          categories: engine.categories,
+          enabled: engine.enabled,
+          paging: engine.paging,
+          shortcut: engine.shortcut,
+          timeRange: engine.time_range_support,
+        },
+      ]),
+    ),
   };
 }
+
+const isConfigEngine = (engine: unknown): engine is ConfigEngine =>
+  isRecord(engine) &&
+  isNonEmptyString(engine["name"]) &&
+  isNonEmptyString(engine["shortcut"]) &&
+  isStringArray(engine["categories"]) &&
+  typeof engine["enabled"] === "boolean" &&
+  typeof engine["paging"] === "boolean" &&
+  typeof engine["time_range_support"] === "boolean";
 
 // Retry only when the first envelope carries no payload (plugin answers
 // and infoboxes count as payload) and every unresponsive engine failed

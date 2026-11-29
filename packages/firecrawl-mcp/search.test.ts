@@ -104,9 +104,21 @@ test("search returns partial unresponsive_engines with results as they are", asy
   assert.equal(toolText(result), body);
 });
 
-test("search: malformed JSON and HTTP errors are tool errors", async () => {
+test("search: malformed JSON, redirects, and HTTP errors are tool errors", async () => {
   mockState.handler = () => jsonResponse("{not json");
   await expectToolError("search", { query: "q" }, /malformed searxng response/);
+  mockState.handler = () =>
+    new Response("", {
+      headers: { location: "https://www.google.com/search?q=nix" },
+      status: 302,
+    });
+  resetFetchCount();
+  await expectToolError(
+    "search",
+    { query: "!!g nix" },
+    /redirect HTTP 302.*external bangs are not supported/,
+  );
+  assert.equal(mockState.fetchCount, 1);
   mockState.handler = () => jsonResponse("bad gateway", 502);
   await expectToolError("search", { query: "q" }, /searxng HTTP 502/);
 });
@@ -147,6 +159,37 @@ test("search rejects what the instance would refuse, drop, or cap", async () => 
 
   await expectToolError("search", { query: "" }, /query/);
   await expectToolError("search", { query: 7 }, /query/);
+});
+
+test("search rejects a time_range or pageno that would skip every engine, before fetching", async () => {
+  mockState.handler = () => {
+    throw new Error("unexpected fetch");
+  };
+
+  await expectToolError(
+    "search",
+    { categories: ["it"], query: "home-manager", time_range: "year" },
+    /^search: time_range would make SearXNG skip every selected engine \(github\); omit time_range or add an engine that supports it$/,
+  );
+  await expectToolError(
+    "search",
+    {
+      categories: ["it"],
+      query: "!notabang home-manager",
+      time_range: "year",
+    },
+    /time_range would make SearXNG skip every selected engine \(github\)/,
+  );
+  await expectToolError(
+    "search",
+    { categories: ["books"], query: "nixos", time_range: "year" },
+    /time_range would make SearXNG skip every selected engine \(openlibrary\)/,
+  );
+  await expectToolError(
+    "search",
+    { engines: ["wikipedia"], pageno: 2, query: "nixos" },
+    /^search: pageno would make SearXNG skip every selected engine \(wikipedia\)/,
+  );
 });
 
 test("search encodes every parameter 1:1 and unions categories with engines", async () => {

@@ -58,7 +58,9 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
     "engines are unioned, time_range always applies, language is " +
     "'auto' or e.g. en / pt-BR, pageno >= 1, " +
     `timeout_limit caps engine seconds in (0, ${MAX_TIMEOUT_LIMIT}], ` +
-    "and safesearch stays off (pinned to 0). " +
+    "and safesearch stays off (pinned to 0). SearXNG skips engines " +
+    "lacking time_range or paging support; a time_range or pageno > 1 " +
+    "that would skip every selected engine is rejected. " +
     "The response is " +
     "SearXNG's whole JSON answer verbatim: results plus answers, " +
     "infoboxes, suggestions, corrections, unresponsive_engines.",
@@ -88,7 +90,9 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
         type: "string",
       },
       pageno: {
-        description: "1-indexed result page (safe integer).",
+        description:
+          "1-indexed result page (safe integer); pages > 1 skip engines " +
+          "without paging.",
         minimum: 1,
         type: "integer",
       },
@@ -98,7 +102,9 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
         type: "string",
       },
       time_range: {
-        description: "Restrict results to this period; always applies.",
+        description:
+          "Restrict results to this period; always applies, and skips " +
+          "engines without time_range support.",
         enum: [...TIME_RANGES],
         type: "string",
       },
@@ -139,10 +145,20 @@ export async function search(
 
 async function querySearx(searchParameters: URLSearchParams): Promise<string> {
   const response = await fetch(`${SEARXNG}/search?${searchParameters}`, {
+    // Never follow external-bang redirects (!!g, !!) outside SearXNG / Tor.
+    redirect: "manual",
     // SearXNG caps engine waits at max_request_timeout (15s); 20s per attempt
     // bounds a hung fetch while leaving headroom for a single retry.
     signal: AbortSignal.timeout(20_000),
   });
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error(
+      `search: searxng returned redirect HTTP ${response.status} ` +
+        "(external bangs are not supported)",
+    );
+  }
+
   if (!response.ok) throw new Error(`searxng HTTP ${response.status}`);
   return await response.text();
 }

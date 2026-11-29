@@ -162,8 +162,19 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 - One session cookie covers `aset.love`, so one login (password + TOTP; `access_control.default_policy = two_factor`) opens every gated host.
 - Exemptions are named, never accidental: a `proxiedServices` entry carries an `authExempt` reason (`attic`, `authelia`, `jellyfin`, `pinepods`), and `dns.aset.love/dns-query` is a machine protocol. The `auth-gate` contract fails evaluation if any other served location lacks the gate, or if a gate's subrequest target is not that internal Authelia endpoint. Under any other `Host` the ingress would ask the backend itself, and a single-page app's catch-all `200` would admit every request.
 - The `yifuwuqi` ingress is not gated a second time: it admits only the `yirukou-client` certificate, so every browser request already crossed the gate.
-- Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate until Authelia OIDC replaces it.
+- Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate.
 - OpenCode cannot run without a password, so the ingress presents it: `opencode-ingress-credential.service` renders `proxy_set_header Authorization "Basic …"` from `passwords/opencode` into `/run/opencode-ingress-credential/`, which the opencode location includes by glob.
+
+#### Known limitations
+
+- **Session cookie reaches exempt backends.** `authelia_session` is scoped to `aset.love`, so Jellyfin, Pinepods and Attic receive it. A compromised exempt backend could replay it against gated services, including OpenCode, which the ingress authenticates. Stripping it at the edge needs a `map` over `$http_cookie` and a runtime test.
+- **Loopback is trusted on `yifuwuqi`.** Any local process can drive the backends without a login (\*arr, Bazarr, slskd, qBittorrent, SillyTavern, Homepage, SearXNG) and can claim any Grafana user. Containers reach SearXNG (read-only, gated at the edge) and, through gluetun's shared namespace only, an unauthenticated Lidarr.
+- **SearXNG stays reachable from every container subnet.** Firecrawl has no fixed address, so narrowing that rule needs the gluetun-style fixed network. Accepted: the endpoint is read-only and the browser path is gated.
+- **Tailnet listeners bypass the gate.** `yitaishi`'s `sd-cpp` (`11437`) and `llama-cpp` (`11436`) answer every tailnet peer.
+- **Each gated request costs a second mTLS connection** (the subrequest); there is no upstream keepalive on `yirukou` yet.
+- **Enrolling new TOTP devices needs root** to read `/var/lib/authelia/notification.txt` (SMTP is not configured).
+- **Session lifetime.** Sessions persist across `yifuwuqi` reboots in Valkey (`db 2`, `modules/services/authelia.nix`), while Authelia's defaults (`1h` expiration, `5m` inactivity unless "Remember me" is checked) remain why idle SillyTavern and OpenCode tabs start receiving `401`s.
+- **Pinepods/Firecrawl hardcoded internal placeholders.** `postgres`/`pinepods` passwords in `modules/services/pinepods.nix` and `modules/services/firecrawl.nix` are store-visible placeholders on internal-only container networks.
 
 ### 2.3 Inter-Host mTLS
 
