@@ -132,6 +132,7 @@ samba:
 services:
     authelia:
         storage-encryption-key: string
+        session-secret: string
         users:
             yi: string # argon2id digest, not a password
     grafana:
@@ -188,6 +189,7 @@ first):
 | `passwords/opencode`                       | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it            |
 | `passwords/yi`                             | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`         |
 | `services/authelia/storage-encryption-key` | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP |
+| `services/authelia/session-secret`         | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                   |
 | `services/authelia/users/yi`               | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)  |
 | `services/proton/wireguard_private_key`    | raw token         | ProtonVPN Dashboard -> Downloads -> WireGuard -> generate & copy `PrivateKey` from `.conf`                |
 | `samba/credentials/yi`                     | credentials file  | SMB account credentials: `username=...` and `password=...`                                                |

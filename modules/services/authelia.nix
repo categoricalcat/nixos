@@ -1,8 +1,8 @@
 # Authelia: the one login for every gated vhost. yirukou asks its AuthRequest
 # endpoint before proxying (mkAuthGate in modules/services/proxy-vhosts.nix).
 #
-# Pre-deploy: add services/authelia/{storage-encryption-key,users/yi} to sops
-# (docs/src/services/secrets.md).
+# Pre-deploy: add services/authelia/{storage-encryption-key,session-secret,users/yi}
+# to sops (docs/src/services/secrets.md).
 # Post-deploy: the first login asks for a TOTP device; the one-time code that
 # confirms it lands in /var/lib/authelia/notification.txt (read it as root).
 {
@@ -23,10 +23,15 @@ in
       assertion = config.networking.hostName == "yifuwuqi";
       message = "modules/services/authelia.nix: may only be imported on yifuwuqi (its database is yifuwuqi's registry postgres)";
     }
+    {
+      assertion = config.services.redis.servers ? "" && config.services.redis.servers."".enable;
+      message = "modules/services/authelia.nix needs host-local valkey for session persistence (import modules/services/valkey.nix).";
+    }
   ];
 
   sops.secrets = {
     "services/authelia/storage-encryption-key" = { };
+    "services/authelia/session-secret" = { };
     "services/authelia/users/yi" = { };
   };
 
@@ -44,6 +49,9 @@ in
     };
   };
 
+  # /run/redis/redis.sock is mode 0660 owned redis:redis.
+  users.users.${instance.user}.extraGroups = [ "redis" ];
+
   services.authelia.instances.main = {
     enable = true;
     # The unsuffixed instance runs as `authelia`, the role the registry
@@ -54,6 +62,7 @@ in
       # `manual` lifts the module's demand for one.
       manual = true;
       storageEncryptionKeyFile = config.sops.secrets."services/authelia/storage-encryption-key".path;
+      sessionSecretFile = config.sops.secrets."services/authelia/session-secret".path;
     };
     settings = {
       server.address = "tcp://127.0.0.1:${toString authelia.port}/";
@@ -67,12 +76,19 @@ in
       };
       # One cookie for the whole base domain, so a login on any gated host
       # covers every other one.
-      session.cookies = [
-        {
-          domain = allAddresses.baseDomain;
-          authelia_url = "https://${authelia.domain}";
-        }
-      ];
+      session = {
+        cookies = [
+          {
+            domain = allAddresses.baseDomain;
+            authelia_url = "https://${authelia.domain}";
+          }
+        ];
+        redis = {
+          host = config.services.redis.servers."".unixSocket;
+          port = 0;
+          database_index = 2;
+        };
+      };
       storage.postgres = {
         address = "unix://${postgresql.socketDir}/.s.PGSQL.${toString config.services.postgresql.settings.port}";
         inherit database;
@@ -83,10 +99,14 @@ in
   };
 
   systemd.services.authelia = {
-    requires = [ "postgresql.target" ];
+    requires = [
+      "postgresql.target"
+      "redis.service"
+    ];
     wants = [ "sops-install-secrets.service" ];
     after = [
       "postgresql.target"
+      "redis.service"
       "sops-install-secrets.service"
     ];
   };

@@ -47,6 +47,7 @@ ______________________________________________________________________
 - **Multi-Tenant Usage**:
   - **DB 0**: L2 DNS cache for Unbound on `yirukou`. Not shared between hosts — see [Unbound Architecture](../networking/unbound-integration.md) for why cachedb must not cross a link.
   - **DB 1**: Rate limiting token bucket storage for SearXNG (`yifuwuqi` only), over the same unix socket.
+  - **DB 2**: Persistent session store for Authelia (`yifuwuqi` only), over the same unix socket.
 
 ### 2.4 Firecrawl Web Scraper Stack (`modules/services/firecrawl.nix`)
 
@@ -89,7 +90,7 @@ Runs 5 coordinated OCI containers under Podman across two network segments:
 - **Role**: The one login for every gated vhost. `yirukou` asks its AuthRequest endpoint before proxying ([the gate](dns-and-proxy.md#221-authelia-gate-forward-auth)); the portal itself is `https://authelia.aset.love`, outside the gate.
 - **Identity**: A declarative file backend rendered from a sops template (`services/authelia/users/yi` holds the argon2id digest), so password reset and change are disabled and passwords change in sops. Every gated host requires password + TOTP (`access_control.default_policy = two_factor`).
 - **TOTP enrolment**: The filesystem notifier writes the one-time confirmation code to `/var/lib/authelia/notification.txt` (read it as root).
-- **Storage**: PostgreSQL over the unix socket with peer auth: the unsuffixed instance runs as `authelia`, the role `pgDatabases` creates, so no database password exists. `services/authelia/storage-encryption-key` encrypts the TOTP secrets at rest. Session state is in-process (no Redis), so a restart logs everyone out.
+- **Storage**: PostgreSQL over the unix socket with peer auth: the unsuffixed instance runs as `authelia`, the role `pgDatabases` creates, so no database password exists. `services/authelia/storage-encryption-key` encrypts the TOTP secrets at rest. Sessions persist in host-local Valkey (`db 2` over `/run/redis/redis.sock`, encrypted with `services/authelia/session-secret`).
 - **Backups**: `postgresqlBackup-authelia` dumps the database to `/var/backup/postgresql/authelia.sql.gz` on the `backups` maintenance slot; TOTP enrolments are the only state config cannot recreate.
 
 ______________________________________________________________________

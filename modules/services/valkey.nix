@@ -23,7 +23,7 @@
       # probes SET-with-EX once at startup and never re-probes on reconnect,
       # so booting before valkey is reachable means plain SET for the whole
       # process lifetime. Note allkeys-lru evicts across logical DBs,
-      # including SearXNG's db1 on yifuwuqi.
+      # including SearXNG's db1 and Authelia's db2 on yifuwuqi.
       extraParams = [
         "--maxmemory"
         addresses.services.valkey.maxMemory

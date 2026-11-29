@@ -106,6 +106,7 @@ ______________________________________________________________________
 - Bound to `127.0.0.1` only; consumers use the unix socket `/run/redis/redis.sock`.
 - Memory limit: 512 MB with `allkeys-lru` eviction policy.
 - **DB 1**: Rate limiting backend for SearXNG. Unbound's L2 cache is the valkey on `yirukou`, not this one.
+- **DB 2**: Persistent session store for Authelia.
 
 ### 3.3 Samba File Server
 

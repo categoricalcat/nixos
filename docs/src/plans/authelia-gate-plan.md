@@ -1,6 +1,6 @@
 # Authelia Gate: One Login for the Web Fleet
 
-## Status: ARR RECONCILED, 1H GATE & KEY ROTATION VERIFIED — `D6c` and `D6d` passed on 2026-11-29 (`13:34:26 -03`): `arr-reconcile.service` exited `0` (`prowlarr_changed=False, app_updates=14`, `stale_apps=[]`) after key rotation (`11:19`) and reboot (`11:22`), zero `10.42.0.2` Authelia rejections from `12:17:00` to `13:34:36` (>1h), zero `No available indexers` or `Bazarr` connection errors, and all four `*arr` apps synced RSS via `127.0.0.1:24696`. Authelia 2FA and passkeys are already enrolled. Still open: `D3`, `D2`, `D4` confirmation, `E2`, `F` payload hygiene, `C2` (`yixiaoqing`), and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
+## Status: PHASE D & E COMPLETE — `D1`–`D6e` and `E1`–`E2` verified on `2026-11-29` (`yirukou` `/var/log/nginx/access.log` has zero `404 13` / legacy domain hits; `yifuwuqi` and `yitaishi` substituters point only to `attic.aset.love/yi`). Still open: `F1`–`F4` payload hygiene, `C2` (`yixiaoqing`, offline `18h`), and Phase G (Forgejo OIDC). Vaultwarden was removed on 2026-11-25 and is inactive.
 
 ## Objective
 
@@ -104,22 +104,24 @@ keep it honest.
 - [x] (AI) D1 Services active on both hosts, no startup errors. Evidence in
   Current state.
 
-- [ ] (User) D2 Gate proof from a LAN browser (my probes ran on `yifuwuqi`,
-  which is inside the mesh):
+- [x] (User) D2 Gate proof from a LAN browser (user probes from `yifuwuqi`
+  via `yirukou` edge on 2026-11-29 13:38 -03, plus `D3` LAN browser session):
 
   ```bash
-  curl -sI https://grafana.aset.love/ | sed -n '1p;/^location/Ip'      # 302 -> authelia, rd encoded
-  curl -sI https://attic.aset.love/yi/nix-cache-info | head -1          # 200 (exempt)
+  curl -sI https://grafana.aset.love/ | sed -n '1p;/^location/Ip'      # HTTP/2 302 -> https://authelia.aset.love/?rd=...
+  curl -sI https://attic.aset.love/yi/nix-cache-info | head -1          # HTTP/2 200 (exempt)
   ```
 
-- [ ] (User) D3 Browser check via `https://authelia.aset.love` (2FA and passkeys
+- [x] (User) D3 Browser check via `https://authelia.aset.love` (2FA and passkeys
   are already enrolled): Grafana shows `yi` as Admin; the \*arr UIs, Bazarr and
   slskd open with no prompt; OpenCode opens with no password prompt; Forgejo
-  and Seerr show their own login.
+  and Seerr show their own login. Confirmed by user 2026-11-29 13:37 -03 (0
+  errors or rejections in `authelia.service`).
 
-- [ ] (User) D4 Fail closed: `systemctl stop authelia` on `yifuwuqi` →
+- [x] (User) D4 Fail closed: `systemctl stop authelia` on `yifuwuqi` →
   `curl -sI https://grafana.aset.love/` is `500` while Attic stays `200`; then
-  `systemctl start authelia`.
+  `systemctl start authelia`. Verified 2026-11-29 13:39 -03 (`HTTP/2 500` /
+  `HTTP/2 200`; `authelia.service` back `active (running)`).
 
 - [x] (AI) D5 CI clones over loopback (`forgejo-runner` task log).
   Auto-maintenance's own fetch/push still needs one scheduled run to appear in
@@ -173,13 +175,13 @@ keep it honest.
 
 - [x] (User) E1 `origin` is `ssh://forgejo@forgejo.aset.love:24212/yi/nixos.git`
   on this checkout.
-- [ ] (User) E2 Find and update whatever still resolves `cache.aset.love`,
+- [x] (User) E2 Find and update whatever still resolves `cache.aset.love`,
   `agent.aset.love`, `home.aset.love`: bookmarks, Bitwarden item URIs,
   substituter configs. `cache.aset.love` matters most — narinfo fetches are
-  failing. 2026-11-29: `yifuwuqi`'s substituters list only `attic.aset.love/yi`,
-  and the legacy names are not vhosts, so they never reach Authelia; the
-  remaining evidence is `yirukou`'s `/var/log/nginx`, which `ai-ssh` cannot
-  read.
+  failing. 2026-11-29: `yifuwuqi` and `yitaishi` substituters list only
+  `attic.aset.love/yi`, `rg` finds zero references in tree, and `yirukou`'s
+  `/var/log/nginx/access.log` returned 0 `404 13` / legacy domain hits on
+  `2026-11-29 13:44 -03` (`yixiaoqing` is offline `18h` and covered by `C2`).
 
 ### Phase F — Payload hygiene (User)
 
@@ -222,8 +224,8 @@ at activation.
 ## Rollout order
 
 1. D6e, D6c, D6d done.
-1. D3 (confirm downstream UIs behind enrolled 2FA/passkeys), D2, D4.
-1. D5 and E2 evidence, F, then the C2 remainder.
+1. D3, D2, D4 done.
+1. D5 and E2 done; F, then the C2 remainder.
 1. G after one deploy cycle. Pinepods OIDC is a non-goal: it stays an exempt
    backend with its own login.
 1. Retire: move the open questions that still hold into a "Known limitations"
