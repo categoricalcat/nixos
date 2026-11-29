@@ -80,6 +80,7 @@ in
         jq
         nodejs
         openssh
+        util-linux
         dix
         deploy-rs
         config.nix.package
@@ -88,8 +89,13 @@ in
         pkgs.lixPackageSets.lix_2_96.nix-fast-build
       ];
       settings = {
-        runner.labels = [ "native:host" ];
-        runner.timeout = "12h";
+        # Build matrix jobs only run thin `nix build <drv>` clients; `ci/build.sh eval`
+        # serializes flake evaluation with `flock` so eval RAM never multiplies.
+        runner = {
+          capacity = 4;
+          labels = [ "native:host" ];
+          timeout = "12h";
+        };
         server.connections.yifuwuqi = {
           # Loopback: the runner is on-host and its startup Declare is fatal,
           # so it must not depend on the proxy chain being up.

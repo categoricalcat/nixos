@@ -2,6 +2,7 @@
   allAddresses,
   config,
   lib,
+  pkgs,
   ...
 }:
 
@@ -82,6 +83,8 @@ in
   };
 
   programs.ssh.extraConfig = lib.mkAfter sshHostConfig;
+
+  environment.systemPackages = lib.optional localBuild.remoteBuilder pkgs.lixPackageSets.lix_2_96.nix-eval-jobs;
 
   users.users.nix-builder.openssh.authorizedKeys.keys = lib.optionals localBuild.remoteBuilder (
     map (name: keys.hosts.${name}.sshPublicKey) clientNames

@@ -13,17 +13,35 @@ ______________________________________________________________________
 └──────────────────────────────┬──────────────────────────────┘
                                │
 ┌──────────────────────────────▼──────────────────────────────┐
-│                Job: Build & Push (single job)               │
-│  .#hydraJobs: checks, hosts, pkgs, shells                   │
-│                                                             │
-│  1. Run ci/build.sh                                         │
-│     ├── Probe yitaishi on port 24212 (Tailscale)            │
-│     ├── If online: offload derivations via ssh-ng           │
-│     └── If offline: compile locally on yifuwuqi             │
-│                                                             │
-│  2. nix-eval-jobs: evaluate once, skip cached jobs          │
-│  3. One nix build --keep-going -L over all uncached jobs    │
-│  4. attic push yi:yi every job that built; report per job   │
+│           Job 1: Eval (`ci/build.sh eval`, flock)           │
+│  1. Read speedFactor weights & SSH topology from registry   │
+│  2. Probe yitaishi (Tailscale :24212)                       │
+│     ├── Online: archive flake to yitaishi, split .#hydraJobs│
+│     │   by tier + speedFactor ratio (360:240 = 3:2), eval   │
+│     │   in parallel (yitaishi via setpriv + local), pull    │
+│     │   missing .drvs                                       │
+│     └── Offline/drop: fall back to 100% local nix-eval-jobs │
+│  3. Verify every isCached output against loopback Attic;    │
+│     push any missing `.drv` closures to Attic (one by one)  │
+│  4. Emit uncached/errored attr list as dynamic matrix JSON  │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+┌──────────────────────────────▼──────────────────────────────┐
+│     Job 2: Build (<item>) — per-item matrix, fail-fast off  │
+│  • Thin `nix build <drv>^*` per uncached item (no re-eval,  │
+│    no checkout, clean logs with `--option log-lines 200`)   │
+│  • Uses /etc/nix/machines when yitaishi is online; local    │
+│    only (`--option builders ""`) when offline               │
+│  • Pushes each passing item's outputs (and `.drv` if GC'd)  │
+│    to Attic independently                                   │
+└──────────────────────────────┬──────────────────────────────┘
+                               │ (always after eval)
+┌──────────────────────────────▼──────────────────────────────┐
+│        Job 3: Finalize & GC roots (`ci/build.sh finalize`)  │
+│  • Pin /var/lib/nix-builder/gcroots/<ref>/ for every built/ │
+│    cached hydraJobs output on develop / auto-maintenance    │
+│  • Print per-item Eval/Result table (run dir kept 24h so    │
+│    Forgejo "Re-run failed jobs" works)                      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -31,28 +49,25 @@ ______________________________________________________________________
 
 ## 2. Forgejo Workflow Specification (`.forgejo/workflows/ci.yml`)
 
-The primary CI pipeline runs on Forgejo Actions:
+The primary CI pipeline runs on Forgejo Actions as a three-stage DAG:
 
 - **Triggers**: Pushes to `main` and `develop`, pull requests, and manual `workflow_dispatch`.
 - **Concurrency**: Groups runs by `ci-${{ github.ref }}` and cancels superseded in-progress runs on feature branches / PRs (preserving runs on `main` and `develop`).
-- **`build` Job (`Build & Cache`)**: Runs `ci/build.sh` on the native runner, which evaluates `.#hydraJobs` once with `nix-eval-jobs` (2 workers, `--show-trace`) and builds every uncached job in a single `nix build --keep-going --print-build-logs`.
-  - Jobs (`nix/ci.nix`): all `checks` (`pre-commit`, `treefmt`, `package-<name>`, `yijia`), plus `nixos-<host>` and `shell-<name>`. `nix flake check` builds those checks: `treefmt` fails when `nix fmt` would change a file, and each `package-<name>` is that package's derivation, so its tests run.
-  - Failure isolation: Nix caches no build failures, so per-job builds would each retry a broken dependency shared by several hosts. In one `--keep-going` build it is attempted once, its dependents fail immediately, and every job that does not depend on it still builds, gets pushed, and (on `develop`) gets its GC root. Nothing is retried.
-  - Logs: every build line streams live, prefixed with its derivation name (`atuin> …`), along with the `building '…' on 'ssh-ng://yitaishi'` lines and the full error tail. `-v` is left off because it only adds one hard-link line per store file.
-  - Output: Jobs that built are pushed to Attic after the build. A per-job `cached` / `built` / `failed` / `eval-error` table is printed to the log (Forgejo discards `$GITHUB_STEP_SUMMARY`) and written to the step summary, and the run fails if any job failed.
+- **Stage 1 — `eval` (`Eval`)**: Runs `ci/build.sh eval` on `yifuwuqi` under `flock /var/lib/nix-builder/ci-eval.lock` so concurrent workflow runs never multiply evaluation RAM.
+  - Jobs (`nix/ci.nix`): all `checks` (`treefmt`, `contracts`, `docs*`, `secrets-leak`, `ai-gate`, `sillytavern-*`, `package-<name>`, `yijia`, VM tests), plus `nixos-<host>` and `shell-<name>`. (`pre-commit.check.enable` is disabled because `treefmt` and `secrets-leak` already run as dedicated checks, and `docs-generated` is covered by `docs-registry-sync`.)
+  - Distributed evaluation: when `yitaishi` is reachable, `ci/build.sh eval` tiers attributes by evaluation weight (`contracts`, `nixos-*`, `shell-*`/HM checks, light checks/packages), partitions them via smooth weighted round-robin using `hosts.<host>.nixBuild.speedFactor` (`360:240` = `3:2`), archives the flake to `yitaishi`, and evaluates both slices in parallel (`yitaishi` over the Tailscale CI lane, dropping to `nix-builder` via `setpriv` + local `nix-eval-jobs`). Remote output sets are verified for exact attribute bijection, every `isCached == true` output (both remote and local) is re-checked against `yifuwuqi`'s loopback Attic so outputs sitting only in a local store or upstream substituter still get pushed to Attic, and every evaluated `.drv` closure missing from Attic is pulled (if remote) and pushed to Attic one `.drv` at a time (staying under `atticd`'s 2 MiB body cap). Temporary eval GC roots live inside `$RUN_DIR/eval-gcroots` (outside `/var/lib/nix-builder/gcroots/*/*`) so `attic-closure-keeper` only sees output roots. If `yitaishi` is offline or drops mid-eval, evaluation falls back transparently to 100% local `yifuwuqi`.
+  - Eval-error isolation: `eval` exits `0` when individual attributes fail to evaluate, recording the trace in `$RUN_DIR/jobs.jsonl` and queuing the attribute into the build matrix so it turns red in its own job without blocking unaffected targets (Forgejo drops outputs of failed jobs).
+- **Stage 2 — `build` (`Build (<item>)`)**: Dynamic matrix (`fail-fast: false`) over uncached or errored items only (skipped via `if: needs.eval.outputs.has_items == 'true'` when everything is cached). Each job runs without `actions/checkout`, builds only its pre-evaluated `<drvPath>^*`, streams clean progress without `-L` (`--option log-lines 200` + `nix log` on failure), and pushes its outputs (plus `.drv` if absent from Attic) immediately using an ephemeral `XDG_CONFIG_HOME` wiped on exit.
+- **Stage 3 — `finalize` (`Finalize & GC roots`)**: Runs after `eval` + `build` (`!cancelled() && needs.eval.result == 'success'`). Updates `/var/lib/nix-builder/gcroots/<ref>/` for every `built`/`cached` `.#hydraJobs` output (hosts, shells, packages, checks, and VM tests) on `develop` and `bot/auto-maintenance` — pruning stale links for removed attrs — so `attic-closure-keeper` keeps all of them alive across Attic's 3-day GC window, and prints the per-item `Eval` / `Result` table. Run state and eval `.drv` roots stay inside `$RUN_DIR` for 24 hours (pruned by `eval`) so Forgejo "Re-run failed jobs" works without re-evaluating.
 
 ______________________________________________________________________
 
-## 3. Remote Builder Probing (`ci/build.sh`)
+## 3. Remote Eval & Builder Probing (`ci/build.sh`)
 
-The build script features automatic network discovery:
+Both evaluation and build stages probe `yitaishi` over Tailscale (`hosts.yitaishi.network.tailscale.ipv4.host` on `hosts.yitaishi.ssh.listenPort`, 2-second TCP timeout):
 
-1. Tests TCP connectivity to `yitaishi` on port `24212` via Tailscale (`yitaishi.ts`) with a 2-second timeout:
-   ```bash
-   timeout 2 bash -c '</dev/tcp/yitaishi.ts/24212'
-   ```
-1. **If Reachable**: Registers `yitaishi` as a high-speed remote builder (`ssh-ng://yitaishi x86_64-linux - 16 100 kvm,nixos-test,benchmark,big-parallel`).
-1. **If Unreachable**: Outputs `yitaishi is offline. Proceeding without it.` and builds locally on `yifuwuqi`.
+1. **Remote Eval**: Reuses the Tailscale CI SSH key (`/var/lib/nix-builder/.ssh/id_ed25519`, same lane as `ci/deploy.sh`), immediately dropping privileges to unprivileged `nix-builder` via `setpriv` on `yitaishi` to run `nix-eval-jobs --flake path:...?lastModified=...&narHash=...&rev=...#hydraJobs --select ...` (installed on `remoteBuilder` hosts by `modules/distributed-builds.nix`). Passing `lastModified`/`narHash`/`rev` preserves exact `etc-nix-registry.json` parity with `git+file` checkouts so `cd.yml`'s Attic gate matches.
+1. **Remote Build Offload**: When `yitaishi` is reachable, `nix build` uses `/etc/nix/machines` directly (generated from `modules/distributed-builds.nix` with `maxJobs = 16`, `speedFactor = 360`). When unreachable, `ci/build.sh build` passes `--option builders ""` so builds run locally on `yifuwuqi` without per-derivation connect timeouts.
 
 ______________________________________________________________________
 
@@ -62,7 +77,7 @@ ______________________________________________________________________
 
 - **Instance**: `forgejo-runner-yifuwuqi` running on `yifuwuqi`.
 - **Server Connection**: `http://127.0.0.1:24200` — the runner is on-host and its startup `Declare` is fatal, so registration must not depend on the proxy chain. Jobs clone from the same loopback URL (`actions/checkout` `github-server-url`), because `https://forgejo.aset.love` sits behind the Authelia gate and a non-browser client cannot pass it.
-- **Labels**: `["native:host"]`.
+- **Labels & Concurrency**: `["native:host"]` with `runner.capacity = 4`. Matrix `build` jobs are thin `nix build <drv>` clients (sharing `nix-daemon`'s build locks to deduplicate shared derivations), while `eval` acquires `flock /var/lib/nix-builder/ci-eval.lock` so only one flake evaluation runs on `yifuwuqi` at a time.
 - **Execution User**: `nix-builder:nogroup`.
 - **Sandboxing Policy**: Default systemd sandboxing (`ProtectSystem`, `ProtectHome`, `PrivateUsers`, `PrivateMounts`) is explicitly relaxed so builds can interact directly with `/nix/store` and utilize Linux mount namespaces. Untrusted auto-maintenance evaluation, builds, and AI repair steps drop privileges via `/run/wrappers/bin/drop-to-none` (util-linux `setpriv` as a setuid/setgid `none:none` wrapper, executable only by group `none`) into an isolated `bubblewrap` mount namespace without access to `/var/lib/nix-builder/.ssh/id_ed25519`, Attic credentials, or `nix-daemon` `trusted-users` capabilities; an nftables output rule keeps that uid off loopback, LAN and tailnet addresses (see [Auto-Maintenance Bot](auto-maintenance.md)).
 - **Attic Push Integration**: Injects `ATTIC_INTERNAL_URL = "http://127.0.0.1:24203"` (attic binds loopback behind the local ingress; the runner is on-host) and `ATTIC_CACHE_NAME = "yi"` into the runner environment.
