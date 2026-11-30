@@ -69,7 +69,10 @@ let
           id = modelId;
           name = modelId;
           contextWindow = limit.context;
-          maxTokens = limit.output;
+          # Cap at 16384 for dsh so `contextWindow - maxTokens - headroomTokens`
+          # leaves maximum working history (77.8k/98.3k on Smaug, 45.1k/65.5k on
+          # Ornith) while keeping 16k per turn for reasoning replies.
+          maxTokens = lib.min limit.output 16384;
           input = [ "text" ];
           reasoningEfforts = {
             off = null;
@@ -115,6 +118,28 @@ in
           {
             id = "agent-default-model";
             config = defaultRoute;
+          }
+          # Local models run 64k-96k windows; upstream's default headroomTokens
+          # (65536) leaves `contextWindow - maxTokens - headroomTokens <= 0`.
+          # Serves CLI/TUI profiles; web presets inherit the same defaults from
+          # dsh.service's postPatch.
+          {
+            id = "compaction-basic";
+            config = {
+              headroomTokens = 4096;
+              maxTokens = 16384;
+            };
+          }
+          # bwrap mounts a fresh `--tmpfs /tmp` before binding each extra root;
+          # granting `/tmp/ai` lets native file tools and sandboxed bash share
+          # session scratch scripts per etiquette §8 (modules/common.nix creates
+          # `/tmp/ai` on all hosts; dsh.service creates it inside PrivateTmp).
+          {
+            id = "sandbox-policy";
+            config = {
+              mode = "workspace-write";
+              additionalWritableRoots = [ "/tmp/ai" ];
+            };
           }
         ]
         ++ lib.optional config.programs.mcp.enable {

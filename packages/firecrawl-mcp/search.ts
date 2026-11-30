@@ -16,23 +16,55 @@ import {
 
 const SEARXNG = (process.env["SEARXNG_URL"] || "").replace(/\/$/, "");
 
-// The instance's accepted category/engine names, read from GET /config.
-// Only the first success is kept for the life of the process; a failure
-// means the schemas and validators run unconstrained until a later call
-// succeeds. The state box carries the memo so the reset-on-failure (a
-// property write, not a variable rebinding) stays inside instanceListing.
-const listingState: { cached: null | Promise<null | SearxngListing> } = {
+// The instance's accepted category/engine names, read from GET /config and
+// cached for LISTING_TTL_MS so long-lived stdio MCP sessions (Cursor, Claude
+// Code) pick up live SearXNG config changes without restarting. Cold-start
+// connect errors (e.g. searx.service mid-init right after a NixOS switch) are
+// retried for a brief window; HTTP/parse errors and warm refresh failures do
+// not sleep, and a failed refresh keeps the last good listing.
+export const LISTING_TTL_MS = 60_000;
+const CONFIG_CONNECT_ATTEMPTS = 8;
+const CONFIG_RETRY_DELAY_MS = 500;
+
+const listingState: {
+  cached: null | SearxngListing;
+  fetchedAt: number;
+  inFlight: null | Promise<null | SearxngListing>;
+} = {
   cached: null,
+  fetchedAt: 0,
+  inFlight: null,
 };
 
-const fetchInstanceConfig = async (): Promise<null | SearxngListing> => {
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const fetchConfigResponse = async (
+  maxAttempts: number,
+): Promise<null | Response> => {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await fetch(`${SEARXNG}/config`, {
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      if (attempt < maxAttempts) await sleep(CONFIG_RETRY_DELAY_MS);
+    }
+  }
+
+  return null;
+};
+
+const fetchInstanceConfig = async (
+  maxAttempts: number,
+): Promise<null | SearxngListing> => {
   if (SEARXNG === "") return null;
+  const response = await fetchConfigResponse(maxAttempts);
+  if (response === null || !response.ok) return null;
 
   try {
-    const response = await fetch(`${SEARXNG}/config`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return null;
     const json: unknown = await response.json();
     return parseSearxngConfig(json);
   } catch {
@@ -40,15 +72,33 @@ const fetchInstanceConfig = async (): Promise<null | SearxngListing> => {
   }
 };
 
-export const instanceListing = async (): Promise<null | SearxngListing> => {
-  const pending = (listingState.cached ??= fetchInstanceConfig());
-  const listing = await pending;
+const refreshListing = async (): Promise<null | SearxngListing> => {
+  try {
+    const fresh = await fetchInstanceConfig(
+      listingState.cached === null ? CONFIG_CONNECT_ATTEMPTS : 1,
+    );
 
-  if (listing === null && listingState.cached === pending) {
-    listingState.cached = null;
+    if (fresh !== null) {
+      listingState.cached = fresh;
+      listingState.fetchedAt = Date.now();
+    }
+
+    return listingState.cached;
+  } finally {
+    listingState.inFlight = null;
+  }
+};
+
+export const instanceListing = async (): Promise<null | SearxngListing> => {
+  if (
+    listingState.cached !== null &&
+    Date.now() - listingState.fetchedAt < LISTING_TTL_MS
+  ) {
+    return listingState.cached;
   }
 
-  return listing;
+  listingState.inFlight ??= refreshListing();
+  return await listingState.inFlight;
 };
 
 export const searchDefinition = (listing: null | SearxngListing) => ({

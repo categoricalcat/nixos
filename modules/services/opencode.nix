@@ -71,7 +71,10 @@ in
       description = "Opencode Serve Daemon";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
+      after = [
+        "network-online.target"
+      ]
+      ++ lib.optional config.services.searx.enable "searx.service";
 
       # The unit runs as yi but only sees the system PATH, not the user
       # profile, so the search tools the agent policies rely on are pinned here.
@@ -83,11 +86,16 @@ in
         pkgs.git
       ];
 
-      # HM activation relinks opencode.json without changing this unit, so a
-      # switch never restarts the daemon and it serves stale config. Restart
-      # whenever the opencode settings change.
+      # HM activation relinks opencode.json without changing this unit, and
+      # firecrawl-mcp exposes SearXNG's `/config` categories in `tools/list` at
+      # startup; restart whenever either changes (After=searx.service stops old
+      # searx first, and firecrawl-mcp retries transient connect errors).
       restartTriggers = [
         (builtins.toJSON config.home-manager.users.yi.programs.opencode.settings)
+      ]
+      ++ lib.optionals config.services.searx.enable [
+        config.services.searx.package
+        (builtins.toJSON config.services.searx.settings)
       ];
 
       # The agent's job is running arbitrary user commands in home dirs: no

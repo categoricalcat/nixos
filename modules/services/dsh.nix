@@ -19,6 +19,14 @@ let
   domain = host.services.dsh.domain;
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./dsh-disable-browser-auth.patch ];
+    # Local models run 64k-96k windows; upstream's 65536 default headroom leaves
+    # `contextWindow - maxTokens - headroomTokens <= 0` on both Smaug and Ornith
+    # and silently disables auto-compaction across all nested web presets.
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace packages/compaction/compaction-basic/src/config.ts \
+        --replace-fail 'const headroomTokens = config.headroomTokens ?? 65_536' 'const headroomTokens = config.headroomTokens ?? 4_096' \
+        --replace-fail 'const maxTokens = config.maxTokens ?? headroomTokens' 'const maxTokens = config.maxTokens ?? config.headroomTokens ?? 16_384'
+    '';
   });
 in
 {
@@ -29,7 +37,10 @@ in
       description = "DeepSeek Harness web UI";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
+      after = [
+        "network-online.target"
+      ]
+      ++ lib.optional config.services.searx.enable "searx.service";
 
       # dsh-bash-sandbox execs `bash -c` inside bwrap, and the agent runs
       # developer commands as yi; systemd's defaultPath only has coreutils,
@@ -42,9 +53,16 @@ in
         pkgs.bash
       ];
 
-      # HM relinks the home patch without changing this unit.
+      # HM relinks the home patch without changing this unit, and firecrawl-mcp
+      # exposes SearXNG's `/config` categories in `tools/list` at startup;
+      # restart whenever either changes (After=searx.service stops old searx
+      # first, and firecrawl-mcp retries transient connect errors during init).
       restartTriggers = [
         config.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source
+      ]
+      ++ lib.optionals config.services.searx.enable [
+        config.services.searx.package
+        (builtins.toJSON config.services.searx.settings)
       ];
 
       # Same relaxation as opencode: the agent edits its home tree, JITs, and
@@ -80,6 +98,9 @@ in
           ProtectSystem = "full";
           ProtectHostname = "private";
           WorkingDirectory = home;
+          # PrivateTmp gives the unit an empty /tmp; dsh-sandbox rejects
+          # additionalWritableRoots entries that do not physically exist.
+          ExecStartPre = "${lib.getExe' pkgs.coreutils "mkdir"} -p /tmp/ai";
           ExecStart = lib.concatStringsSep " " [
             (lib.getExe dsh)
             "web"

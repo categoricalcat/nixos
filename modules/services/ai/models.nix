@@ -40,9 +40,11 @@ let
     ${defaultModelIds.sillytavern} = {
       targetHost = "yifuwuqi";
       # Gemma 4 storytelling/RP merge with row-norm-preserving Heretic ARA.
-      # Use its direct non-thinking path without tools.
+      # Use its direct non-thinking path without tools, and cap budget at 0 so
+      # it cannot open `<|channel>thought` when `reasoning-format = none`.
       tools = false;
       reasoning = false;
+      reasoningBudget = 0;
       contextLength = 32768;
       llamaCpp = {
         hfRepo = "mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF";
@@ -56,6 +58,7 @@ let
       # repetition, parroting, misgendering and roleplay logic failures.
       tools = false;
       reasoning = false;
+      reasoningBudget = 0;
       contextLength = 65536;
       llamaCpp = {
         hfRepo = "bartowski/zerofata_MS3.2-PaintedFantasy-v3-24B-GGUF";

@@ -13,9 +13,8 @@ import {
   toolText,
 } from "./test-support.ts";
 
-// The server keeps the first successful /config listing for the life of the
-// process; priming it with the fixture makes every name check below run
-// against that listing.
+// Once primed, the /config listing stays cached for LISTING_TTL_MS so every
+// name check below runs against that fixture without extra /config fetches.
 before(async () => {
   mockState.handler = (url) => {
     assert.equal(url, `${SEARXNG}/config`);

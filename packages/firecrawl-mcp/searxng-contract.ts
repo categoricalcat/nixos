@@ -367,8 +367,8 @@ interface ConfigEngine {
 }
 
 // GET /config is the only authoritative source of the category and engine
-// names this instance accepts (33 categories, 261 engines today); the
-// server keeps the first successful answer for the life of the process.
+// names this instance accepts; search.ts caches the answer with a TTL so live
+// SearXNG config changes propagate without restarting long-lived MCP clients.
 export function parseSearxngConfig(json: unknown): SearxngListing {
   if (!isRecord(json)) throw new Error("searxng config: not an object");
   const categories = json["categories"];

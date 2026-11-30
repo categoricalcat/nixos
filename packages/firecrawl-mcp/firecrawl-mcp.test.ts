@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { isRecord } from "./guards.ts";
 import {
+  callTool,
   expectToolError,
   fixtureCategories,
   fixtureConfig,
@@ -11,6 +12,7 @@ import {
   listTools,
   mockState,
   request,
+  searxBody,
   SEARXNG,
 } from "./test-support.ts";
 
@@ -35,9 +37,8 @@ const searchCategoryItems = (
 
 // --- example: tools/list ----------------------------------------------------
 
-// These two run first and in this order: the server keeps the first
-// successful /config listing for the life of the process, and every later
-// test in this file shares that fixture listing.
+// These two run first and in this order: once primed, /config stays cached
+// for LISTING_TTL_MS so every later test in this file shares the fixture.
 test("tools/list leaves category items unconstrained when /config is unavailable", async () => {
   mockState.handler = (url) => {
     assert.equal(url, `${SEARXNG}/config`);
@@ -64,16 +65,33 @@ test("tools/call rejects unlisted search arguments without fetching /config", as
   );
 });
 
-test("tools/list fills the categories enum from the instance /config listing", async () => {
-  mockState.handler = (url) => {
-    assert.equal(url, `${SEARXNG}/config`);
-    return jsonResponse(fixtureConfig);
-  };
+test("tools/list fills the categories enum from /config, retrying cold connect errors", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let attempts = 0;
 
-  assert.deepEqual(
-    searchCategoryItems(await listTools())["enum"],
-    fixtureCategories,
-  );
+  try {
+    mockState.handler = (url) => {
+      assert.equal(url, `${SEARXNG}/config`);
+      attempts += 1;
+
+      if (attempts < 3) {
+        setImmediate(() => {
+          mock.timers.tick(500);
+        });
+        return Promise.reject(new TypeError("fetch failed"));
+      }
+
+      return jsonResponse(fixtureConfig);
+    };
+
+    assert.deepEqual(
+      searchCategoryItems(await listTools())["enum"],
+      fixtureCategories,
+    );
+    assert.equal(attempts, 3);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 // --- example: schemas ---------------------------------------------------------
@@ -261,4 +279,58 @@ test("stdio framing ignores null, non-objects, notifications, and bad ids withou
   };
   assert.equal(parsed.id, 2);
   assert.equal(parsed.error?.code, -32_601);
+});
+
+test("tools/list refreshes /config after TTL and keeps last-good listing on refresh failure", async () => {
+  // Capture real clock before enabling the mock (which otherwise starts at 0).
+  const expired = Date.now() + 60_001;
+  mock.timers.enable({ apis: ["Date"], now: expired });
+
+  try {
+    // Refresh failure must attempt /config and keep the last-good fixture enum.
+    mockState.fetchCount = 0;
+
+    mockState.handler = (url) => {
+      assert.equal(url, `${SEARXNG}/config`);
+      return jsonResponse("{}", 503);
+    };
+
+    assert.deepEqual(
+      searchCategoryItems(await listTools())["enum"],
+      fixtureCategories,
+    );
+    assert.equal(mockState.fetchCount, 1);
+
+    // Next call retries immediately and adopts the updated listing (adding "zh").
+    const updatedCategories = [...fixtureCategories, "zh"];
+    const updatedConfig = JSON.stringify({
+      ...JSON.parse(fixtureConfig),
+      categories: updatedCategories,
+    });
+
+    mockState.fetchCount = 0;
+
+    mockState.handler = (url) => {
+      if (url === `${SEARXNG}/config`) return jsonResponse(updatedConfig);
+      assert.ok(url.startsWith(`${SEARXNG}/search?`), url);
+      return jsonResponse(searxBody({}));
+    };
+
+    assert.deepEqual(
+      searchCategoryItems(await listTools())["enum"],
+      updatedCategories,
+    );
+    assert.equal(mockState.fetchCount, 1);
+
+    // Within TTL, search reuses the refreshed listing with 0 extra /config fetches.
+    mockState.fetchCount = 0;
+    const result = await callTool("search", {
+      categories: ["zh"],
+      query: "nixos",
+    });
+    assert.equal(result.isError, undefined);
+    assert.equal(mockState.fetchCount, 1);
+  } finally {
+    mock.timers.reset();
+  }
 });
