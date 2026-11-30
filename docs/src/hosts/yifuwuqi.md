@@ -138,7 +138,7 @@ ______________________________________________________________________
 ┌─────────────────────────────────────────────────────────────┐
 │                   AI Inference & Search                     │
 ├──────────────────────────────┬──────────────────────────────┤
-│ llama.cpp Router (Vulkan)    │ DeepSeek-V4-Pro-9B + Gemma4  │
+│ llama.cpp Router (Vulkan)    │ Ornith-1.5-9B + Starry Ocean │
 │ (Radeon 680M APU)            │ port 11436, 64k context      │
 ├──────────────────────────────┼──────────────────────────────┤
 │ SillyTavern Web UI           │ port 24000, hardened systemd │
@@ -148,15 +148,18 @@ ______________________________________________________________________
 │ Firecrawl (5 Containers)     │ port 24002, SearXNG search   │
 ├──────────────────────────────┼──────────────────────────────┤
 │ Opencode Server              │ port 24010, agent daemon     │
+├──────────────────────────────┼──────────────────────────────┤
+│ DeepSeek Harness             │ port 24011, web UI           │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
 - **Vulkan llama-cpp Router (`llama-cpp-node`)**: Runs `llama-server` in router mode (`--models-preset` + `--models-max 1`) with Vulkan acceleration (`vulkanSupport = true`) on `127.0.0.1:11436`.
-  - Registered presets: **`deepseek-v4-pro-qwen3.5-9b-uncensored`** (`i1-Q6_K`, 65,536 context, thinking and tools enabled) and **`mag-mell-12b-uncensored`** (`i1-Q4_K_M`, 32,768 context, plain ChatML RP merge with `reasoning=off` and `tools=false`), both with FlashAttention, Q8 KV cache, single-slot execution, and a 5-minute idle unload.
-- **SillyTavern Companion UI**: Port 24000 (`sillytavern.aset.love`), runs under dedicated user `sillytavern` with strict systemd hardening (`StateDirectoryMode = "0700"`, `UMask = "0077"`, `minLogLevel = 1`), depends on `llama-cpp.service`, and declares `config.yaml` (`pkgs.formats.yaml`) + an idempotent `settings.json` overlay from `models.nix` and `hosts.nix` (`mag-mell-12b-uncensored` default, plus `yifuwuqi` `deepseek-v4-pro-qwen3.5-9b-uncensored` and `yitaishi` `cydonia-24b-uncensored` / `qwen3.8-27b-uncensored` profiles, `chroma1-hd` `sdcpp` backend).
+  - Registered presets: **`ornith-1.5-9b-uncensored`** (`Q6_K`, 65,536 context, thinking and tools enabled) and **`starry-ocean-12b-uncensored`** (`i1-Q6_K`, 32,768 context, direct non-thinking RP with `reasoning=off` and `tools=false`), both with FlashAttention, Q8 KV cache, single-slot execution, and a 5-minute idle unload. A request for the other preset unloads the resident one first. DeepSeek Harness on this host defaults to Ornith; SillyTavern keeps Starry Ocean.
+- **SillyTavern Companion UI**: Port 24000 (`sillytavern.aset.love`), runs under dedicated user `sillytavern` with strict systemd hardening (`StateDirectoryMode = "0700"`, `UMask = "0077"`, `minLogLevel = 1`), depends on `llama-cpp.service`, and declares `config.yaml` (`pkgs.formats.yaml`) + an idempotent `settings.json` overlay from `models.nix` and `hosts.nix` (`starry-ocean-12b-uncensored` default, plus `yifuwuqi` `ornith-1.5-9b-uncensored` and `yitaishi` `paintedfantasy-v3-24b-uncensored` / `smaug-27b-uncensored` profiles, `chroma1-hd` `sdcpp` backend).
 - **SearXNG Privacy Metasearch**: Port 24888 (`searxng.aset.love`), routes all outgoing search queries through Tor SOCKS5 proxy (`127.0.0.1:9050`), uses Valkey DB 1 for rate limiting, generates ephemeral 32-byte secret on startup.
 - **Firecrawl Web Scraper**: 5-container Podman topology (`firecrawl-redis`, `firecrawl-postgres`, `firecrawl-rabbitmq`, `firecrawl-playwright`, `firecrawl`), integrated with local SearXNG as search provider.
 - **Opencode Daemon**: AI coding agent daemon running as `yi:yi` on port 24010 (`opencode.aset.love`), bound to loopback behind the local ingress (`yirukou` proxies to the ingress, which forwards to `127.0.0.1:24010`). People log in only at the Authelia gate; the ingress presents the server password (`passwords/opencode`) on every forwarded request.
+- **DeepSeek Harness**: `dsh.service` as `yi:yi` on port 24011 (`dsh.aset.love`), same loopback and Authelia path, forwarding to `127.0.0.1:24011`. The process prints a launch-token URL for `dsh.aset.love` on startup; that URL mints the session cookie. The bare domain works after that until restart.
 
 ______________________________________________________________________
 
@@ -197,7 +200,7 @@ ______________________________________________________________________
 - **Cockpit**: Port 24091 (`cockpit.aset.love`), server admin web console with plugins `cockpit-podman`, `cockpit-files`, `cockpit-dockermanager`, `cockpit-machines`, `cockpit-zfs`.
 - **Cloudflared**: OCI container connecting Cloudflare Tunnel to remote endpoints.
 - **Secondary DNS Stub (`systemd-resolved`)**: Listens on explicit host addresses (`::1`, `fd75:c55f:6d19:1::2`, `127.0.0.1`, `10.42.0.2`, `100.69.0.6` via `DNSStubListenerExtra`, leaving container bridge gateways to `aardvark-dns`) with `Cache = "no"`, forwarding every query over DoT to `yirukou` on `eno1` only.
-- **Service Sandboxing**: Loki, Vector, opencode, SillyTavern, Seerr,
+- **Service Sandboxing**: Loki, Vector, opencode, dsh, SillyTavern, Seerr,
   `llama-cpp`, and `llama-cpp-idle-unload` adopt the `systemdHardening`
   baseline from `modules/hardening.nix`, whose per-unit exception inventory
   the `hardening-baseline` contract (`nix/checks.nix`) enforces; Cockpit is
@@ -207,8 +210,8 @@ ______________________________________________________________________
   (Go interface autodetect); `llama-cpp` drops `PrivateDevices` with
   `DeviceAllow = [ "char-drm rwm" ]` for Vulkan GPU access; SillyTavern and
   Seerr drop `MemoryDenyWriteExecute` and allow `@chown` (Node.js JIT and fs
-  layer); opencode keeps process-management syscalls and no `ProtectHome`
-  (agent runs arbitrary user commands); Cockpit keeps setuid `cockpit-session`
+  layer); opencode and dsh keep process-management syscalls and no `ProtectHome`
+  (the agent runs arbitrary user commands); Cockpit keeps setuid `cockpit-session`
   (no `NoNewPrivileges`/`RestrictSUIDSGID`). Scores (`systemd-analyze security`):
   llama-cpp-idle-unload 1.2, loki 1.4, vector 1.4, seerr/sillytavern 1.5,
   llama-cpp 1.7, opencode 2.6, cockpit 4.9.

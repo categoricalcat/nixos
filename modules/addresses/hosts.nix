@@ -352,6 +352,14 @@ in
           domain = "opencode.${baseDomain}";
           port = 24010;
         };
+        dsh = {
+          name = "DeepSeek Harness";
+          group = "Infrastructure";
+          icon = "terminal.png";
+          desktopIcon = "utilities-terminal.svg";
+          domain = "dsh.${baseDomain}";
+          port = 24011;
+        };
         # One nginx listener on the LAN address fronts every proxied backend
         # (local ingress); yirukou proxies each domain to it over mTLS.
         inherit (sharedServices) ingress;

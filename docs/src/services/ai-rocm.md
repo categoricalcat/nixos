@@ -11,8 +11,8 @@ ______________________________________________________________________
 │                     yifuwuqi (24/7 Core Server)                         │
 │  AMD Ryzen 9 6900HX · Radeon 680M APU (4 GiB VRAM + 9.65 GiB GTT)       │
 │  llama-cpp.service (Vulkan RADV · 127.0.0.1:11436 · --models-max 1)     │
-│   ├─ deepseek-v4-pro-qwen3.5-9b-uncensored  (i1-Q6_K  · 64k · think on) │
-│   └─ mag-mell-12b-uncensored                (i1-Q4_K_M · 32k · think off)│
+│   ├─ ornith-1.5-9b-uncensored               (Q6_K     · 64k · think on) │
+│   └─ starry-ocean-12b          (i1-Q6_K   · 32k · thinking off)        │
 └───────────────────┬───────────────────────────────┬─────────────────────┘
                     │ loopback                      │ loopback
                     ▼                               ▼
@@ -26,8 +26,8 @@ ______________________________________________________________________
 │                     yitaishi (24 GiB Workstation)                       │
 │  AMD Ryzen 7 7700X · Radeon RX 7900 XTX (24 GiB GDDR6 · gfx1100)        │
 │  llama-cpp.service (Vulkan RADV · 127.0.0.1,100.69.0.4:11436 · max 1)   │
-│   ├─ cydonia-24b-uncensored      (i1-Q4_K_M · 64k ctx · thinking off)   │
-│   └─ qwen3.8-27b-uncensored      (UD-Q4_K_XL · 96k ctx · thinking on)   │
+│   ├─ paintedfantasy-v3-24b       (Q4_K_M    · 64k ctx · thinking off)   │
+│   └─ smaug-27b-uncensored        (Q4_K_M    · 96k ctx · thinking on)   │
 │  sd-cpp.service (Vulkan RADV · 0.0.0.0:11437 · tailscale0 + localhost)  │
 │   └─ chroma1-hd                  (Q8_0 · 1024x1024 · --offload-to-cpu)  │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -47,15 +47,15 @@ ______________________________________________________________________
 
 ## 3. Central Model Registry (`modules/services/ai/models.nix`)
 
-`models.nix` declares two hardware-sized uncensored LLM models per host (one Heretic-abliterated reasoning/tool model and one uncensored roleplay model) plus the uncensored `chroma1-hd` diffusion model on `yitaishi`:
+`models.nix` declares two hardware-sized uncensored LLM models per host (one reasoning/tool model and one roleplay model) plus the uncensored `chroma1-hd` diffusion model on `yitaishi`:
 
-| Model ID                                | Target Host | Port    | Context / Resolution | Quantization | Source Repository                                                    | Notes                      |
-| --------------------------------------- | ----------- | ------- | -------------------- | ------------ | -------------------------------------------------------------------- | -------------------------- |
-| `deepseek-v4-pro-qwen3.5-9b-uncensored` | `yifuwuqi`  | `11436` | `65536`              | `i1-Q6_K`    | `mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-i1-GGUF` | Tools: Yes, Reasoning: Yes |
-| `mag-mell-12b-uncensored`               | `yifuwuqi`  | `11436` | `32768`              | `i1-Q4_K_M`  | `mradermacher/MN-12B-Mag-Mell-R1-i1-GGUF`                            | Tools: No, Reasoning: No   |
-| `cydonia-24b-uncensored`                | `yitaishi`  | `11436` | `65536`              | `i1-Q4_K_M`  | `mradermacher/Cydonia-24B-v4.3-heretic-v4-i1-GGUF`                   | Tools: No, Reasoning: No   |
-| `qwen3.8-27b-uncensored`                | `yitaishi`  | `11436` | `98304`              | `UD-Q4_K_XL` | `ajgazin/Qwen3.8-27B-Heretic-Dynamic-GGUF`                           | Tools: Yes, Reasoning: Yes |
-| `chroma1-hd`                            | `yitaishi`  | `11437` | `1024x1024`          | `Q8_0`       | `silveroxides/Chroma1-HD-GGUF`                                       | Uncensored 8.9B Flux DiT   |
+| Model ID                           | Target Host | Port    | Context / Resolution | Quantization | Source Repository                                     | Notes                      |
+| ---------------------------------- | ----------- | ------- | -------------------- | ------------ | ----------------------------------------------------- | -------------------------- |
+| `ornith-1.5-9b-uncensored`         | `yifuwuqi`  | `11436` | `65536`              | `Q6_K`       | `bowmanslayer/Ornith-1.5-9B-Uncensored-GGUF`          | Tools: Yes, Reasoning: Yes |
+| `starry-ocean-12b-uncensored`      | `yifuwuqi`  | `11436` | `32768`              | `i1-Q6_K`    | `mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF`    | Tools: No, Reasoning: No   |
+| `paintedfantasy-v3-24b-uncensored` | `yitaishi`  | `11436` | `65536`              | `Q4_K_M`     | `bartowski/zerofata_MS3.2-PaintedFantasy-v3-24B-GGUF` | Tools: No, Reasoning: No   |
+| `smaug-27b-uncensored`             | `yitaishi`  | `11436` | `98304`              | `Q4_K_M`     | `abacusai/Smaug-Uncensored-GGUF`                      | Tools: Yes, Reasoning: Yes |
+| `chroma1-hd`                       | `yitaishi`  | `11437` | `1024x1024`          | `Q8_0`       | `silveroxides/Chroma1-HD-GGUF`                        | Uncensored 8.9B Flux DiT   |
 
 ______________________________________________________________________
 
@@ -63,7 +63,7 @@ ______________________________________________________________________
 
 - **Engine (`pkgs.stable-diffusion-cpp`)**: Runs `sd-server` built with `vulkanSupport = true` and `rocmSupport = false`, pinned to `--backend vulkan0` on `yitaishi`'s RX 7900 XTX (`24 GiB` VRAM).
 - **Native Web UI**: Builds the frontend pinned inside the same stable-diffusion.cpp source and serves it at `https://sd-cpp.aset.love` through yirukou (`http://100.69.0.4:11437/` over Tailscale). It exposes exact prompts, seeds, dimensions, guidance, init/reference/mask/control images, high-resolution passes, previews, and cancellation without loading another model server.
-- **VRAM Coexistence (`--offload-to-cpu`)**: Keeps source parameters in host RAM, prefetches and caches GPU replicas while sampling, then reclaims them after the request so `qwen3.8-27b-uncensored` can load later. A 1024x1024 probe held the RX 7900 XTX at 100% utilization and 350–392 W with about 12 GiB total VRAM in use; idle usage returned to about 2 GiB.
+- **VRAM Coexistence (`--offload-to-cpu`)**: Keeps source parameters in host RAM, prefetches and caches GPU replicas while sampling, then reclaims them after the request so `smaug-27b-uncensored` can load later. A 1024x1024 probe held the RX 7900 XTX at 100% utilization and 350–392 W with about 12 GiB total VRAM in use; idle usage returned to about 2 GiB.
 - **Verified Cache (`sd-cpp-fetch`)**: A background service verifies every artifact against its pinned SHA256 digest, downloading missing or mismatched weights into `/var/cache/sd-cpp` before starting `sd-server` without delaying activation.
 - **Network Scope**: Listens on port `11437`, restricted by systemd `IPAddressAllow = [ "localhost" "100.64.0.0/10" ]` and `yitaishi`'s `tailscale0` firewall rule.
 
@@ -76,8 +76,8 @@ ______________________________________________________________________
 - **Domain**: `https://sillytavern.aset.love` (proxied to loopback port `24000` via local ingress).
 - **Security & Isolation**: Dedicated non-root user `sillytavern` under strict systemd hardening, `StateDirectoryMode = "0700"`, `UMask = "0077"`, `0700` data directory permissions, `0600` config/settings, loopback-only (`listen = false`), host validation restricted to `sillytavern.aset.love` plus IP/localhost requests, single passwordless `default-user` (`enableUserAccounts = false`), and `minLogLevel = 1` (`INFO`) so prompt/reply debug payloads never reach journald or Loki.
 - **Declarative Config & Profiles**: Ordered after `llama-cpp.service`. `config.yaml` is generated via `pkgs.formats.yaml` (with `hostWhitelist.enabled = true`, `hostWhitelist.hosts = [ "sillytavern.aset.love" ]`, `hostWhitelist.scan = false`, `browserLaunch.enabled = false`, `extensions.autoUpdate = false`; SillyTavern populates omitted upstream defaults from `default/config.yaml` on startup), `OpenAI Settings/Nix - <model>.json` seeds per-model presets (omitting mutable `prompts`/`prompt_order`), and `settings.json` receives an idempotent startup overlay derived directly from `models.nix` and `hosts.nix`:
-  - **Default Active Chat Profile**: `yifuwuqi / mag-mell-12b-uncensored` (`http://127.0.0.1:11436/v1`, `chat_completion_source = "custom"`, `openai_max_context = 32768`, `openai_max_tokens = 4096`, `temp_openai = 1.25`, `top_p_openai = 1`, `min_p = 0.2` + `top_k = 0` + light DRY in `custom_include_body`, `custom_prompt_post_processing = "merge"`, `preset_settings_openai = "Nix - mag-mell-12b-uncensored"`, `bind_preset_to_connection = true`, `media_inlining = false` since local LLMs have `--no-mmproj`, `power_user.reasoning.auto_parse = true`).
-  - **Connection Manager (`nix:*`)**: Exposes all four uncensored LLM profiles (`nix:yifuwuqi:deepseek-v4-pro-qwen3.5-9b-uncensored`, `nix:yifuwuqi:mag-mell-12b-uncensored`, `nix:yitaishi:cydonia-24b-uncensored`, and `nix:yitaishi:qwen3.8-27b-uncensored`), switching per-model OpenAI presets (`Nix - <model>`), context lengths, samplers/DRY, output caps (`16384` tokens on reasoning models vs `4096` on non-reasoning), `prompt-post-processing` (`merge` vs `semi_tools`), and `reasoning-template` (`Blank` vs `Think XML`) while preserving user-created profiles and unrelated UI state. Qwen 3.8 inherits its supported `reasoning_effort = "xhigh"` from `models.nix`; Qwen 3.5 does not receive an unsupported effort value.
+  - **Default Active Chat Profile**: `yifuwuqi / starry-ocean-12b-uncensored` (`http://127.0.0.1:11436/v1`, `chat_completion_source = "custom"`, `openai_max_context = 32768`, `openai_max_tokens = 4096`, `temp_openai = 0.9`, `top_p_openai = 1`, `min_p = 0.05` + `top_k = 0` in `custom_include_body`, `custom_prompt_post_processing = "merge"`, `preset_settings_openai = "Nix - starry-ocean-12b-uncensored"`, `bind_preset_to_connection = true`, `media_inlining = false` since local LLMs have `--no-mmproj`, `power_user.reasoning.auto_parse = true`).
+  - **Connection Manager (`nix:*`)**: Exposes all four uncensored LLM profiles (`nix:yifuwuqi:ornith-1.5-9b-uncensored`, `nix:yifuwuqi:starry-ocean-12b-uncensored`, `nix:yitaishi:paintedfantasy-v3-24b-uncensored`, and `nix:yitaishi:smaug-27b-uncensored`), switching per-model OpenAI presets (`Nix - <model>`), context lengths, samplers/DRY, output caps (`16384` tokens on reasoning models vs `4096` on non-reasoning), `prompt-post-processing` (`merge` vs `semi_tools`), and `reasoning-template` (`Blank` vs `Think XML`) while preserving user-created profiles and unrelated UI state. Smaug inherits its supported `reasoning_effort = "xhigh"` from `models.nix`; Ornith receives no unsupported effort value.
   - **Image Generation (`sdcpp`)**: Preconfigured for `chroma1-hd` on `http://100.69.0.4:11437` (`sampler = "euler"`, `scale = 3.5`, `steps = 20`, `1024x1024`, `refine_mode = true` prompt editing).
   - **UI font**: `data/_css/user.css` sets `--mainFontFamily` and `--monoFontFamily` to the theme face Maple Mono NF CN. Bundled Noto Sans has no CJK, so Chinese was falling back to a different face. The local ingress serves Regular, Italic, Bold, and Bold Italic from that font package at `/theme-fonts/`; `local()` uses the installed face and skips the download. Other lines in `user.css` are kept across restarts.
 
@@ -90,7 +90,15 @@ ______________________________________________________________________
 - **Agents**: on all hosts, `build` is the default and `plan` uses `#max` reasoning, both with `subagent` set to `ask`. On `yifuwuqi`, `build` and `plan` inherit the Firecrawl MCP tools under built-in `* * allow`, and `research` is added as a read-only, web-only primary agent (allows `read`/`grep`/`glob`/`skill`, `webfetch`, `question`, and the three `firecrawl_*` tools after a blanket deny — no `edit`, `shell`, `subagent`, or built-in `websearch`).
 - **Always-on rules**: `~/.config/opencode/AGENTS.md` is generated from the `isRule` policies (sharing a single `AGENTS.md` derivation with Zed), so the etiquette and code-quality bodies load into every session without a tool call; skills under `~/.opencode/skills` remain available for task-specific guidance.
 
-### 5.3 Firecrawl MCP Server (`packages/firecrawl-mcp`)
+### 5.3 DeepSeek Harness (`users/programs/deepseek-harness.nix`)
+
+- **Package**: `pkgs.deepseek-harness` from the pinned nixpkgs (`dsh` 0.2.2-rc.3).
+- **Web UI**: `dsh.service` on `yifuwuqi` only, `yi:yi`, loopback `127.0.0.1:24011`. `yirukou` publishes it at `https://dsh.aset.love` the same way as OpenCode: TLS and the Authelia gate on `yirukou`, then the local ingress, which keeps the browser `Host`. `--public-url` and `--trusted-host` name that origin. This release still mints a launch token at start and prints it on the unit's stdout; the first browser open has to be that URL so the session cookie is bound to `dsh.aset.love`. Later visits use the bare domain until the process restarts.
+- **Routes**: `$HOME/.dsh/cordis.patch.yml` is the home patch, which outranks each profile's own patch. `yitaishi` points at Smaug (`127.0.0.1:11436` on that host, `100.69.0.4:11436` elsewhere). `local` / Ornith is added only on `yifuwuqi`, and that host's default model is Ornith; every other host defaults to Smaug. Both routes speak `openai-completions` with `supportsDeveloperRole = false`, `maxTokensField = max_tokens`, and `thinkingFormat = qwen-chat-template`. Context and output caps come from `opencodeModelsForHost`.
+- **Credential**: `LLAMA_CPP_API_KEY=local` in the user session. The router does not check it. `DSH_TELEMETRY_DISABLED=1` opts out of the feedback exporter.
+- **yifuwuqi slot**: `--models-max 1` unloads the resident preset before loading the one a request names. Ornith is the STEM option (this harness, OpenCode). Starry Ocean is the RP option (SillyTavern) and stays `tools = false`, so it is not a harness route. A SillyTavern request after a harness turn loads Starry and drops Ornith, and the reverse.
+
+### 5.4 Firecrawl MCP Server (`packages/firecrawl-mcp`)
 
 - **Strictly-Type-Checked Stdio Bridge**: Custom MCP server — strictest-`tsc` type-checked at build, example- and seeded-property-tested at check (`node --test` against mocked HTTP; not formal verification), zero runtime dependencies (Node native type stripping), registered only on `yifuwuqi`. One module per tool (`search.ts`, `scrape.ts`, `map.ts`) behind a JSON-RPC entry (`firecrawl-mcp.ts`) that dispatches on own keys only and rejects any argument the tool's schema does not list. `scrape` and `map` target the self-hosted Firecrawl API with only the options this deployment serves, bounded to upstream v2.11.0's zod (scrape: `waitFor` ≤ 60000 ms and at most half of `timeout`, `timeout` ≥ 1000 ms, formats `markdown`/`html`/`rawHtml`/`links`/`images`, where any format beyond markdown returns the whole document as JSON; map: `limit` 1–100000); `search` targets the local SearXNG JSON API (`localhost:24888`). Markdown scrapes of HTTP error pages end with a `[firecrawl status] HTTP <code>` note (beside the existing `[firecrawl warning]`). When a scrape yields no content (including non-markdown requests where Firecrawl only emits an empty shell/list alongside `metadata.error` or HTTP ≥ 400) or a map yields no links, the server resolves the host itself and reports `<tool>: <host> does not resolve (ENOTFOUND)` instead of Firecrawl's misleading private-address block or empty success; successful calls never trigger a lookup.
 - **1:1 Lossless Search**: Every `firecrawl_search` parameter maps to exactly one SearXNG Search API parameter and keeps SearXNG's own meaning — `categories` and `engines` are both forwarded and unioned, explicit `time_range` is never dropped (news queries included), `language`/`pageno` are validated against what the instance accepts (`pt_BR` canonicalizes to `pt-BR`), and `timeout_limit` is bounded to the instance's `outgoing.max_request_timeout` window `(0, 15]`; `safesearch` is not a parameter at all — every request pins `safesearch=0` so filtering is always off regardless of instance defaults. Category and engine names come from the instance's own `GET /config` listing, which also fills the `categories` enum in `tools/list`. The same listing's per-engine `time_range_support`/`paging` flags drive one more rejection: SearXNG silently skips engines that cannot honour a `time_range` or `pageno > 1`, so a request whose explicit `engines` plus enabled `categories` engines (falling back to disabled members when an explicit category has no enabled engines) would all be skipped fails with the cause instead of an empty answer (never checked when the listing is unavailable, the query carries a single-`!` bang matching a listed engine, shortcut, or category, or neither list is given). `search` also sets `redirect: "manual"` and rejects `3xx` external-bang (`!!`) redirects instead of following them outside SearXNG/Tor. The response is SearXNG's whole JSON answer verbatim (`results` plus `answers`, `infoboxes`, `suggestions`, `corrections`, `unresponsive_engines`), with a single retry only when the first answer carries no payload and every unresponsive engine failed transiently (a timeout, a CAPTCHA/429/403 block, a suspension, or a bad Tor circuit's proxy/connection/network/protocol error).
@@ -106,8 +114,10 @@ ______________________________________________________________________
 - `modules/services/ai/models.nix`
 - `modules/services/ai/sillytavern.nix`
 - `modules/services/opencode.nix`
+- `modules/services/dsh.nix`
 - `users/home/mcp.nix`
 - `users/programs/opencode.nix`
+- `users/programs/deepseek-harness.nix`
 - `packages/firecrawl-mcp/default.nix`
 - `packages/firecrawl-mcp/firecrawl-mcp.ts`
 - `hosts/yifuwuqi/services.nix`

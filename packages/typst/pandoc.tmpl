@@ -1,0 +1,27 @@
+#import "@local/yimoka:0.1.0": yimoka, divider
+
+#show: yimoka.with(
+$if(title)$
+  title: [$title$],
+$endif$
+$if(subtitle)$
+  subtitle: [$subtitle$],
+$endif$
+$if(author)$
+  authors: ($for(author)$[$author$],$endfor$),
+$endif$
+$if(date)$
+  date: [$date$],
+$endif$
+$if(paper)$
+  paper: "$paper$",
+$endif$
+$if(lang)$
+  lang: "$lang$",
+$endif$
+$if(region)$
+  region: "$region$",
+$endif$
+)
+
+$body$

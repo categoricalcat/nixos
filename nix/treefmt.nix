@@ -78,6 +78,7 @@
             enable = true;
             settings.formatting.align_comments = false;
           };
+          typstyle.enable = true;
           actionlint.enable = true;
           ruff-check = {
             enable = true;

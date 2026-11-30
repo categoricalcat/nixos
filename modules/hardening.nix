@@ -104,6 +104,16 @@ in
         ];
         why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs/sandboxes, and JITs (modules/services/opencode.nix)";
       };
+      dsh = {
+        minus = [
+          "ProtectSystem"
+          "ProtectHome"
+          "PrivateDevices"
+          "RestrictNamespaces"
+          "MemoryDenyWriteExecute"
+        ];
+        why = "agent runtime reads/writes its home tree (ProtectSystem=full), sandboxes commands with bubblewrap, and JITs (modules/services/dsh.nix)";
+      };
       sillytavern = nodeMinus;
       smartd = smartdMinus;
       cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/cockpit.nix)";

@@ -41,6 +41,7 @@
     ../../modules/services/valkey.nix
     ../../modules/services/firecrawl.nix
     ../../modules/services/opencode.nix
+    ../../modules/services/dsh.nix
     ../../modules/services/attic/server.nix
     ../../modules/services/attic/closure-keeper.nix
     ../../modules/services/jellyfin.nix
@@ -166,6 +167,7 @@
 
     fwupd.enable = true;
     opencode.enable = true;
+    dsh.enable = true;
     security-monitor.enable = true;
   };
 

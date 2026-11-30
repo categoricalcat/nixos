@@ -9,8 +9,8 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 ## Current state
 
 - **LLM & image topology** (`modules/services/ai/models.nix`, `modules/services/ai/llama-cpp.nix`, `modules/services/ai/sd-cpp.nix`):
-  - `yifuwuqi` (Radeon 680M APU) serves `deepseek-v4-pro-qwen3.5-9b-uncensored` and `mag-mell-12b-uncensored` via a `llama-server` router (`--models-max 1`).
-  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `qwen3.8-27b-uncensored` (`UD-Q4_K_XL`, 96k) and `cydonia-24b-uncensored` (`i1-Q4_K_M`, 64k) via a `llama-server` router (`--models-max 1`), plus `chroma1-hd` via `sd-server`.
+  - `yifuwuqi` (Radeon 680M APU) serves `ornith-1.5-9b-uncensored` and `starry-ocean-12b-uncensored` via a `llama-server` router (`--models-max 1`).
+  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `smaug-27b-uncensored` (`Q4_K_M`, 96k) and `paintedfantasy-v3-24b-uncensored` (`Q4_K_M`, 64k) via a `llama-server` router (`--models-max 1`), plus `chroma1-hd` via `sd-server`.
   - `llama-cpp.nix` is single-instance: one router unit, one presets file. A second model added there would share `--models-max 1` and evict the chat model.
   - `sd-cpp.nix` is the precedent for a narrowed tailnet listener: `listenAddress` is the tailnet address, `IPAddressAllow` is `localhost` plus `allowedClients`, and weights are fetched by a separate `sd-cpp-fetch` unit so the serving unit can carry an address filter.
 - **SillyTavern TTS extension** (`pkgs.sillytavern` `1.19.1`, `public/scripts/extensions/tts/`):
@@ -64,4 +64,4 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 1. **Decoder implementation**: package Orpheus-FastAPI as-is, or write a minimal shim (request → `llama-server` completion → SNAC decode → MP3) that is easier to harden and audit?
 1. **SNAC placement**: decode on CPU (simpler, no ROCm PyTorch) or on the GPU (lower latency)? The decoder is small; CPU is the default unless latency is unacceptable.
 1. **Default voice**: which of Orpheus' built-in voices (`tara`, `leah`, `jess`, `leo`, `dan`, `mia`, `zac`, `zoe`) is the default?
-1. **VRAM budget**: Orpheus at Q8 needs about 3–4 GiB next to `qwen3.8-27b-uncensored` at 96k context. Keep both resident and reduce the 27B context, or accept that the two cannot be loaded together?
+1. **VRAM budget**: Orpheus at Q8 needs about 3–4 GiB next to `smaug-27b-uncensored` at 96k context. Keep both resident and reduce the 27B context, or accept that the two cannot be loaded together?

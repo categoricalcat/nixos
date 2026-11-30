@@ -1,0 +1,114 @@
+{
+  pkgs,
+  lib,
+  osConfig ? null,
+  ...
+}:
+let
+  ai = import ../../modules/services/ai/models.nix { inherit lib; };
+  inherit (import ../../modules/addresses.nix) hosts;
+  hostName = if osConfig == null then null else osConfig.networking.hostName;
+  onYifuwuqi = hostName == "yifuwuqi";
+  # yifuwuqi's router is loopback-only. --models-max 1 unloads the resident
+  # preset before loading the requested one, so Ornith and Starry Ocean are
+  # the two options. dsh on that host defaults to Ornith.
+  llamaProviders = lib.filterAttrs (host: _: host != "yifuwuqi" || onYifuwuqi) {
+    yifuwuqi = {
+      id = "local";
+      name = "Local (yifuwuqi)";
+    };
+    yitaishi = {
+      id = "yitaishi";
+      name = "Workstation (yitaishi)";
+    };
+  };
+
+  toolModels = host: lib.filterAttrs (_: m: m.tools && m.reasoning) (ai.modelsForHost host);
+
+  defaultRoute =
+    if onYifuwuqi then
+      {
+        provider = llamaProviders.yifuwuqi.id;
+        model = ai.defaultModels.opencodeResearch.name;
+      }
+    else
+      {
+        provider = llamaProviders.yitaishi.id;
+        model = lib.elemAt (lib.attrNames (toolModels "yitaishi")) 0;
+      };
+
+  provider =
+    host: p:
+    let
+      models = toolModels host;
+    in
+    {
+      displayName = p.name;
+      apiKeyEnv = "LLAMA_CPP_API_KEY";
+      api = "openai-completions";
+      baseURL = "http://${
+        if hostName == host then "127.0.0.1" else hosts.${host}.network.vpn.ipv4.host
+      }:${toString hosts.${host}.services.llama-cpp.port}/v1";
+      # llama-server rejects the developer role and max_completion_tokens.
+      # qwen-chat-template is what turns the effort menu into enable_thinking.
+      compat = {
+        supportsDeveloperRole = false;
+        maxTokensField = "max_tokens";
+        thinkingFormat = "qwen-chat-template";
+      };
+      reasoning = lib.findFirst (effort: effort != null) "high" (
+        lib.mapAttrsToList (_: m: m.reasoningEffort or null) models
+      );
+      models = lib.mapAttrsToList (
+        modelId: m:
+        let
+          limit = (ai.opencodeModelsForHost host).${modelId}.limit;
+        in
+        {
+          id = modelId;
+          name = modelId;
+          contextWindow = limit.context;
+          maxTokens = limit.output;
+          input = [ "text" ];
+          reasoningEfforts = {
+            off = null;
+          }
+          // lib.optionalAttrs ((m.reasoningEffort or null) == null) { high = "high"; }
+          // lib.optionalAttrs ((m.reasoningEffort or null) != null) {
+            low = "low";
+            medium = "medium";
+            ${m.reasoningEffort} = m.reasoningEffort;
+          };
+        }
+      ) models;
+    };
+in
+{
+  config = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+    home = {
+      packages = [ pkgs.deepseek-harness ];
+
+      # Placeholder only. The router has no auth; dsh refuses a route whose
+      # named credential is unset. Any non-empty DSH_TELEMETRY_DISABLED opts
+      # out of the feedback exporter.
+      sessionVariables = {
+        LLAMA_CPP_API_KEY = "local";
+        DSH_TELEMETRY_DISABLED = "1";
+      };
+
+      # Home patch outranks every profile's cordis.patch.yml, including a
+      # Models-page rewrite of that file. dsh 0.2.2-rc.3 has no
+      # dsh-llm-pi-ai/provider subpath; the row override is the whole config.
+      file.".dsh/cordis.patch.yml".source = (pkgs.formats.yaml { }).generate "dsh-cordis.patch.yml" [
+        {
+          id = "llm-pi-ai";
+          config.providers = lib.mapAttrs' (host: p: lib.nameValuePair p.id (provider host p)) llamaProviders;
+        }
+        {
+          id = "agent-default-model";
+          config = defaultRoute;
+        }
+      ];
+    };
+  };
+}

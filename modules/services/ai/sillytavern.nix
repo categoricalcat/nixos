@@ -37,53 +37,40 @@ let
     ];
 
   modelPresets = {
-    "mag-mell-12b-uncensored" = {
-      # Plain ChatML RP merge: author recommends Temp 1.25 + MinP 0.2 without XTC/penalties;
-      # keep DRY gentle across long RP turns and remove top_k/top_p clipping.
-      temperature = 1.25;
-      topP = 1.0;
-      topK = 0;
-      minP = 0.2;
-      presencePenalty = 0.0;
-      promptPostProcessing = "merge";
-      reasoningTemplate = "Blank";
-      dry = {
-        multiplier = 0.5;
-        base = 1.75;
-        allowedLength = 3;
-        penaltyLastN = 2048;
-      };
-    };
-    "cydonia-24b-uncensored" = {
-      # Mistral V7 Tekken RP baseline: Temp 0.85 + MinP 0.05 + DRY, with
-      # top_k/top_p clipping disabled.
-      temperature = 0.85;
+    "starry-ocean-12b-uncensored" = {
+      # Gemma 4 RP baseline: Temp 0.9 + MinP 0.05 without extra penalties.
+      temperature = 0.9;
       topP = 1.0;
       topK = 0;
       minP = 0.05;
       presencePenalty = 0.0;
       promptPostProcessing = "merge";
       reasoningTemplate = "Blank";
-      dry = {
-        multiplier = 0.8;
-        base = 1.75;
-        allowedLength = 2;
-        penaltyLastN = 2048;
-      };
     };
-    "deepseek-v4-pro-qwen3.5-9b-uncensored" = {
-      # Qwen3.5 distillation: use its recommended thinking samplers and normalize
-      # unsupported non-leading system roles with `semi_tools`.
+    "paintedfantasy-v3-24b-uncensored" = {
+      # PaintedFantasy v3 baseline; its DPO directly targets repetition, so
+      # start without extra penalties.
+      temperature = 0.75;
+      topP = 0.95;
+      topK = 0;
+      minP = 0.075;
+      presencePenalty = 0.0;
+      promptPostProcessing = "merge";
+      reasoningTemplate = "Blank";
+    };
+    "ornith-1.5-9b-uncensored" = {
+      # Qwen3.5 post-train: use its thinking samplers and normalize unsupported
+      # non-leading system roles with `semi_tools`.
       temperature = 1.0;
       topP = 0.95;
       topK = 20;
       minP = 0.0;
-      presencePenalty = 1.5;
+      presencePenalty = 0.0;
       promptPostProcessing = "semi_tools";
       reasoningTemplate = "Think XML";
     };
-    "qwen3.8-27b-uncensored" = {
-      # Official thinking-mode samplers; its template throws on non-leading
+    "smaug-27b-uncensored" = {
+      # Qwen3.8 thinking-mode samplers; Smaug's template throws on non-leading
       # system roles, so normalize them with `semi_tools`.
       temperature = 1.0;
       topP = 0.95;

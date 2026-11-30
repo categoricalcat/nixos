@@ -145,8 +145,8 @@ Disk and network (**Observed**):
 ### Constraints shared by every option
 
 - **Repository fact:** `llama-cpp` uses Vulkan, one loaded model at a time, Q8
-  KV cache, one slot, and a five-minute idle unload. Gemma 4 12B Q4 (32K
-  context) targets `yifuwuqi`; Qwen 3.8 27B Q4 (64K) and `chroma1-hd` target
+  KV cache, one slot, and a five-minute idle unload. Ornith 1.5 9B Q6 (64K
+  context) targets `yifuwuqi`; Smaug 27B Q4_K_M (96K) and `chroma1-hd` target
   `yitaishi`.
 - **Repository fact:** `mc-aset-loveland` (`bias`) sets an 8 GiB heap and 10 GB
   container limit, five players max, simulation distance 8, view distance 12,

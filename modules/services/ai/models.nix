@@ -2,26 +2,25 @@
 #
 # Sized for Q8_0 KV cache (34/32 B/elem) on each host's Vulkan device:
 #   - yifuwuqi: Radeon 680M APU (4 GiB carved VRAM + 9.65 GiB GTT out of 19.3 GiB RAM)
-#     -> Mag Mell 12B (~6.96 GiB i1-Q4_K_M weights, 7477206400 B + ~2.66 GiB 32k
-#        KV cache via its 40 full-attention layers; 64k KV would take ~5.31 GiB
-#        and squeeze both the 13.65 GiB GPU cap and the 19.3 GiB shared host RAM)
-#     -> DeepSeek-V4-Pro-Qwen3.5-9B (~7.04 GiB i1-Q6_K weights, 7558903968 B +
+#     -> Starry Ocean 12B (~9.11 GiB i1-Q6_K weights, 9786021504 B + ~0.4 GiB
+#        32k Q8 KV cache via 8 global-attention layers plus the fixed 1024-token
+#        cache for its 40 sliding-window layers)
+#     -> Ornith 1.5 9B (~7.04 GiB Q6_K weights, 7558901152 B +
 #        ~1.1 GiB 64k KV cache via 8 full-attention + 24 DeltaNet layers)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
-#     -> Qwen 3.8 27B (~16.35 GiB weights, 17559196096 B + ~3.2 GB 96k KV cache
-#        via its 16 full-attention layers, 48 DeltaNet layers stay constant;
-#        128k would need ~4.3 GB KV and leave <0.5 GiB VRAM next to the measured
-#        ~2 GiB idle desktop and sd-cpp's demand cache)
-#     -> Cydonia 24B (~13.35 GiB i1-Q4_K_M weights, 14333911360 B + ~5.31 GiB
-#        64k KV cache via its 40 full-attention layers; 96k KV would take
-#        ~7.97 GiB and exceed 24 GiB VRAM once compute buffers and the ~2 GiB
-#        idle desktop are counted)
+#     -> Smaug 27B (~15.41 GiB Q4_K_M weights, 16547400512 B + ~3.2 GB 96k KV
+#        cache via its 16 full-attention layers; 48 DeltaNet layers stay
+#        constant, and this quant preserves ~0.94 GiB more VRAM headroom)
+#     -> PaintedFantasy v3 24B (~13.35 GiB Q4_K_M weights, 14333914432 B +
+#        ~5.31 GiB 64k KV cache via its 40 full-attention layers; 96k KV would
+#        take ~7.97 GiB and exceed 24 GiB VRAM once compute buffers and the
+#        ~2 GiB idle desktop are counted)
 #     -> Chroma1-HD Q8_0 (CPU-backed weights, demand-cached on the GPU while rendering)
 { lib }:
 let
   defaultModelIds = {
-    opencodeResearch = "deepseek-v4-pro-qwen3.5-9b-uncensored";
-    sillytavern = "mag-mell-12b-uncensored";
+    opencodeResearch = "ornith-1.5-9b-uncensored";
+    sillytavern = "starry-ocean-12b-uncensored";
   };
 
   models = {
@@ -31,53 +30,51 @@ let
       reasoning = true;
       contextLength = 65536;
       llamaCpp = {
-        # xtools-at Heretic v2.0 ARA (3/100 refusals, 0.0422 KL) over Jackrong's
-        # DeepSeek-V4-Pro distillation into Qwen3.5-9B; imatrix Q6_K quant.
-        hfRepo = "mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-i1-GGUF";
-        quant = "i1-Q6_K";
+        # Qwen3.5-9B post-training plus norm-preserving abliteration: 0/23
+        # refusals, 87.12 MMLU-Pro and 92.16 HumanEval; static Q6_K quant.
+        hfRepo = "bowmanslayer/Ornith-1.5-9B-Uncensored-GGUF";
+        quant = "Q6_K";
       };
     };
 
     ${defaultModelIds.sillytavern} = {
       targetHost = "yifuwuqi";
-      # Plain ChatML RP merge with neither tool-call syntax nor thought channel;
-      # keep both off so OpenCode never emits tool calls or expects
-      # `reasoning_content`, and llama.cpp sets `reasoning-format=none`.
+      # Gemma 4 storytelling/RP merge with row-norm-preserving Heretic ARA.
+      # Use its direct non-thinking path without tools.
       tools = false;
       reasoning = false;
       contextLength = 32768;
       llamaCpp = {
-        # Multi-stage merge of Mistral-Nemo RP/prose tunes (R1 revision); imatrix Q4_K_M quant.
-        hfRepo = "mradermacher/MN-12B-Mag-Mell-R1-i1-GGUF";
-        quant = "i1-Q4_K_M";
+        hfRepo = "mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF";
+        quant = "i1-Q6_K";
       };
     };
 
-    "cydonia-24b-uncensored" = {
+    "paintedfantasy-v3-24b-uncensored" = {
       targetHost = "yitaishi";
-      # Mistral-Small-3.2 RP tune; GGUF template supports user/system/assistant
-      # only (raises on `tool` role) and has no thought channel.
+      # Magistral-Small-2509 RP/ERP tune: 31M-token SFT plus DPO targeting
+      # repetition, parroting, misgendering and roleplay logic failures.
       tools = false;
       reasoning = false;
       contextLength = 65536;
       llamaCpp = {
-        # Heretic v1.2.0 MPOA abliteration (14/100 refusals, 0.0069 KL) over Cydonia
-        # v4.3, a Mistral-Small-3.2-24B RP tune; imatrix Q4_K_M quant.
-        hfRepo = "mradermacher/Cydonia-24B-v4.3-heretic-v4-i1-GGUF";
-        quant = "i1-Q4_K_M";
+        hfRepo = "bartowski/zerofata_MS3.2-PaintedFantasy-v3-24B-GGUF";
+        quant = "Q4_K_M";
       };
     };
 
-    "qwen3.8-27b-uncensored" = {
+    "smaug-27b-uncensored" = {
       targetHost = "yitaishi";
       tools = true;
       reasoning = true;
-      # qwen3.8-safe-v3.1 rejects `max` and maps `high`/`xhigh` to its deepest reasoning level.
+      # Smaug's Qwen3.8 template supports xhigh, medium and low.
       reasoningEffort = "xhigh";
       contextLength = 98304;
       llamaCpp = {
-        hfRepo = "ajgazin/Qwen3.8-27B-Heretic-Dynamic-GGUF";
-        quant = "UD-Q4_K_XL";
+        # DPO uncensored Qwen3.8 tune; exact Q4 scored 87.4 GPQA Diamond, and
+        # its embedded template passed llama.cpp thinking and tool round trips.
+        hfRepo = "abacusai/Smaug-Uncensored-GGUF";
+        quant = "Q4_K_M";
       };
     };
   };

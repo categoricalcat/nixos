@@ -1,0 +1,5 @@
+[package]
+name = "yimoka"
+version = "0.1.0"
+entrypoint = "lib.typ"
+description = "Yimoka base16 theme with Maple Mono NF CN typography"

@@ -139,6 +139,7 @@
           {
             packages = {
               arr = pkgs.callPackage ./packages/arr { };
+              typst = pkgs.callPackage ./packages/typst { };
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
               fluxer = pkgs.callPackage ./packages/fluxer { };
               firecrawl-mcp = pkgs.callPackage ./packages/firecrawl-mcp { };

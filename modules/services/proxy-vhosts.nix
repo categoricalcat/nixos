@@ -39,6 +39,9 @@ let
     docs = {
       websockets = false;
     };
+    dsh = {
+      longTimeouts = true;
+    };
     forgejo = {
       websockets = false;
       bodySize = "512M";
