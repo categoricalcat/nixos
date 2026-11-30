@@ -1,9 +1,10 @@
 # DeepSeek Harness web UI, published like Opencode: loopback on yifuwuqi,
 # yirukou terminates TLS, Authelia is the gate, the local ingress preserves Host.
 #
-# 0.2.2-rc.3 has no switch that turns off its own browser token. --public-url
-# binds that token to the public origin, and the unit prints the URL once.
-# A browser that already holds the cookie from it can return to the bare domain.
+# 0.2.2-rc.3 hardcodes a per-process browser token even behind a proxy, so the
+# package patch below bypasses that check; the Host/Origin fence remains.
+# --public-url still names the advertised origin and --trusted-host admits
+# dsh.aset.love through the fence.
 {
   config,
   lib,
@@ -16,6 +17,9 @@ let
   host = allAddresses.hosts.${config.networking.hostName};
   home = config.users.users.yi.home;
   domain = host.services.dsh.domain;
+  dsh = pkgs.deepseek-harness.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./dsh-disable-browser-auth.patch ];
+  });
 in
 {
   options.services.dsh.enable = lib.mkEnableOption "DeepSeek Harness web UI";
@@ -51,7 +55,7 @@ in
           ProtectSystem = "full";
           WorkingDirectory = home;
           ExecStart = lib.concatStringsSep " " [
-            (lib.getExe pkgs.deepseek-harness)
+            (lib.getExe dsh)
             "web"
             "--no-open"
             "--host"

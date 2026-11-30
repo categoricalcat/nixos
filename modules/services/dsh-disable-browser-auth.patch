@@ -1,0 +1,22 @@
+--- a/packages/client/connection/src/browser-auth.ts
++++ b/packages/client/connection/src/browser-auth.ts
+@@ -348,13 +348,15 @@
+   }
+ 
+   /**
+-   * Verify the authority-bound browser cookie on a Host request.
+-   * @param request - request headers carrying Host and Cookie.
++   * Admit requests carrying a Host authority.
++   * @param request - request headers carrying Host.
+    * @param secure - whether the receiving listener uses TLS, including its default port.
+-   * @returns true only for an unexpired cookie signed by this activation's loaded secret.
++   * @returns true unless the request has no parsable authority; the reverse proxy owns authentication.
+    */
+   isAuthenticated(request: ConnectionTrustRequest, secure = false): boolean {
+-    return this.authenticate(request, secure)?.version === COOKIE_PAYLOAD_VERSION
++    // Authentication is delegated to the reverse proxy (Authelia). dsh binds
++    // loopback only, and the Host/Origin fence still guards /api.
++    return requestAudience(request.headers, secure) !== undefined
+   }
+ 
+   /**

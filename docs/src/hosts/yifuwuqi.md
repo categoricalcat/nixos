@@ -159,7 +159,7 @@ ______________________________________________________________________
 - **SearXNG Privacy Metasearch**: Port 24888 (`searxng.aset.love`), routes all outgoing search queries through Tor SOCKS5 proxy (`127.0.0.1:9050`), uses Valkey DB 1 for rate limiting, generates ephemeral 32-byte secret on startup.
 - **Firecrawl Web Scraper**: 5-container Podman topology (`firecrawl-redis`, `firecrawl-postgres`, `firecrawl-rabbitmq`, `firecrawl-playwright`, `firecrawl`), integrated with local SearXNG as search provider.
 - **Opencode Daemon**: AI coding agent daemon running as `yi:yi` on port 24010 (`opencode.aset.love`), bound to loopback behind the local ingress (`yirukou` proxies to the ingress, which forwards to `127.0.0.1:24010`). People log in only at the Authelia gate; the ingress presents the server password (`passwords/opencode`) on every forwarded request.
-- **DeepSeek Harness**: `dsh.service` as `yi:yi` on port 24011 (`dsh.aset.love`), same loopback and Authelia path, forwarding to `127.0.0.1:24011`. The process prints a launch-token URL for `dsh.aset.love` on startup; that URL mints the session cookie. The bare domain works after that until restart.
+- **DeepSeek Harness**: `dsh.service` as `yi:yi` on port 24011 (`dsh.aset.love`), same loopback and Authelia path, forwarding to `127.0.0.1:24011`. People log in only at the Authelia gate: a local package patch bypasses dsh's launch-token check, leaving its Host/Origin fence as the only backend check.
 
 ______________________________________________________________________
 
