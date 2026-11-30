@@ -61,7 +61,10 @@ let
           reasoning = if m.reasoning then "on" else "off";
         }
         // lib.optionalAttrs (!m.reasoning) {
-          reasoning-format = "none";
+          # Disable template thinking explicitly (Gemma 4 ignores `reasoning = off`
+          # alone), and leave `reasoning-format` at `auto` so any leaked thought
+          # block is split into `reasoning_content` instead of `content`.
+          chat-template-kwargs = builtins.toJSON { enable_thinking = false; };
         }
         // lib.optionalAttrs ((m.reasoningBudget or null) != null) {
           reasoning-budget = m.reasoningBudget;

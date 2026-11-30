@@ -56,7 +56,7 @@ let
 in
 stdenv.mkDerivation {
   pname = "firecrawl-mcp";
-  version = "1.5.0";
+  version = "1.6.0";
 
   # Only the build inputs, so editing default.nix never changes the store hash.
   src = lib.fileset.toSource {
@@ -99,9 +99,12 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/lib/firecrawl-mcp \
-      firecrawl-api.ts firecrawl-mcp.ts guards.ts map.ts scrape.ts search.ts \
-      searxng-contract.ts package.json
+      cache.ts firecrawl-api.ts firecrawl-mcp.ts guards.ts map.ts scrape.ts \
+      search.ts searxng-contract.ts package.json
+    # node:sqlite is still experimental in node 24: silence its one-time
+    # warning so MCP clients see a clean stderr (stdio JSON-RPC is stdout).
     makeWrapper ${lib.getExe nodejs} $out/bin/firecrawl-mcp \
+      --add-flags "--disable-warning=ExperimentalWarning" \
       --add-flags "$out/lib/firecrawl-mcp/firecrawl-mcp.ts"
     runHook postInstall
   '';

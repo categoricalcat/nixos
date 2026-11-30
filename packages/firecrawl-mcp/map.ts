@@ -3,6 +3,7 @@
 // every whitespace-separated query token must appear in a link's
 // percent-decoded URL or title/description.
 
+import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
 import {
   assertResolves,
   callApi,
@@ -13,6 +14,8 @@ import {
 import { isNonEmptyString, isRecord } from "./guards.ts";
 
 const MAP_LIMIT_MAX = 100_000;
+// Sitemaps move slowest of the three tools; 24h.
+const DEFAULT_MAX_AGE_MS = 86_400_000;
 
 export const mapDefinition = {
   description:
@@ -29,6 +32,15 @@ export const mapDefinition = {
         description: `Max links, integer 1-${MAP_LIMIT_MAX} (server default 5000).`,
         maximum: MAP_LIMIT_MAX,
         minimum: 1,
+        type: "integer",
+      },
+      maxAge: {
+        description:
+          "Serve the stored link list when the site was mapped within this " +
+          `many ms (default ${DEFAULT_MAX_AGE_MS} = 24h). Stored lists ` +
+          "never expire; 0 re-maps and replaces the stored list.",
+        maximum: CACHE_MAX_AGE_MS,
+        minimum: 0,
         type: "integer",
       },
       search: {
@@ -58,6 +70,16 @@ export async function map(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   const request = mapRequest(arguments_);
+  const maxAge =
+    optionalInt("map", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
+    DEFAULT_MAX_AGE_MS;
+  // Key on the full request (body + client filter) so filtered calls whose
+  // body.limit clamps to MAP_LIMIT_MAX never collide on different limits.
+  const key = cacheKey("map", request);
+  const cached = cacheRead(key, maxAge);
+
+  if (cached !== null) return cached;
+
   const json = await callApi("/v2/map", request.body);
   // { success, id, links, warning? }; the answer is passed through whole,
   // warning included, so a base-domain hint never hides from the agent.
@@ -68,7 +90,13 @@ export async function map(
   const links = request.filter
     ? filterLinks(json.links, request.filter.tokens, request.filter.limit)
     : json.links;
-  return JSON.stringify({ ...json, links });
+  const payload = JSON.stringify({ ...json, links });
+
+  // A warning means the answer was partial (e.g. base-domain hint); it
+  // re-maps next time rather than stick.
+  if (!isNonEmptyString(json.warning)) cacheWrite(key, "map", payload);
+
+  return payload;
 }
 
 // Mirrors upstream v2.11.0 zod: url required; search (string),

@@ -191,7 +191,15 @@ test("every integer-typed schema property is rejected at runtime when fractional
 
   assert.deepEqual(
     integral.toSorted((a, b) => a.localeCompare(b)),
-    ["map.limit", "scrape.timeout", "scrape.waitFor", "search.pageno"],
+    [
+      "map.limit",
+      "map.maxAge",
+      "scrape.maxAge",
+      "scrape.timeout",
+      "scrape.waitFor",
+      "search.maxAge",
+      "search.pageno",
+    ],
   );
 });
 

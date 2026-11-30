@@ -20,12 +20,12 @@ let
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./dsh-disable-browser-auth.patch ];
     # Local models run 64k-96k windows; upstream's 65536 default headroom leaves
-    # `contextWindow - maxTokens - headroomTokens <= 0` on both Smaug and Ornith
-    # and silently disables auto-compaction across all nested web presets.
+    # `contextWindow - headroomTokens <= 0` on 64k Ornith and silently disables
+    # auto-compaction across all nested web presets. Lowering the default to
+    # 16384 also sets compaction's own summary maxTokens (default: headroomTokens).
     postPatch = (old.postPatch or "") + ''
       substituteInPlace packages/compaction/compaction-basic/src/config.ts \
-        --replace-fail 'const headroomTokens = config.headroomTokens ?? 65_536' 'const headroomTokens = config.headroomTokens ?? 4_096' \
-        --replace-fail 'const maxTokens = config.maxTokens ?? headroomTokens' 'const maxTokens = config.maxTokens ?? config.headroomTokens ?? 16_384'
+        --replace-fail 'const headroomTokens = config.headroomTokens ?? 65_536' 'const headroomTokens = config.headroomTokens ?? 16_384'
     '';
   });
 in

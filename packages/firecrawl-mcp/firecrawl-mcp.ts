@@ -13,7 +13,8 @@
 //
 // Strictest TypeScript, type-checked at build (tsc --noEmit) and tested at
 // check (node --test, examples + seeded properties). Zero npm dependencies:
-// plain node (>= 24 native type stripping, global fetch).
+// plain node (>= 24 native type stripping, global fetch, node:sqlite for
+// the persistent result cache in cache.ts).
 
 import * as readline from "node:readline";
 
@@ -98,7 +99,7 @@ const handlers: Record<string, (parameters: unknown) => unknown> = {
     return {
       capabilities: { tools: {} },
       protocolVersion: requested,
-      serverInfo: { name: "firecrawl", version: "1.5.0" },
+      serverInfo: { name: "firecrawl", version: "1.6.0" },
     };
   },
 

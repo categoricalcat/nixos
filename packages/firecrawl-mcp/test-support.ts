@@ -10,7 +10,10 @@
 
 import assert from "node:assert/strict";
 import dns from "node:dns/promises";
-import { after, before, mock } from "node:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, afterEach, before, mock } from "node:test";
 
 import type { EngineInfo } from "./searxng-contract.ts";
 
@@ -23,7 +26,13 @@ export const SEARXNG = "http://searxng.test";
 // statically.
 process.env["FIRECRAWL_API_URL"] = FIRECRAWL;
 process.env["SEARXNG_URL"] = SEARXNG;
+// A throwaway database per test file: the tools run with the cache live
+// (the production default) without leaking entries across files; the
+// afterEach below keeps them from leaking across tests within a file.
+const cacheDirectory = mkdtempSync(path.join(tmpdir(), "firecrawl-mcp-test-"));
+process.env["FIRECRAWL_CACHE_DB"] = path.join(cacheDirectory, "cache.db");
 const { handleLine, respond } = await import("./firecrawl-mcp.ts");
+const { cacheClear } = await import("./cache.ts");
 export { handleLine };
 
 // --- mock HTTP ------------------------------------------------------------
@@ -82,6 +91,9 @@ before(() => {
 after(() => {
   installFetch(realFetch);
   mock.restoreAll();
+});
+afterEach(() => {
+  cacheClear();
 });
 
 export const dnsError = (code: string) =>

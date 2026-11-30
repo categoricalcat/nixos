@@ -1,6 +1,7 @@
 // The `scrape` tool: one URL through the self-hosted Firecrawl API, exposing
 // only the options this deployment serves.
 
+import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
 import {
   API_TIMEOUT_MS,
   assertResolves,
@@ -17,6 +18,8 @@ import { isNonEmptyString, isRecord } from "./guards.ts";
 const SCRAPE_FORMATS = ["markdown", "html", "rawHtml", "links", "images"];
 const SCRAPE_TIMEOUT_MIN_MS = 1000;
 const WAIT_FOR_MAX_MS = 60_000;
+// Pages change slowly; 24h.
+const DEFAULT_MAX_AGE_MS = 86_400_000;
 
 export const scrapeDefinition = {
   description:
@@ -41,6 +44,15 @@ export const scrapeDefinition = {
         description: "CSS selectors of elements to keep.",
         items: { type: "string" },
         type: "array",
+      },
+      maxAge: {
+        description:
+          "Serve the stored page when it was scraped within this many ms " +
+          `(default ${DEFAULT_MAX_AGE_MS} = 24h). Stored pages never ` +
+          "expire; 0 always re-scrapes and replaces the stored page.",
+        maximum: CACHE_MAX_AGE_MS,
+        minimum: 0,
+        type: "integer",
       },
       onlyMainContent: {
         description: "Drop boilerplate (default true).",
@@ -77,6 +89,14 @@ export async function scrape(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   const request = scrapeRequest(arguments_);
+  const maxAge =
+    optionalInt("scrape", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
+    DEFAULT_MAX_AGE_MS;
+  const key = cacheKey("scrape", request);
+  const cached = cacheRead(key, maxAge);
+
+  if (cached !== null) return cached;
+
   const json = await callApi("/v2/scrape", request);
   const data = json.data;
   if (!isRecord(data))
@@ -85,13 +105,15 @@ export async function scrape(
   const metadata = data["metadata"];
   const metaError = isRecord(metadata) ? metadata["error"] : undefined;
   const statusCode = isRecord(metadata) ? metadata["statusCode"] : undefined;
+  const warning = data["warning"];
   const requestedFormats = request.formats ?? ["markdown"];
   const hasNonMarkdown = requestedFormats.some(
     (format) => format !== "markdown" && Object.hasOwn(data, format),
   );
-  const hasError =
-    isNonEmptyString(metaError) ||
-    (typeof statusCode === "number" && statusCode >= 400);
+  const errorStatus =
+    typeof statusCode === "number" && statusCode >= 400 ? statusCode : null;
+  const hasError = isNonEmptyString(metaError) || errorStatus !== null;
+  const isClean = !hasError && !isNonEmptyString(warning);
 
   // A returned format requested beyond markdown sends the whole document, so
   // no requested format hides behind the markdown text — unless Firecrawl only
@@ -101,7 +123,12 @@ export async function scrape(
     (!hasError ||
       requestedFormats.some((format) => hasFormatContent(format, data)))
   ) {
-    return JSON.stringify(data);
+    const payload = JSON.stringify(data);
+
+    // Degraded/error documents re-scrape next time rather than stick.
+    if (isClean) cacheWrite(key, "scrape", payload);
+
+    return payload;
   }
 
   const markdown = data["markdown"];
@@ -109,30 +136,30 @@ export async function scrape(
   if (isNonEmptyString(markdown)) {
     // Degraded renders (e.g. stealthProxy fallback) and HTTP error pages
     // must not silently pass as complete, intended content.
-    const warning = data["warning"];
     const notes = [
       ...(isNonEmptyString(warning) ? [`[firecrawl warning] ${warning}`] : []),
-      ...(typeof statusCode === "number" && statusCode >= 400
-        ? [`[firecrawl status] HTTP ${statusCode}`]
-        : []),
+      ...(errorStatus === null
+        ? []
+        : [`[firecrawl status] HTTP ${errorStatus}`]),
     ];
-    return [markdown, ...notes].join("\n\n");
+    const payload = [markdown, ...notes].join("\n\n");
+
+    // Only a clean, unannotated render is worth storing.
+    if (isClean) cacheWrite(key, "scrape", payload);
+
+    return payload;
   }
 
   // Firecrawl answers 200/success:true with empty content when an engine fails
   // to render; the reason hides in warning/metadata.error/statusCode. Surface
   // it instead of handing the agent an empty result.
   await assertResolves("scrape", request.url);
-  const reasons = [data["warning"], metaError].filter((reason) =>
+  const reasons = [warning, metaError].filter((reason) =>
     isNonEmptyString(reason),
   );
 
-  if (
-    typeof statusCode === "number" &&
-    statusCode >= 400 &&
-    reasons.length === 0
-  ) {
-    reasons.push(`HTTP ${statusCode}`);
+  if (errorStatus !== null && reasons.length === 0) {
+    reasons.push(`HTTP ${errorStatus}`);
   }
 
   throw new Error(

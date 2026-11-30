@@ -156,7 +156,11 @@ test("scrape notes HTTP error statuses next to the warning, and nothing for 2xx"
       jsonResponse(
         JSON.stringify({ data: { markdown: "# hi", ...extra }, success: true }),
       );
-    const result = await callTool("scrape", { url: "https://example.com" });
+    // maxAge: 0 — each case re-scrapes the same URL with a fresh status.
+    const result = await callTool("scrape", {
+      maxAge: 0,
+      url: "https://example.com",
+    });
     assert.equal(toolText(result), expected, JSON.stringify(extra));
   }
 });

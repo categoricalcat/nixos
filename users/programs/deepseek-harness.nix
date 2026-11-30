@@ -42,6 +42,7 @@ let
     host: p:
     let
       models = toolModels host;
+      opencodeModels = ai.opencodeModelsForHost host;
     in
     {
       displayName = p.name;
@@ -57,22 +58,26 @@ let
         maxTokensField = "max_tokens";
         thinkingFormat = "qwen-chat-template";
       };
+      # Capability ceiling, not per-model `maxTokens`: a model-level cap stamps
+      # a fixed request max_tokens and makes compaction-basic subtract it on top
+      # of headroomTokens; provider-level defaultMaxTokens lets pi-ai's
+      # clampMaxTokensToContext fit max_tokens dynamically to remaining context
+      # up to this ceiling.
+      defaultMaxTokens = lib.foldl' lib.max 0 (
+        lib.mapAttrsToList (modelId: _: opencodeModels.${modelId}.limit.output) models
+      );
       reasoning = lib.findFirst (effort: effort != null) "high" (
         lib.mapAttrsToList (_: m: m.reasoningEffort or null) models
       );
       models = lib.mapAttrsToList (
         modelId: m:
         let
-          limit = (ai.opencodeModelsForHost host).${modelId}.limit;
+          limit = opencodeModels.${modelId}.limit;
         in
         {
           id = modelId;
           name = modelId;
           contextWindow = limit.context;
-          # Cap at 16384 for dsh so `contextWindow - maxTokens - headroomTokens`
-          # leaves maximum working history (77.8k/98.3k on Smaug, 45.1k/65.5k on
-          # Ornith) while keeping 16k per turn for reasoning replies.
-          maxTokens = lib.min limit.output 16384;
           input = [ "text" ];
           reasoningEfforts = {
             off = null;
@@ -120,15 +125,14 @@ in
             config = defaultRoute;
           }
           # Local models run 64k-96k windows; upstream's default headroomTokens
-          # (65536) leaves `contextWindow - maxTokens - headroomTokens <= 0`.
-          # Serves CLI/TUI profiles; web presets inherit the same defaults from
-          # dsh.service's postPatch.
+          # (65536) leaves `contextWindow - headroomTokens <= 0` on 64k Ornith.
+          # 16384 triggers compaction at 78.6k/98.3k (80%) on Smaug and
+          # 49.2k/65.5k (75%) on Ornith while defaulting compaction's summary
+          # maxTokens to 16384. Serves CLI/TUI profiles; web presets inherit the
+          # same default from dsh.service's postPatch.
           {
             id = "compaction-basic";
-            config = {
-              headroomTokens = 4096;
-              maxTokens = 16384;
-            };
+            config.headroomTokens = 16384;
           }
           # bwrap mounts a fresh `--tmpfs /tmp` before binding each extra root;
           # granting `/tmp/ai` lets native file tools and sandboxed bash share

@@ -6,6 +6,8 @@
 // forwards only query/language/page with categories pinned by env, so it
 // cannot serve per-request filters; nothing here calls that path.
 
+import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
+import { optionalInt } from "./firecrawl-api.ts";
 import { isRecord } from "./guards.ts";
 import {
   encodeSearchQuery,
@@ -18,6 +20,9 @@ import {
 } from "./searxng-contract.ts";
 
 const SEARXNG = (process.env["SEARXNG_URL"] || "").replace(/\/$/, "");
+
+// Search results churn fastest of the three tools; 1h.
+const DEFAULT_MAX_AGE_MS = 3_600_000;
 
 // The instance's accepted category/engine names, read from GET /config and
 // cached for LISTING_TTL_MS so long-lived stdio MCP sessions (Cursor, Claude
@@ -143,6 +148,15 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
         description: "'auto', or a code like en / pt-BR (pt_BR accepted).",
         type: "string",
       },
+      maxAge: {
+        description:
+          "Serve the stored answer when it was fetched within this many " +
+          `ms (default ${DEFAULT_MAX_AGE_MS} = 1h). Stored answers never ` +
+          "expire; 0 re-queries and replaces the stored answer.",
+        maximum: CACHE_MAX_AGE_MS,
+        minimum: 0,
+        type: "integer",
+      },
       pageno: {
         description:
           "1-indexed result page (safe integer); pages > 1 skip engines " +
@@ -237,18 +251,36 @@ export async function search(
   if (SEARXNG === "") throw new Error("search: SEARXNG_URL is not configured");
   const listing = await instanceListing();
   const searchParameters = encodeSearchQuery(arguments_, listing);
-  let body = await querySearx(searchParameters);
+  const maxAge =
+    optionalInt("search", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
+    DEFAULT_MAX_AGE_MS;
+  // encodeSearchQuery only ever .set()s names, so fromEntries cannot
+  // collapse duplicates; canonicalJson's key sort canonicalizes the rest.
+  const key = cacheKey("search", Object.fromEntries(searchParameters));
+  const cached = cacheRead(key, maxAge);
 
-  if (shouldRetryEnvelope(parseSearxEnvelopeBody(body))) {
+  if (cached !== null) return cached;
+
+  let body = await querySearx(searchParameters);
+  let envelope = parseSearxEnvelopeBody(body);
+
+  if (shouldRetryEnvelope(envelope)) {
     // SearXNG round-robins its Tor SOCKS5 pool per request, so a single
     // retry lands on fresh exit circuits when every engine hit a
     // transient error.
     body = await querySearx(searchParameters);
     // The retried body passes the same shape validation (throws on malformed).
-    parseSearxEnvelopeBody(body);
+    envelope = parseSearxEnvelopeBody(body);
   }
 
-  return spreadEngineResults(body);
+  const payload = spreadEngineResults(body);
+
+  // An answer with unresponsive engines is partial; it re-queries next
+  // time rather than stick.
+  if (envelope.unresponsiveEngines.length === 0)
+    cacheWrite(key, "search", payload);
+
+  return payload;
 }
 
 async function querySearx(searchParameters: URLSearchParams): Promise<string> {
