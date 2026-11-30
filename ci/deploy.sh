@@ -1,21 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${NIX_CONFIG:-}" in
-*log-format*) ;;
-*) export NIX_CONFIG="log-format = raw-with-logs"$'\n'"${NIX_CONFIG:-}" ;;
-esac
-
-GREEN=$'\033[1;32m'
-RED=$'\033[1;31m'
-CYAN=$'\033[1;36m'
-DIM=$'\033[2m'
-RESET=$'\033[0m'
+# shellcheck source=ci/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 RUNNER_HOST="yifuwuqi"
-STATE_BASE="${CI_STATE_DIR:-/var/lib/nix-builder}"
-ATTIC_INTERNAL_URL="${ATTIC_INTERNAL_URL:-http://127.0.0.1:24203}"
-ATTIC_CACHE_NAME="${ATTIC_CACHE_NAME:-yi}"
 
 OWN_STATE_FILE=0
 if [ "${DEPLOY_STATE_FILE:-}" = "" ]; then
@@ -65,10 +54,6 @@ ensure_registry() {
 usage() {
   echo "Usage: $0 <gate|dry|switch|boot|dry-activate|diff|deploy|1-diff|2-deploy> <host...>" >&2
   exit 1
-}
-
-can_write_summary() {
-  [ "${GITHUB_STEP_SUMMARY:-}" != "" ] && [ "${FORGEJO_ACTIONS:-}" != "true" ] && [ "${GITEA_ACTIONS:-}" != "true" ]
 }
 
 if [ "$#" -eq 0 ]; then
@@ -127,10 +112,8 @@ if [ "$has_runner" -eq 1 ]; then
 fi
 
 SSH_KEY_ARGS=()
-if [ "${SSH_KEY:-}" != "" ]; then
+if [ "$SSH_KEY" != "" ]; then
   SSH_KEY_ARGS=(-i "$SSH_KEY")
-elif [ -r /var/lib/nix-builder/.ssh/id_ed25519 ]; then
-  SSH_KEY_ARGS=(-i /var/lib/nix-builder/.ssh/id_ed25519)
 fi
 SSH_ROOT_OPTS=(-T -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new)
 
@@ -174,11 +157,10 @@ target_field() {
 }
 
 gate() {
-  local target="$1" new_system hash
+  local target="$1" new_system
   echo "::group::Verify Attic cache for $target"
   new_system=$(target_field "$target" toplevel)
-  hash=$(basename "$new_system" | cut -d- -f1)
-  if ! curl -sf -o /dev/null "$ATTIC_INTERNAL_URL/$ATTIC_CACHE_NAME/$hash.narinfo"; then
+  if ! in_attic "$new_system"; then
     echo "::endgroup::"
     echo "::error::$new_system is not in attic; wait for CI on ${GITHUB_SHA:-HEAD}" >&2
     exit 1
@@ -187,15 +169,28 @@ gate() {
   echo "::endgroup::"
 }
 
-# Realise the Attic-cached toplevel directly on the target and dry-activate it
-# without invoking deploy-rs's redundant flake evaluation.
+copy_to() {
+  local target="$1" nix_ssh_opts="${SSH_ROOT_OPTS[*]}"
+  shift
+  if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
+    nix_ssh_opts+=" ${SSH_KEY_ARGS[*]}"
+  fi
+  NIX_SSHOPTS="$nix_ssh_opts" nix copy --substitute-on-destination --no-check-sigs \
+    --to "ssh-ng://root@${HOST_IP[$target]}" "$@"
+}
+
+# Realise the Attic-cached toplevel on the runner (bypassing any 1h negative
+# narinfo cached during CI's `nix-eval-jobs --check-cache-status`) and push it
+# to remote targets instead of letting the target substitute alone. Skips
+# deploy-rs's redundant flake evaluation.
 dry_activate() {
-  local target="$1" target_ip new_system
+  local target="$1" new_system
   echo "::group::Dry-activate $target"
-  target_ip="${HOST_IP[$target]}"
   new_system=$(target_field "$target" toplevel)
-  ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"$target_ip" \
-    'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; nix build --no-link "$sys" && "$sys/bin/switch-to-configuration" dry-activate' \
+  nix build --no-link --option narinfo-cache-negative-ttl 0 "$new_system"
+  [ "$target" = "$(uname -n)" ] || copy_to "$target" "$new_system"
+  ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"${HOST_IP[$target]}" \
+    'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; "$sys/bin/switch-to-configuration" dry-activate' \
     <<<"$new_system"
   printf '%s✔ Dry-activation succeeded%s for %s\n' "$GREEN" "$RESET" "$target"
   echo "::endgroup::"
@@ -235,16 +230,10 @@ diff_closure() {
 # yirukou, 2026-11-10). Push the derivation closure in one SSH hop, letting the
 # target substitute Attic-cached .drvs via -s.
 push_derivers() {
-  local target="$1" drv="$2" target_ip nix_ssh_opts
+  local target="$1" drv="$2"
   [ "$target" = "$(uname -n)" ] && return 0
   echo "::group::Push derivation closure to $target"
-  target_ip="${HOST_IP[$target]}"
-  nix_ssh_opts="${SSH_ROOT_OPTS[*]}"
-  if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
-    nix_ssh_opts+=" ${SSH_KEY_ARGS[*]}"
-  fi
-  if NIX_SSHOPTS="$nix_ssh_opts" nix copy --derivation --substitute-on-destination --no-check-sigs \
-    --to "ssh-ng://root@$target_ip" "$drv"; then
+  if copy_to "$target" --derivation "$drv"; then
     printf '%s✔ Derivation closure pushed%s for %s\n' "$GREEN" "$RESET" "$target"
   else
     echo "::warning::derivation push failed for $target; vulnix may report patched CVEs until the next deploy"

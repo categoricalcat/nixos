@@ -8,24 +8,15 @@ set -euo pipefail
 #   build <item>  — build one evaluated derivation (clean logs) and push to Attic
 #   finalize      — pin GC roots on develop/auto-maintenance and print summary
 
-case "${NIX_CONFIG:-}" in
-*log-format*) ;;
-*) export NIX_CONFIG="log-format = raw-with-logs"$'\n'"${NIX_CONFIG:-}" ;;
-esac
+CI_DIR=$(dirname "${BASH_SOURCE[0]}")
+# shellcheck source=ci/lib.sh
+source "$CI_DIR/lib.sh"
 
-GREEN=$'\033[1;32m'
-RED=$'\033[1;31m'
-DIM=$'\033[2m'
-RESET=$'\033[0m'
-
-STATE_BASE="${CI_STATE_DIR:-/var/lib/nix-builder}"
 RUN_ID="${GITHUB_RUN_ID:-local}"
 RUN_DIR="${RUN_DIR:-$STATE_BASE/ci-runs/$RUN_ID}"
 # Kept inside RUN_DIR (never under $STATE_BASE/gcroots/*/*) so attic-closure-keeper's
 # glob only sees active system/check/package output roots.
 EVAL_GCROOT_DIR="$RUN_DIR/eval-gcroots"
-ATTIC_INTERNAL_URL="${ATTIC_INTERNAL_URL:-http://127.0.0.1:24203}"
-ATTIC_CACHE_NAME="${ATTIC_CACHE_NAME:-yi}"
 REF_NAME="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
 
 usage() {
@@ -35,12 +26,6 @@ usage() {
 
 probe_remote() {
   timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
-}
-
-in_attic() {
-  local hash
-  hash=$(basename "$1" | cut -d- -f1)
-  curl -sf -o /dev/null "$ATTIC_INTERNAL_URL/$ATTIC_CACHE_NAME/$hash.narinfo"
 }
 
 mk_select_expr() {
@@ -207,9 +192,9 @@ collect_remote_eval() {
 # Archive flake to yitaishi and run remote + local evaluation in parallel,
 # falling back locally if archive or remote eval fails.
 run_shared_eval() {
-  local remote_host="$1" remote_port="$2" ssh_key="$3" remote_attrs_json="$4"
-  shift 4
-  local -a ssh_opts=(-i "$ssh_key" -p "$remote_port" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -o BatchMode=yes)
+  local remote_host="$1" remote_port="$2" remote_attrs_json="$3"
+  shift 3
+  local -a ssh_opts=(-i "$SSH_KEY" -p "$remote_port" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 -o BatchMode=yes)
   local nix_ssh_opts="${ssh_opts[*]}" store_path last_modified nar_hash rev
   local -a remote_attrs=()
   mapfile -t remote_attrs < <(jq -r '.[]' <<<"$remote_attrs_json")
@@ -275,11 +260,6 @@ push_missing_eval_drvs() {
   push_to_attic each "eval derivations (${#missing[@]})" "${missing[@]}"
 }
 
-# Forgejo returns 404 on UpdateStepSummary and prints a discard warning; skip it there.
-can_write_summary() {
-  [ "${GITHUB_STEP_SUMMARY:-}" != "" ] && [ "${FORGEJO_ACTIONS:-}" != "true" ] && [ "${GITEA_ACTIONS:-}" != "true" ]
-}
-
 # Persist clean-HEAD host eval results for 24h so cd.yml skips preflight re-eval.
 write_eval_cache() {
   local jobs="$1" sha cache_dir="$STATE_BASE/ci-eval-cache"
@@ -343,7 +323,7 @@ cmd_eval() {
   find "$STATE_BASE/ci-runs" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
   rm -rf "$RUN_DIR"
   mkdir -p "$RUN_DIR/ci" "$RUN_DIR/results" "$EVAL_GCROOT_DIR"
-  cp "$0" "$RUN_DIR/ci/build.sh"
+  cp "$CI_DIR/build.sh" "$CI_DIR/lib.sh" "$RUN_DIR/ci/"
   chmod +x "$RUN_DIR/ci/build.sh"
 
   echo "::group::Preflight: topology & remote probe"
@@ -360,10 +340,9 @@ cmd_eval() {
     jq -r '[.localSpeed, .remoteSpeed, .remoteJobs, .remotePort, .remoteHost] | map(tostring) | @tsv' <<<"$meta_json"
   )
 
-  local ssh_key="${SSH_KEY:-/var/lib/nix-builder/.ssh/id_ed25519}" eff_remote=0
-  [ -r "$ssh_key" ] || ssh_key=""
+  local eff_remote=0
   EVAL_MODE="local only (yitaishi offline)"
-  if [ "$ssh_key" != "" ] && probe_remote "$remote_host" "$remote_port"; then
+  if [ "$SSH_KEY" != "" ] && probe_remote "$remote_host" "$remote_port"; then
     eff_remote="$remote_speed"
     EVAL_MODE="shared yitaishi:yifuwuqi (${remote_speed}:${local_speed})"
     printf '%s✔ yitaishi online%s (%s:%s) — eval ratio %s:%s\n' \
@@ -383,7 +362,7 @@ cmd_eval() {
 
   : >"$RUN_DIR/jobs.jsonl"
   if [ "$eff_remote" -gt 0 ]; then
-    run_shared_eval "$remote_host" "$remote_port" "$ssh_key" "$remote_attrs_json" "${local_attrs[@]}"
+    run_shared_eval "$remote_host" "$remote_port" "$remote_attrs_json" "${local_attrs[@]}"
   else
     eval_all_local "${all_attrs[@]}"
   fi

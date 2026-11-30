@@ -129,10 +129,12 @@ let
   ) skillPolicies;
 
   # One markdown document from the always-on rule policies, shared by every
-  # agent runner that takes a single global AGENTS.md (Zed and OpenCode 2).
-  # OpenCode 2 loads ~/.config/opencode/AGENTS.md into every session without a
-  # tool call, so always-on rules apply even when an agent has no `read` access;
-  # skills reach Zed via ~/.agents/skills (see agentSkillDirs).
+  # agent runner that takes a single global AGENTS.md (Zed, OpenCode 2, and
+  # DeepSeek Harness). OpenCode 2 (~/.config/opencode/AGENTS.md) and dsh
+  # (~/.dsh/AGENTS.md, via dsh-agent-instructions) load it into every session
+  # without a tool call, so always-on rules apply even when an agent has no
+  # `read` access; skills reach Zed and dsh via ~/.agents/skills (see
+  # agentSkillDirs).
   globalAgentsFile = pkgs.writeText "AGENTS.md" (
     lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: policy: "# ${name}\n\n${policy.body}") rulePolicies
@@ -147,6 +149,7 @@ let
       lib.genAttrs [
         ".config/zed/AGENTS.md"
         ".config/opencode/AGENTS.md"
+        ".dsh/AGENTS.md"
       ] (_: globalAgentsFile)
     );
 in

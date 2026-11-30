@@ -160,7 +160,15 @@ in
                 429
               ]
               ++ lib.optional (lib.hasPrefix "duckduckgo" name) 202;
-            });
+            })
+          // {
+            # Selective clearnet bypass for engines whose CN endpoints timeout
+            # or return empty/blocked bodies over Tor. searx.network.initialize
+            # (`new_network`) does a shallow dict update over default_params, so
+            # `proxies = { }` replaces `all://` for engines referencing this
+            # network only.
+            direct.proxies = { };
+          };
       };
 
       # Engine pool: routed through Tor, using upstream defaults (Brave,
@@ -172,6 +180,14 @@ in
       # and fails offline registration. Ahmia and Torch require
       # `using_tor_proxy = true` and fail registration without it. Mullvad Leta
       # requires a Mullvad VPN.
+      #
+      # Chinese engines: free, no-API-key engines with generous rate limits are
+      # enabled below in their upstream categories plus a `zh` tag. Excluded:
+      # baidu general (302 to seccaptcha-gs.baidu.com even direct), sogou
+      # general (302 CAPTCHA direct + upstream resp.next_request crash under
+      # curl_cffi), sogou wechat (empty direct, parsing error over Tor), quark
+      # general (Alibaba X5SEC CAPTCHA after ~9 rapid requests / 15m ban), and
+      # chinaso news (upstream inactive: true, privacy warning #4694).
       engines = [
         {
           name = "brave";
@@ -251,7 +267,44 @@ in
           name = "google videos";
           disabled = true;
         }
-      ];
+      ]
+      ++ (
+        let
+          zhEngine =
+            extra: name: categories:
+            {
+              inherit name;
+              categories = categories ++ [ "zh" ];
+              disabled = false;
+            }
+            // extra;
+        in
+        [
+          # Direct clearnet: timeout or return empty bodies over Tor.
+          # 360search's upstream timeout is 20s, which would inflate every
+          # general search to max_request_timeout (15s); cap at 8s and weight
+          # below Brave/DDG so English queries still rank Western hits first.
+          (zhEngine {
+            network = "direct";
+            timeout = 8.0;
+            weight = 0.5;
+          } "360search" [ "general" ])
+          (zhEngine { network = "direct"; } "bing" [
+            "general"
+            "web"
+          ])
+          (zhEngine { network = "direct"; } "baidu kaifa" [ "it" ])
+          (zhEngine { network = "direct"; } "360search videos" [ "videos" ])
+          (zhEngine { network = "direct"; } "quark images" [ "images" ])
+          (zhEngine { network = "direct"; } "sogou images" [ "images" ])
+          # Tor-working CN media engines stay on the default Tor pool.
+          (zhEngine { } "baidu images" [ "images" ])
+          (zhEngine { } "sogou videos" [ "videos" ])
+          (zhEngine { } "bilibili" [ "videos" ])
+          (zhEngine { } "acfun" [ "videos" ])
+          (zhEngine { } "iqiyi" [ "videos" ])
+        ]
+      );
 
       enabled_plugins = [
         "Basic Calculator"
