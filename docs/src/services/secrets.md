@@ -466,7 +466,7 @@ nix run .#secrets
 
 ## Search (yifuwuqi)
 
-`searxng.aset.love` -> SearXNG (`modules/services/searxng.nix`). It does not use
+`searxng.aset.love` -> SearXNG (`modules/services/searxng/default.nix`). It does not use
 SOPS today; its only login is the Authelia gate on `yirukou`.
 
 The signing key is generated into `/run` before each service start:

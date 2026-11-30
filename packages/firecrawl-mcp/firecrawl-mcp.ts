@@ -98,7 +98,7 @@ const handlers: Record<string, (parameters: unknown) => unknown> = {
     return {
       capabilities: { tools: {} },
       protocolVersion: requested,
-      serverInfo: { name: "firecrawl", version: "1.3.3" },
+      serverInfo: { name: "firecrawl", version: "1.5.0" },
     };
   },
 

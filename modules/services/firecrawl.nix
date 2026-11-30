@@ -48,6 +48,13 @@ let
     unitConfig.StartLimitIntervalSec = 0;
     serviceConfig.RestartSec = "30s";
   };
+
+  # Node.js Happy Eyeballs (autoSelectFamily) defaults to a 250ms per-attempt
+  # connect timeout; dual-stack hosts with >250ms RTT (e.g. mainland China
+  # from South America) abort every IPv4 attempt before SYN-ACK arrives and
+  # fail with AggregateError [ETIMEDOUT] in both undici fetch and
+  # playwright-service's local proxy-chain SSRF proxy.
+  nodeOptions = "--network-family-autoselection-attempt-timeout=2000";
 in
 
 {
@@ -192,6 +199,7 @@ in
       environment = {
         PORT = "3000";
         MAX_CONCURRENT_PAGES = "10";
+        NODE_OPTIONS = nodeOptions;
         # The image HOME (/home/node) is owned by the in-image node user;
         # the declared account needs a writable HOME for Chromium's profile.
         HOME = "/tmp";
@@ -226,6 +234,7 @@ in
         # SearXNG Search Integration (host.containers.internal resolves to the host in Podman)
         SEARXNG_ENDPOINT = "http://host.containers.internal:${toString searxngPort}";
         SEARXNG_CATEGORIES = "science,general";
+        NODE_OPTIONS = nodeOptions;
       };
       dependsOn = [
         "firecrawl-redis"

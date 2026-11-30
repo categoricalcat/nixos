@@ -52,7 +52,7 @@ export function encodeTimeRange(value: unknown): string {
 }
 
 // SearXNG accepts any float for timeout_limit and silently caps it at
-// outgoing.max_request_timeout (15.0, modules/services/searxng.nix), while
+// outgoing.max_request_timeout (15.0, modules/services/searxng/default.nix), while
 // 0 times every engine out. Reject outside (0, 15] so nothing runs with no
 // time budget or a silently different one. Exported: the tool schema's
 // maximum derives from the same constant.

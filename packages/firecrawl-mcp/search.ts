@@ -1,9 +1,12 @@
 // The `search` tool: queries the local SearXNG JSON API through the 1:1,
-// lossless parameter contract in searxng-contract.ts and returns SearXNG's
-// whole JSON answer verbatim. Firecrawl's own searxng adapter forwards only
-// query/language/page with categories pinned by env, so it cannot serve
-// per-request filters; nothing here calls that path.
+// lossless parameter contract in searxng-contract.ts and returns the JSON
+// answer spread across engines (each engine keeps its top PER_ENGINE_TOP
+// results, round-robin interleaved; everything else verbatim). Firecrawl's
+// own searxng adapter
+// forwards only query/language/page with categories pinned by env, so it
+// cannot serve per-request filters; nothing here calls that path.
 
+import { isRecord } from "./guards.ts";
 import {
   encodeSearchQuery,
   MAX_TIMEOUT_LIMIT,
@@ -111,9 +114,10 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
     "and safesearch stays off (pinned to 0). SearXNG skips engines " +
     "lacking time_range or paging support; a time_range or pageno > 1 " +
     "that would skip every selected engine is rejected. " +
-    "The response is " +
-    "SearXNG's whole JSON answer verbatim: results plus answers, " +
-    "infoboxes, suggestions, corrections, unresponsive_engines.",
+    "The response is SearXNG's JSON answer spread across engines: " +
+    `each engine keeps its top ${PER_ENGINE_TOP} results, round-robin ` +
+    "interleaved so every engine reaches the head of the list; answers, " +
+    "infoboxes, suggestions, corrections, unresponsive_engines verbatim.",
   inputSchema: {
     additionalProperties: false,
     properties: {
@@ -173,6 +177,60 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
   },
 });
 
+// High-volume engines (brave, duckduckgo) would otherwise drown out every
+// other engine in the merged envelope: cap each at its top PER_ENGINE_TOP
+// hits (envelope order is SearXNG's score order) and round-robin the
+// buckets in first-appearance order, so slot 1..N cycles engines before any
+// engine's next hit and every engine reaches the head of the list. Bodies
+// already interleaved within the cap return byte-identical, without a
+// re-serialization round-trip.
+export const PER_ENGINE_TOP = 10;
+
+const spreadEngineResults = (body: string): string => {
+  // search() validates the envelope with parseSearxEnvelopeBody before this.
+  const json: unknown = JSON.parse(body);
+  if (!isRecord(json) || !Array.isArray(json["results"])) return body;
+
+  const results: unknown[] = json["results"];
+  const buckets = new Map<string, unknown[]>();
+
+  for (const item of results) {
+    const engine =
+      isRecord(item) &&
+      typeof item["engine"] === "string" &&
+      item["engine"] !== ""
+        ? item["engine"]
+        : "";
+    const bucket = buckets.get(engine) ?? [];
+    if (bucket.length < PER_ENGINE_TOP) bucket.push(item);
+    buckets.set(engine, bucket);
+  }
+
+  const kept: unknown[] = [];
+
+  for (let round = 0; ; round += 1) {
+    let added = 0;
+
+    for (const bucket of buckets.values()) {
+      const item = bucket[round];
+
+      if (item === undefined) {
+        continue;
+      }
+
+      kept.push(item);
+      added += 1;
+    }
+
+    if (added === 0) break;
+  }
+
+  const isUnchanged =
+    kept.length === results.length &&
+    kept.every((item, index) => item === results[index]);
+  return isUnchanged ? body : JSON.stringify({ ...json, results: kept });
+};
+
 export async function search(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
@@ -190,7 +248,7 @@ export async function search(
     parseSearxEnvelopeBody(body);
   }
 
-  return body;
+  return spreadEngineResults(body);
 }
 
 async function querySearx(searchParameters: URLSearchParams): Promise<string> {

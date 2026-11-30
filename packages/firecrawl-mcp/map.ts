@@ -1,5 +1,7 @@
 // The `map` tool: a site's links (sitemap + crawler) through the self-hosted
-// Firecrawl API.
+// Firecrawl API. `search` additionally filters the ranked links client-side:
+// every whitespace-separated query token must appear in a link's
+// percent-decoded URL or title/description.
 
 import {
   assertResolves,
@@ -8,6 +10,7 @@ import {
   optionalInt,
   requireUrl,
 } from "./firecrawl-api.ts";
+import { isNonEmptyString, isRecord } from "./guards.ts";
 
 const MAP_LIMIT_MAX = 100_000;
 
@@ -30,8 +33,12 @@ export const mapDefinition = {
       },
       search: {
         description:
-          "Rank links by similarity to this query (sorts returned links " +
-          "rather than filtering them; limit cuts the list before ranking).",
+          "Filter links to those matching this query (case-insensitive; " +
+          "every whitespace-separated token must appear in the " +
+          "percent-decoded URL or title/description), keeping Firecrawl's " +
+          "ranked order. With limit, the fetch window widens to limit*10 " +
+          "(max 100000) so filtering has room; the final list holds at " +
+          "most limit links.",
         type: "string",
       },
       url: {
@@ -51,13 +58,17 @@ export async function map(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   const request = mapRequest(arguments_);
-  const json = await callApi("/v2/map", request);
+  const json = await callApi("/v2/map", request.body);
   // { success, id, links, warning? }; the answer is passed through whole,
   // warning included, so a base-domain hint never hides from the agent.
   if (!Array.isArray(json.links))
     throw new TypeError("map: response carried no links");
   if (json.links.length === 0) await assertResolves("map", request.url);
-  return JSON.stringify(json);
+
+  const links = request.filter
+    ? filterLinks(json.links, request.filter.tokens, request.filter.limit)
+    : json.links;
+  return JSON.stringify({ ...json, links });
 }
 
 // Mirrors upstream v2.11.0 zod: url required; search (string),
@@ -78,10 +89,59 @@ function mapRequest(arguments_: Record<string, unknown>) {
     "includeSubdomains",
   );
   const limit = optionalInt("map", arguments_, "limit", 1, MAP_LIMIT_MAX);
+
+  const tokens =
+    search
+      ?.trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((token) => token !== "") ?? [];
+  const isFiltering = tokens.length > 0;
+
   return {
+    body: {
+      url,
+      ...(search !== undefined && { search }),
+      ...(includeSubdomains !== undefined && { includeSubdomains }),
+      // The filter runs client-side after the ranked list comes back, so a
+      // query widens the fetch window to leave it room; without a query the
+      // limit passes through untouched.
+      ...(limit !== undefined && {
+        limit: isFiltering ? Math.min(limit * 10, MAP_LIMIT_MAX) : limit,
+      }),
+    },
+    filter: isFiltering ? { limit, tokens } : null,
     url,
-    ...(search !== undefined && { search }),
-    ...(includeSubdomains !== undefined && { includeSubdomains }),
-    ...(limit !== undefined && { limit }),
   };
 }
+
+const haystack = (link: unknown): string => {
+  const raw =
+    typeof link === "string"
+      ? link
+      : isRecord(link)
+        ? [link["url"], link["title"], link["description"]]
+            .filter(isNonEmptyString)
+            .join(" ")
+        : "";
+
+  try {
+    return decodeURIComponent(raw).toLowerCase();
+  } catch {
+    return raw.toLowerCase();
+  }
+};
+
+// Case-insensitive AND match over the query tokens, against the
+// percent-decoded URL plus any title/description Firecrawl attached; the
+// ranked order survives, and a limit cuts the matched list.
+const filterLinks = (
+  links: unknown[],
+  tokens: string[],
+  limit: number | undefined,
+): unknown[] => {
+  const matched = links.filter((link) =>
+    tokens.every((token) => haystack(link).includes(token)),
+  );
+  return limit === undefined ? matched : matched.slice(0, limit);
+};

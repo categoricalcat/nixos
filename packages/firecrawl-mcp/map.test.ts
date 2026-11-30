@@ -14,7 +14,7 @@ import {
   toolText,
 } from "./test-support.ts";
 
-test("map forwards its options and returns Firecrawl's whole answer", async () => {
+test("map without search forwards its options and returns the answer verbatim", async () => {
   const answer = JSON.stringify({
     id: "map-1",
     links: ["https://nixos.org", "https://nixos.org/manual"],
@@ -33,16 +33,96 @@ test("map forwards its options and returns Firecrawl's whole answer", async () =
   const result = await callTool("map", {
     includeSubdomains: false,
     limit: 10,
-    search: "manual",
     url: "https://nixos.org",
   });
   assert.deepEqual(captured, {
     includeSubdomains: false,
     limit: 10,
-    search: "manual",
     url: "https://nixos.org",
   });
   assert.equal(toolText(result), answer);
+});
+
+test("map search filters on every token, widens the fetch window, and cuts to limit", async () => {
+  const answer = JSON.stringify({
+    id: "map-2",
+    links: [
+      { url: "https://nixos.org/manual" },
+      { url: "https://nixos.org/download" },
+      { url: "https://nixos.org/manual%20install" },
+      "https://nixos.org/manual/install",
+      { title: "Manual Install Guide", url: "https://wiki.example/" },
+      { description: "unrelated", url: "https://x.example/" },
+    ],
+    success: true,
+  });
+  let captured: unknown;
+
+  mockState.handler = (_url, init) => {
+    captured = JSON.parse(String(init?.body));
+    return jsonResponse(answer);
+  };
+
+  const result = await callTool("map", {
+    limit: 2,
+    search: "manual install",
+    url: "https://nixos.org",
+  });
+  assert.deepEqual(captured, {
+    limit: 20,
+    search: "manual install",
+    url: "https://nixos.org",
+  });
+  assert.deepEqual(JSON.parse(toolText(result)).links, [
+    { url: "https://nixos.org/manual%20install" },
+    "https://nixos.org/manual/install",
+  ]);
+});
+
+test("map search without a limit returns every match and forwards no limit", async () => {
+  const answer = JSON.stringify({
+    id: "map-3",
+    links: [
+      { url: "https://nixos.org/manual" },
+      { url: "https://nixos.org/download" },
+      "https://nixos.org/manual/install",
+    ],
+    success: true,
+  });
+  let captured: unknown;
+
+  mockState.handler = (_url, init) => {
+    captured = JSON.parse(String(init?.body));
+    return jsonResponse(answer);
+  };
+
+  const result = await callTool("map", {
+    search: "manual",
+    url: "https://nixos.org",
+  });
+  assert.deepEqual(captured, {
+    search: "manual",
+    url: "https://nixos.org",
+  });
+  assert.deepEqual(JSON.parse(toolText(result)).links, [
+    { url: "https://nixos.org/manual" },
+    "https://nixos.org/manual/install",
+  ]);
+});
+
+test("map search with zero matches returns empty links without a DNS lookup", async () => {
+  mockState.handler = () =>
+    jsonResponse(
+      JSON.stringify({ links: [{ url: "https://a.example/" }], success: true }),
+    );
+  dnsState.lookups.length = 0;
+
+  const result = await callTool("map", {
+    search: "zzz-no-match",
+    url: "https://example.com",
+  });
+  assert.deepEqual(JSON.parse(toolText(result)).links, []);
+  assert.deepEqual(dnsState.lookups, []);
 });
 
 test("map rejects out-of-bounds limits and bad types", async () => {

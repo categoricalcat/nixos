@@ -159,7 +159,7 @@
   };
 
   # The socket is mode 0660 owned redis:redis, so unbound needs the group to
-  # open it (same reason searx joins it in modules/services/searxng.nix).
+  # open it (same reason searx joins it in modules/services/searxng/default.nix).
   users.users.${config.services.unbound.user}.extraGroups = [ "redis" ];
 
   # unbound's cachedb redis_init probes SET-with-EX only once at startup and

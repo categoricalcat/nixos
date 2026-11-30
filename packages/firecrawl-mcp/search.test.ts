@@ -103,6 +103,65 @@ test("search returns partial unresponsive_engines with results as they are", asy
   assert.equal(toolText(result), body);
 });
 
+const engineHit = (engine: string, n: number) => ({
+  engine,
+  title: `${engine} ${n}`,
+  url: `https://x/${engine}/${n}`,
+});
+
+test("search caps each engine at 10 and round-robin interleaves, keeping everything else verbatim", async () => {
+  const body = searxBody({
+    answers: [{ answer: "a", name: "plugin", url: "https://x" }],
+    results: [
+      engineHit("brave", 1),
+      engineHit("duckduckgo", 1),
+      ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => engineHit("brave", n)),
+      engineHit("duckduckgo", 2),
+      engineHit("bing", 1),
+      { title: "no engine field", url: "https://x/free" },
+    ],
+    unresponsive_engines: [["brave", "timeout"]],
+  });
+
+  mockState.handler = () => jsonResponse(body);
+  const result = await callTool("search", { query: "q" });
+  const json = JSON.parse(toolText(result)) as {
+    answers: unknown[];
+    results: { title: string }[];
+    unresponsive_engines: unknown;
+  };
+
+  assert.deepEqual(
+    json.results.map((entry) => entry.title),
+    [
+      "brave 1",
+      "duckduckgo 1",
+      "bing 1",
+      "no engine field",
+      "brave 2",
+      "duckduckgo 2",
+      ...[3, 4, 5, 6, 7, 8, 9, 10].map((n) => `brave ${n}`),
+    ],
+  );
+  assert.equal(json.answers.length, 1);
+  assert.deepEqual(json.unresponsive_engines, [["brave", "timeout"]]);
+});
+
+test("search returns already-interleaved envelopes byte-verbatim", async () => {
+  const body = searxBody({
+    results: [
+      ...[1, 2, 3].flatMap((n) => [
+        engineHit("brave", n),
+        engineHit("bing", n),
+      ]),
+    ],
+  });
+
+  mockState.handler = () => jsonResponse(body);
+  const result = await callTool("search", { query: "q" });
+  assert.equal(toolText(result), body);
+});
+
 test("search: malformed JSON, redirects, and HTTP errors are tool errors", async () => {
   mockState.handler = () => jsonResponse("{not json");
   await expectToolError("search", { query: "q" }, /malformed searxng response/);
