@@ -1,6 +1,7 @@
 {
   pkgs,
   lib,
+  config,
   osConfig ? null,
   ...
 }:
@@ -99,16 +100,31 @@ in
       # Home patch outranks every profile's cordis.patch.yml, including a
       # Models-page rewrite of that file. dsh 0.2.2-rc.3 has no
       # dsh-llm-pi-ai/provider subpath; the row override is the whole config.
-      file.".dsh/cordis.patch.yml".source = (pkgs.formats.yaml { }).generate "dsh-cordis.patch.yml" [
-        {
-          id = "llm-pi-ai";
-          config.providers = lib.mapAttrs' (host: p: lib.nameValuePair p.id (provider host p)) llamaProviders;
+      #
+      # The web bundle mounts dsh-mcp-manager as row `mcp-manager` with no
+      # servers; a patch replaces its whole `servers` map. Same source of
+      # truth as OpenCode/Cursor/Claude (users/home/mcp.nix), so the row exists
+      # only where that module enables it (yifuwuqi: Firecrawl/SearXNG are
+      # loopback there). Only stdio entries are declared.
+      file.".dsh/cordis.patch.yml".source = (pkgs.formats.yaml { }).generate "dsh-cordis.patch.yml" (
+        [
+          {
+            id = "llm-pi-ai";
+            config.providers = lib.mapAttrs' (host: p: lib.nameValuePair p.id (provider host p)) llamaProviders;
+          }
+          {
+            id = "agent-default-model";
+            config = defaultRoute;
+          }
+        ]
+        ++ lib.optional config.programs.mcp.enable {
+          id = "mcp-manager";
+          config.servers = lib.mapAttrs (_: s: {
+            transport = "stdio";
+            inherit (s) command args env;
+          }) (lib.filterAttrs (_: s: s.command != null) config.programs.mcp.servers);
         }
-        {
-          id = "agent-default-model";
-          config = defaultRoute;
-        }
-      ];
+      );
     };
   };
 }

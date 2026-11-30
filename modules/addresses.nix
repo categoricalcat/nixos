@@ -24,6 +24,16 @@ in
     ;
 
   inherit hosts;
+
+  # Networks admitted to yirukou's proxy. Tailnet clients are deliberately
+  # absent: they arrive through the subnet route SNAT'd to the LAN address.
+  # nginx-proxy renders this list and nix/checks.nix pins it, so the policy
+  # lives here instead of being copied into both.
+  proxyTrustedCidrs = [
+    hosts.yirukou.network.lan.ipv4.cidr
+    hosts.yirukou.network.lan.ipv6.cidr
+  ];
+
   monitoring = import ./addresses/monitoring.nix { inherit hosts; };
   aliases = import ./addresses/aliases.nix;
 }

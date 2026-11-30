@@ -31,10 +31,15 @@ in
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
 
+      # dsh-bash-sandbox execs `bash -c` inside bwrap, and the agent runs
+      # developer commands as yi; systemd's defaultPath only has coreutils,
+      # findutils, grep, sed and systemd (no bash, node, nix, ...). Expose
+      # yi's profile and the system profile (no /run/wrappers; NNP blocks
+      # setuid anyway) while pinning bash in the unit closure.
       path = [
-        pkgs.fd
-        pkgs.ripgrep
-        pkgs.git
+        config.home-manager.users.yi.home.profileDirectory
+        "/run/current-system/sw"
+        pkgs.bash
       ];
 
       # HM relinks the home patch without changing this unit.
@@ -43,16 +48,37 @@ in
       ];
 
       # Same relaxation as opencode: the agent edits its home tree, JITs, and
-      # sandboxes commands with bubblewrap.
+      # runs arbitrary user commands. SystemCallFilter cannot stay either:
+      # seccomp here kills with SIGSYS (no SystemCallErrorNumber), never
+      # EPERM. dsh-sandbox-local wraps every bash tool call in bwrap, which
+      # needs @mount, pivot_root and capset (outside @system-service), and
+      # the workspace-changes plugin copies .git/index with fs.copyFile after
+      # every turn, where libuv's copyfile calls fchown (@chown ⊂ @privileged).
+      # Appending @chown as the Node units do would still leave bwrap dying.
+      #
+      # ProtectKernelTunables and ProtectKernelLogs overmount paths inside
+      # /proc (/proc/sys, /proc/acpi, ..., /proc/kmsg, /proc/kcore). Those
+      # mounts are locked in bwrap's user namespace, and the kernel then
+      # refuses the fresh procfs its PID namespace needs ("Can't mount proc:
+      # Operation not permitted"), so the sandbox probe fails and every
+      # confined bash call is rejected as SANDBOX_UNAVAILABLE. ProtectHostname=
+      # true adds two more (/proc/sys/kernel/{hostname,domainname}); "private"
+      # keeps the UTS namespace without them. Overmounts under /sys and
+      # ProtectProc's hidepid do not trigger this. Landlock is no fallback:
+      # the nixpkgs build ships no landlock-run binary.
       serviceConfig =
         removeAttrs systemdHardening [
           "MemoryDenyWriteExecute"
           "ProtectHome"
           "PrivateDevices"
           "RestrictNamespaces"
+          "SystemCallFilter"
+          "ProtectKernelTunables"
+          "ProtectKernelLogs"
         ]
         // {
           ProtectSystem = "full";
+          ProtectHostname = "private";
           WorkingDirectory = home;
           ExecStart = lib.concatStringsSep " " [
             (lib.getExe dsh)

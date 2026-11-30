@@ -210,8 +210,12 @@ ______________________________________________________________________
   (Go interface autodetect); `llama-cpp` drops `PrivateDevices` with
   `DeviceAllow = [ "char-drm rwm" ]` for Vulkan GPU access; SillyTavern and
   Seerr drop `MemoryDenyWriteExecute` and allow `@chown` (Node.js JIT and fs
-  layer); opencode and dsh keep process-management syscalls and no `ProtectHome`
-  (the agent runs arbitrary user commands); Cockpit keeps setuid `cockpit-session`
+  layer); opencode and dsh drop `SystemCallFilter` and `ProtectHome` (the agent
+  runs arbitrary user commands; seccomp kills with `SIGSYS`, so bwrap and
+  `@chown` children would die rather than see `EPERM`), and dsh also drops
+  `ProtectKernelTunables`/`ProtectKernelLogs` and uses `ProtectHostname=private`
+  (their `/proc` overmounts stop bwrap from mounting procfs); Cockpit keeps
+  setuid `cockpit-session`
   (no `NoNewPrivileges`/`RestrictSUIDSGID`). Scores (`systemd-analyze security`):
   llama-cpp-idle-unload 1.2, loki 1.4, vector 1.4, seerr/sillytavern 1.5,
   llama-cpp 1.7, opencode 2.6, cockpit 4.9.

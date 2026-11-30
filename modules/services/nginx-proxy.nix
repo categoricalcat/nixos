@@ -8,13 +8,8 @@
 }:
 
 let
-  trustedProxyCidrs = [
-    allAddresses.hosts.yirukou.network.lan.ipv4.cidr
-    allAddresses.hosts.yirukou.network.lan.ipv6.cidr
-    allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.cidr
-  ];
   restrictedProxyConfig = ''
-    ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") trustedProxyCidrs)}
+    ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") allAddresses.proxyTrustedCidrs)}
     deny all;
   '';
   # Use Cloudflare's public DNS exclusively for ACME propagation since we use Cloudflare DNS-01

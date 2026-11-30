@@ -24,6 +24,17 @@ let
     ];
     why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/seerr.nix, modules/services/ai/sillytavern.nix)";
   };
+  agentMinus = {
+    minus = [
+      "ProtectSystem"
+      "ProtectHome"
+      "PrivateDevices"
+      "RestrictNamespaces"
+      "MemoryDenyWriteExecute"
+      "SystemCallFilter"
+    ];
+    why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands whose children (bwrap sandbox in dsh: @mount, pivot_root, capset; libuv copyfile: @chown) would die with SIGSYS under the baseline filter (modules/services/{opencode,dsh}.nix)";
+  };
   gpuMinus = {
     minus = [ "PrivateDevices" ];
     why = "Vulkan needs the DRM render node (modules/services/ai/{llama-cpp,sd-cpp}.nix)";
@@ -94,25 +105,14 @@ in
         why = "Go ring/memberlist interface autodetect needs AF_NETLINK (modules/services/monitoring/loki.nix)";
       };
       vector = { };
-      opencode = {
-        minus = [
-          "ProtectSystem"
-          "ProtectHome"
-          "PrivateDevices"
-          "RestrictNamespaces"
-          "MemoryDenyWriteExecute"
-        ];
-        why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs/sandboxes, and JITs (modules/services/opencode.nix)";
-      };
+      opencode = agentMinus;
       dsh = {
-        minus = [
-          "ProtectSystem"
-          "ProtectHome"
-          "PrivateDevices"
-          "RestrictNamespaces"
-          "MemoryDenyWriteExecute"
+        minus = agentMinus.minus ++ [
+          "ProtectKernelTunables"
+          "ProtectKernelLogs"
+          "ProtectHostname"
         ];
-        why = "agent runtime reads/writes its home tree (ProtectSystem=full), sandboxes commands with bubblewrap, and JITs (modules/services/dsh.nix)";
+        why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/dsh.nix)";
       };
       sillytavern = nodeMinus;
       smartd = smartdMinus;

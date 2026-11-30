@@ -93,12 +93,16 @@ in
       # The agent's job is running arbitrary user commands in home dirs: no
       # ProtectHome, ProtectSystem stays full (not strict), and bun's JIT,
       # spawned PTYs and sandboxed tools need the relaxed entries removed.
+      # SystemCallFilter goes too: the shell tool's children inherit it, and
+      # seccomp here kills with SIGSYS (no SystemCallErrorNumber), so chown,
+      # cp -p, podman or a nested bwrap die instead of reporting EPERM.
       serviceConfig =
         removeAttrs systemdHardening [
           "MemoryDenyWriteExecute"
           "ProtectHome"
           "PrivateDevices"
           "RestrictNamespaces"
+          "SystemCallFilter"
         ]
         // {
           ProtectSystem = "full";

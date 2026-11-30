@@ -135,15 +135,11 @@ let
   # static `return` test and redirect locations and internal subrequest
   # targets are exempt. The mTLS machine listener is exempt as a whole: its
   # gate is the client certificate, and its location allowlist names the
-  # scraper instead of the LAN.
+  # scraper instead of the LAN. The expected CIDR sequence comes from the
+  # registry (`proxyTrustedCidrs`), the same value nginx-proxy renders.
   proxyAllowlist =
     let
-      lan = addresses.hosts.yirukou.network.lan;
-      expected = [
-        "allow ${lan.ipv4.cidr};"
-        "allow ${lan.ipv6.cidr};"
-        "deny all;"
-      ];
+      expected = map (cidr: "allow ${cidr};") addresses.proxyTrustedCidrs ++ [ "deny all;" ];
       allowDeny = text: lib.filter (l: lib.hasPrefix "allow " l || lib.hasPrefix "deny " l) (lines text);
       violating = lib.concatMap (
         vname:
@@ -166,7 +162,7 @@ let
       ) (lib.attrNames edgeVhosts);
     in
     contract "proxy-allowlist" "yirukou" (violating == [ ])
-      "locations whose allow/deny sequence is not exactly the registry LAN CIDRs then deny all: ${toString violating}";
+      "locations whose allow/deny sequence is not exactly the registry proxyTrustedCidrs then deny all: ${toString violating}";
 
   # --- auth-gate -------------------------------------------------------------
   # Every served yirukou location answers only after Authelia, except the
