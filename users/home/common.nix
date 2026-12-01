@@ -12,6 +12,7 @@ in
     ./shell.nix
     ./ai-policies.nix
     ./mcp.nix
+    ./rtk.nix
     ../programs/git.nix
     ../programs/neovim.nix
     ../programs/ssh
@@ -22,7 +23,6 @@ in
   home = {
     packages = with pkgs; [
       npm-check-updates
-      rtk
     ];
 
     file = lib.mkIf vr {

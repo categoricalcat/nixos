@@ -77,13 +77,15 @@ in
       ++ lib.optional config.services.searx.enable "searx.service";
 
       # The unit runs as yi but only sees the system PATH, not the user
-      # profile, so the search tools the agent policies rely on are pinned here.
+      # profile, so the search tools the agent policies rely on, and rtk for
+      # the RTK plugin, are pinned here.
       path = [
         pkgs.fd
         pkgs.ripgrep
         pkgs.jq
         pkgs.curl
         pkgs.git
+        pkgs.rtk
       ];
 
       # HM activation relinks opencode.json without changing this unit, and

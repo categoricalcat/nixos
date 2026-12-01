@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   lib,
   osConfig ? null,
@@ -25,23 +26,22 @@ let
     };
   };
   researchModel = ai.defaultModels.opencodeResearch;
+  researchVariant = "research";
   cloudModel = "deepseek/deepseek-flash";
 
   rule = action: resource: effect: { inherit action resource effect; };
   allow = action: resource: rule action resource "allow";
   deny = action: resource: rule action resource "deny";
   # Scoped to build and plan only; putting this globally would override
-  # explore/general's built-in `subagent * deny`.
-  subagentAsk = [ (rule "subagent" "*" "ask") ];
+  # explore/general's built-in `subagent * deny`. `ask` would park the
+  # background job before `jobs.start` until someone approves it.
+  subagentAllow = [ (allow "subagent" "*") ];
 in
 {
   config = {
     programs.opencode = {
       enable = true;
       package = pkgs.opencode;
-      # Pulls the shared firecrawl MCP server from programs.mcp (users/home/mcp.nix)
-      # on yifuwuqi without duplicating its store path or endpoint URLs.
-      enableMcpIntegration = true;
       # Fails the build when a key no longer exists in the OpenCode 2 schema
       # (`contextWindow`, `tools`, `variant`, … were all silently dropped in
       # the v1 → v2 migration and only surfaced at runtime).
@@ -99,44 +99,60 @@ in
         )
         # Remote-access and privileged binaries are denied outright; `ai-ssh`
         # is the only sanctioned remote lane (read-only, server-enforced).
-        # `rtk ssh*` is denied too because `rtk` is installed in the user
-        # environment (users/home/common.nix).
-        ++ lib.map (cmd: deny "tool.use" "shell:${cmd}") [
-          "mosh*"
-          "nix switch*"
-          "nixos-rebuild boot*"
-          "nixos-rebuild switch*"
-          "nixos-rebuild test*"
-          "rsync*"
-          "rtk ssh*"
-          "scp*"
-          "sops*"
-          "ssh*"
-          "sshfs*"
-          "sudo*"
-        ];
+        # The RTK plugin (below) judges rewrites only against `permissions`,
+        # not these `policies`, and passes unknown commands through
+        # (`sops x` -> `rtk sops x`), so every deny is mirrored under rtk's
+        # passthrough and its argv-executing subcommands.
+        ++ lib.map (p: deny "tool.use" "shell:${p.prefix}${p.cmd}") (
+          lib.cartesianProduct {
+            prefix = [
+              ""
+              "rtk "
+              "rtk bypass "
+              "rtk err "
+              "rtk proxy "
+              "rtk run "
+              "rtk summary "
+              "rtk test "
+            ];
+            cmd = [
+              "mosh*"
+              "nix switch*"
+              "nixos-rebuild boot*"
+              "nixos-rebuild switch*"
+              "nixos-rebuild test*"
+              "rsync*"
+              "scp*"
+              "sops*"
+              "ssh*"
+              "sshfs*"
+              "sudo*"
+            ];
+          }
+        );
 
         # Plain values only: settings is a JSON option, so host-conditional
         # agents use `lib.optionalAttrs` rather than `mkIf`. `build` and `plan`
         # inherit built-in `* * allow` (covering MCP `firecrawl_*` on yifuwuqi)
-        # and only add `subagent * ask`; omitting top-level `permissions` keeps
+        # and only add `subagent * allow`; omitting top-level `permissions` keeps
         # `summary`, `title`, `explore`, and `general` at their built-in bounds.
         agents = {
-          build.permissions = subagentAsk;
+          build.permissions = subagentAllow;
           # `#max` selects the model variant; v2 dropped the agent-level `variant` key.
           plan = {
             model = "${cloudModel}#max";
-            permissions = subagentAsk;
+            permissions = subagentAllow;
           };
         }
         // lib.optionalAttrs onYifuwuqi {
           research = {
             description = "Rigorous evidence-first research through local SearXNG and Firecrawl";
-            mode = "primary";
+            # `all` lets build/plan delegate to it as a subagent too.
+            mode = "all";
             # Follow the registry default so model upgrades do not require a
-            # second agent edit.
-            model = "${llamaProviders.${researchModel.targetHost}.id}/${researchModel.name}";
-            request.body.temperature = 0.2;
+            # second agent edit. Agent `request.body` is never sent in v2, so
+            # sampling lives on the model variant.
+            model = "${llamaProviders.${researchModel.targetHost}.id}/${researchModel.name}#${researchVariant}";
             system = builtins.readFile ../../modules/services/ai/research-prompt.md;
             # OpenCode 2 evaluates agent permissions last-match-wins, so the
             # blanket deny comes first and explicit allows follow; invariant
@@ -151,9 +167,8 @@ in
               "skill"
               "webfetch"
               "question"
-              "firecrawl_map"
-              "firecrawl_scrape"
-              "firecrawl_search"
+              # v2 names MCP tools `<server>_<tool>` (`firecrawl_firecrawl_search`).
+              "firecrawl_*"
             ]
             ++ [
               (rule "read" "*.env" "ask")
@@ -170,14 +185,37 @@ in
           host: p:
           lib.nameValuePair p.id {
             inherit (p) name;
-            package = "@ai-sdk/openai-compatible";
+            package = "@opencode/ai/providers/openai-compatible";
             settings.baseURL = "http://${
               if hostName == host then "127.0.0.1" else hosts.${host}.network.vpn.ipv4.host
             }:${toString hosts.${host}.services.llama-cpp.port}/v1";
-            models = ai.opencodeModelsForHost host;
+            models = lib.recursiveUpdate (ai.opencodeModelsForHost host) (
+              lib.optionalAttrs (host == researchModel.targetHost) {
+                ${researchModel.name}.variants = [
+                  {
+                    id = researchVariant;
+                    body.temperature = 0.2;
+                  }
+                ];
+              }
+            );
           }
         ) llamaProviders;
+      }
+      # Shared servers from programs.mcp (users/home/mcp.nix) in the v2
+      # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still
+      # emits the deprecated v1 `mcp.<name>` form. Code Mode stays off so
+      # tools remain native for llama.cpp's grammar and research's allow-list.
+      // lib.optionalAttrs (config.programs.mcp.servers != { }) {
+        mcp.servers = lib.mapAttrs (_: s: {
+          type = "local";
+          command = [ s.command ] ++ s.args;
+          environment = s.env;
+          codemode = false;
+        }) config.programs.mcp.servers;
       };
     };
+
+    xdg.configFile."opencode/plugins/rtk.ts".source = "${pkgs.rtk.src}/hooks/opencode/rtk.ts";
   };
 }

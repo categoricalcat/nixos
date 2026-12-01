@@ -1,6 +1,7 @@
 # Shared MCP server declarations: single source of truth in `programs.mcp`.
-# Consumed natively by OpenCode (`enableMcpIntegration`), Antigravity CLI
-# (`programs.antigravity-cli`), Claude Code (`programs.claude-code`), and
+# Consumed by OpenCode (mapped into v2 `mcp.servers` in
+# users/programs/opencode.nix), natively by Antigravity CLI
+# (`programs.antigravity-cli`) and Claude Code (`programs.claude-code`), and by
 # Cursor (`~/.cursor/mcp.json` linked directly to the generated `mcp.json`).
 {
   pkgs,
@@ -36,11 +37,8 @@ in
         enableMcpIntegration = true;
       };
 
-      claude-code = {
-        enable = true;
-        package = null;
-        enableMcpIntegration = true;
-      };
+      # Enabled on every host by users/home/rtk.nix.
+      claude-code.enableMcpIntegration = true;
     };
 
     # Home Manager's `programs.cursor` writes VS Code's `~/.config/Cursor/User/mcp.json`,
