@@ -5,6 +5,24 @@ render_bin="$1"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
+assert_pdf() {
+  local pdf="$1"
+  local text_file="${pdf%.pdf}.txt"
+  local font_lines
+  shift
+
+  test -s "$pdf"
+  font_lines=$(pdffonts "$pdf" | grep -E '^[A-Z]{6}\+')
+  if grep -Fvq '+MapleMono-NF-CN-' <<<"$font_lines"; then
+    printf 'unexpected non-Maple font in %s:\n%s\n' "$pdf" "$font_lines" >&2
+    return 1
+  fi
+  pdftotext "$pdf" "$text_file"
+  for expected in "$@"; do
+    grep -Fq "$expected" "$text_file"
+  done
+}
+
 cat >"$workdir/receita.md" <<'EOF'
 ---
 title: Sopa de Macarrão de Carne de Sichuan (四川)
@@ -15,13 +33,30 @@ date: 29/11/2026
 1. [Sobre o prato](#1-sobre-o-prato)
 2. [Anexo B](#8-anexo-b-fontes-consultadas)
 
+# Receita Yimoka
+
 ## 1. Sobre o prato
 
-O *niurou mian* (牛肉面, *niúròu miàn*) combina **má** (麻) e **là** (辣).
+O *niurou mian* (牛肉面, *niúròu miàn*) combina **má** (麻), **là** (辣), [Yimoka](https://example.com) e `Zanthoxylum`.
+
+- Marcador primário
+- Superfície secundária
 
 > Para **4–6 porções**. O líquido do brasier vira o caldo.
 
+```typst
+#let caldo = "mala"
+```
+
 ---
+
+### 2. Base aromática
+
+#### 3. Cozimento
+
+##### 4. Montagem
+
+###### 5. Serviço
 
 ## 8. Anexo B: Fontes consultadas
 
@@ -33,11 +68,13 @@ O *niurou mian* (牛肉面, *niúròu miàn*) combina **má** (麻) e **là** (�
 EOF
 
 "$render_bin" "$workdir/receita.md"
-test -s "$workdir/receita.pdf"
-pdftotext "$workdir/receita.pdf" "$workdir/md.txt"
-grep -q "Sopa de Macarrão de Carne de Sichuan" "$workdir/md.txt"
-grep -q "牛肉面" "$workdir/md.txt"
-grep -q "Confirmado" "$workdir/md.txt"
+assert_pdf \
+  "$workdir/receita.pdf" \
+  "Sopa de Macarrão de Carne de Sichuan" \
+  "牛肉面" \
+  "5. Serviço" \
+  "caldo" \
+  "Confirmado"
 
 cat >"$workdir/receita.typ" <<'EOF'
 = SOPA DE MACARRÃO DE CARNE DE SICHUAN (四川, #emph[Sìchuān])
@@ -54,17 +91,21 @@ cat >"$workdir/receita.typ" <<'EOF'
   )],
   kind: table,
 )
+#pagebreak()
+== SEGUNDA PÁGINA
+Rodapé multipágina.
 EOF
 
 "$render_bin" "$workdir/receita.typ" -o "$workdir/custom.pdf"
-test -s "$workdir/custom.pdf"
-pdftotext "$workdir/custom.pdf" "$workdir/typ.txt"
-grep -q "SOPA DE MACARRÃO" "$workdir/typ.txt"
-grep -q "Confirmado" "$workdir/typ.txt"
+assert_pdf \
+  "$workdir/custom.pdf" \
+  "SOPA DE MACARRÃO" \
+  "Confirmado" \
+  "SEGUNDA PÁGINA" \
+  "1 / 2" \
+  "2 / 2"
 
 printf '# Stdin test\n\nOlá mundo 世界\n' | "$render_bin" - -o "$workdir/stdin.pdf"
-test -s "$workdir/stdin.pdf"
-pdftotext "$workdir/stdin.pdf" "$workdir/stdin.txt"
-grep -q "Olá mundo 世界" "$workdir/stdin.txt"
+assert_pdf "$workdir/stdin.pdf" "Olá mundo 世界"
 
 echo "All typst-render checks passed."

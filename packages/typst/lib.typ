@@ -4,7 +4,7 @@
   above: 1.5em,
   below: 1.5em,
   width: 100%,
-  line(length: 100%, stroke: 0.25em + base03),
+  line(length: 100%, stroke: 0.75pt + base03),
 )
 
 #let content-to-string(content) = {
@@ -44,25 +44,21 @@
 
   // Body size is the rem that heading, code, and block metrics scale from.
   let body-size = 10pt
+  let font-family = "Maple Mono NF"
 
   set page(
     paper: paper,
-    margin: (x: 60pt, y: 60pt),
+    margin: (x: 48pt, y: 48pt),
     fill: base00,
     footer: context [
-      #set text(size: 8.5pt, fill: base04)
+      #set text(size: 8.5pt, fill: base05)
       #h(1fr)
       #counter(page).display("1 / 1", both: true)
     ],
   )
 
   set text(
-    font: (
-      "Maple Mono NF",
-      "Noto Sans",
-      "Noto Sans CJK SC",
-      "Noto Color Emoji",
-    ),
+    font: font-family,
     size: body-size,
     fill: base05,
     // 0.8em above the baseline and 0.2em below, plus leading, is the baseline pitch.
@@ -71,9 +67,6 @@
     lang: lang,
     region: region,
   )
-
-  // Force color emoji rendering for variation-selector glyphs that text fonts claim.
-  show "⚠️": set text(font: "Noto Color Emoji")
 
   // Line box is 1em, leading 0.5em → line-height 1.5.
   // Paragraph spacing replaces leading, so 1.5em leaves the 1em Markdown margin.
@@ -86,13 +79,13 @@
     indent: 1em,
     body-indent: 0.5em,
     spacing: 0.75em,
-    marker: text(fill: base08)[•],
+    marker: text(fill: base0D)[•],
   )
   set enum(
     indent: 1em,
     body-indent: 0.5em,
     spacing: 0.75em,
-    numbering: n => text(fill: base09, weight: "bold")[#n.],
+    numbering: n => text(fill: base0D, weight: "bold")[#n.],
   )
   show terms.item: it => block(above: 1.5em, below: 1.5em)[
     #text(weight: "bold", style: "italic", it.term)
@@ -105,11 +98,8 @@
   // h1 and h2 get 0.3em of padding and a 1px bottom rule.
   show heading: it => {
     let scale = (2.0, 1.5, 1.25, 1.0, 0.875, 0.85).at(calc.min(it.level, 6) - 1)
-    let fill = (base0D, base0E, base06, base09, base06, base04).at(
-      calc.min(it.level, 6) - 1,
-    )
     let size = body-size * scale
-    set text(size: size, fill: fill, weight: "bold")
+    set text(size: size, fill: base0D, weight: "bold")
     set par(leading: 0.25 * size)
     block(
       above: 2 * body-size,
@@ -128,7 +118,7 @@
     )
   }
 
-  show strong: set text(fill: base0A)
+  show strong: set text(fill: base05)
   show emph: set text(fill: base0E)
 
   show link: it => {
@@ -139,16 +129,17 @@
         m => m.captures.at(0) + m.captures.at(1) + "\u{200B}",
       )
       if wrapped != it.dest {
-        link(it.dest, wrapped)
+        underline(link(it.dest, wrapped))
       } else {
-        it
+        underline(it)
       }
     } else {
-      it
+      underline(it)
     }
   }
 
-  // 0.4em × 0.2em of the 85% code size. Radius is GitHub's 6px.
+  set raw(theme: none)
+  show raw: set text(font: font-family)
   show raw.where(block: false): it => box(
     fill: base02,
     inset: (x: 0.34em, y: 0.17em),
@@ -178,7 +169,7 @@
     below: 1.5em,
     width: 100%,
     fill: base01,
-    stroke: (left: 0.25em + base0C),
+    stroke: (left: 0.15em + base0C),
     inset: (x: 1em, y: 0pt),
     radius: (right: 3pt),
     it.body,
@@ -191,7 +182,6 @@
 
   set table(
     align: left,
-    // GitHub cells are 13px × 6px; the rule is 1px.
     inset: (x: 0.8125em, y: 0.375em),
     stroke: 0.75pt + base03,
     fill: (_, y) => if y == 0 { base01 } else if calc.even(y) { base00 } else {
@@ -205,12 +195,12 @@
   if title != none {
     let meta = if authors != none and authors != () {
       if date != none {
-        text(fill: base06)[#authors.join(", ") · #text(fill: base09)[#date]]
+        text(fill: base06)[#authors.join(", ") · #date]
       } else {
         text(fill: base06)[#authors.join(", ")]
       }
     } else if date != none {
-      text(fill: base09, date)
+      text(fill: base06, date)
     } else {
       none
     }
