@@ -131,12 +131,13 @@ in
         }
         // lib.optionalAttrs onYifuwuqi {
           research = {
-            description = "Current web research through local SearXNG search and Firecrawl scrape/map";
+            description = "Rigorous evidence-first research through local SearXNG and Firecrawl";
             mode = "primary";
             # Follow the registry default so model upgrades do not require a
             # second agent edit.
             model = "${llamaProviders.${researchModel.targetHost}.id}/${researchModel.name}";
             request.body.temperature = 0.2;
+            system = builtins.readFile ../../modules/services/ai/research-prompt.md;
             # OpenCode 2 evaluates agent permissions last-match-wins, so the
             # blanket deny comes first and explicit allows follow; invariant
             # secret denies apply globally via `policies` (`tool.use`).

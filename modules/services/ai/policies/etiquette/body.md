@@ -42,7 +42,16 @@ Git shows a rename only when it sees both paths, so a bare `mv` reads as a delet
 - **Edit**: in place with native file tools (§7); never delete and recreate a file, which drops its mode (e.g. `100755 => 100644`).
 - **Register** only the exact paths you created or moved to — never `.`, never `-f` (ignored paths stay ignored). `git status --short -- <path>` shows a registered path as ` A`, or as the target of ` R`.
 
-## 3. Verification and spec compliance
+## 3. Evidence, verification, and spec compliance
+
+### Claims and research
+
+- Ground material factual claims in evidence you inspected. Model memory, confidence, repetition, and search-result snippets are not evidence.
+- Prefer primary or authoritative sources and direct measurements; use secondary sources for context. Seek independent corroboration and credible counterevidence when the claim warrants it.
+- Distinguish direct observations, source claims, calculations, and inference. Preserve relevant scope, dates or versions, methods, units and denominators, assumptions, disagreement, and uncertainty; never invent precision or imply causation from correlation.
+- Cite the exact source page or file location actually inspected. Never cite unread sources.
+
+### Implementation verification
 
 - You are a deterministic implementation tool: maximize the probability that every change is verifiably up to spec.
 - **Verify before hand-off**, non-destructively:

@@ -6,8 +6,8 @@
   ...
 }:
 let
-  ai = import ../../modules/services/ai/models.nix { inherit lib; };
-  inherit (import ../../modules/addresses.nix) hosts;
+  ai = import ../ai/models.nix { inherit lib; };
+  inherit (import ../../addresses.nix) hosts;
   hostName = if osConfig == null then null else osConfig.networking.hostName;
   onYifuwuqi = hostName == "yifuwuqi";
   # yifuwuqi's router is loopback-only. --models-max 1 unloads the resident
@@ -143,6 +143,95 @@ in
             config = {
               mode = "workspace-write";
               additionalWritableRoots = [ "/tmp/ai" ];
+            };
+          }
+          {
+            insert = [
+              {
+                id = "auto-continue-max-tokens";
+                name = toString ./auto-continue-max-tokens.mjs;
+              }
+            ]
+            ++ lib.optional onYifuwuqi {
+              id = "preset-research";
+              name = "@deepseek-ai/dsh-agent-preset";
+              config = {
+                id = "research";
+                name = "Research";
+                description = "Read-only, evidence-first research through Firecrawl";
+                order = 5;
+                plugins = [
+                  {
+                    id = "persona";
+                    name = "@deepseek-ai/dsh-persona";
+                    config.prefix = builtins.readFile ../ai/research-prompt.md;
+                  }
+                  {
+                    id = "agent-instructions";
+                    name = "@deepseek-ai/dsh-agent-instructions";
+                    config.maxBytes = 65536;
+                  }
+                  {
+                    id = "time-context";
+                    name = "@deepseek-ai/dsh-time-context";
+                  }
+                  {
+                    id = "tool-fs";
+                    name = "@deepseek-ai/dsh-tool-fs";
+                    config = {
+                      readImage = false;
+                      write = false;
+                      edit = false;
+                      applyPatch = false;
+                    };
+                  }
+                  {
+                    id = "tool-fs-search";
+                    name = "@deepseek-ai/dsh-tool-fs-search";
+                    config.sampleOverCapGlobResults = false;
+                  }
+                  {
+                    id = "skill-filesystem";
+                    name = "@deepseek-ai/dsh-skill-filesystem";
+                  }
+                  {
+                    id = "tool-skill";
+                    name = "@deepseek-ai/dsh-tool-skill";
+                  }
+                  {
+                    id = "compaction";
+                    name = "cordis:group";
+                    group = true;
+                    isolate = {
+                      compaction = true;
+                      toolResultPruner = true;
+                    };
+                    config = [
+                      {
+                        id = "compaction-basic";
+                        name = "@deepseek-ai/dsh-compaction-basic";
+                      }
+                      {
+                        id = "command-compact";
+                        name = "@deepseek-ai/dsh-command-compact";
+                      }
+                      {
+                        id = "tool-result-pruner";
+                        name = "@deepseek-ai/dsh-compaction-tool-result-pruner";
+                        config = {
+                          thresholdChars = 8192;
+                          headChars = 4096;
+                          tailChars = 1024;
+                        };
+                      }
+                    ];
+                  }
+                  {
+                    id = "tool-ask-user";
+                    name = "@deepseek-ai/dsh-tool-ask-user";
+                  }
+                ];
+              };
             };
           }
         ]

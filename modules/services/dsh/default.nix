@@ -18,7 +18,7 @@ let
   home = config.users.users.yi.home;
   domain = host.services.dsh.domain;
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./dsh-disable-browser-auth.patch ];
+    patches = (old.patches or [ ]) ++ [ ./disable-browser-auth.patch ];
     # Local models run 64k-96k windows; upstream's 65536 default headroom leaves
     # `contextWindow - headroomTokens <= 0` on 64k Ornith and silently disables
     # auto-compaction across all nested web presets. Lowering the default to
