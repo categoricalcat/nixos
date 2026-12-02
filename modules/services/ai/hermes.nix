@@ -1,13 +1,10 @@
-# Hermes Agent gateway plus its loopback web dashboard (hermes.aset.love).
-# The dashboard has no sign-in on loopback, so the Authelia gate on yirukou is
-# its gate; the local ingress presents the loopback origin it requires
-# (`loopbackOrigin` in proxy-vhosts.nix), and an nftables rule below lets only
-# nginx, the hermes user, root and `yi` connect to its loopback port. The TUI
-# attaches to the gateway over loopback only, so it runs here: `hermes --tui`.
+# Hermes Agent gateway. The client is `hermes --tui`, which starts its own
+# gateway as the invoking user and shares HERMES_HOME with this service.
+# There is no dashboard and no public vhost.
 #
-# The agent runs arbitrary shell commands as its own user, so both units carry
-# the shared hardening baseline minus the agent exceptions in
-# modules/hardening.nix, `/home` stays out of their mount namespace, and an
+# The gateway runs arbitrary shell commands as its own user, so its unit
+# carries the shared hardening baseline minus the agent exceptions in
+# modules/hardening.nix, `/home` stays out of its mount namespace, and an
 # nftables output filter confines that uid to its model endpoint and the
 # public internet (no LAN, tailnet, or other loopback services).
 
@@ -17,7 +14,6 @@
   lib,
   pkgs,
   systemdHardening,
-  addresses,
   allAddresses,
   ...
 }:
@@ -50,19 +46,6 @@ let
   hermesGroup = config.services.hermes-agent.group;
 
   nftSet = values: lib.concatStringsSep ", " values;
-  # Who may open the dashboard's loopback port: root, nginx (the ingress), the
-  # agent itself (its chat PTY dials back), and `yi` (`hermes --tui`).
-  dashboardClientUids = nftSet (
-    map (user: toString config.users.users.${user}.uid) [
-      "root"
-      "nginx"
-      hermesUser
-      "yi"
-    ]
-  );
-  loopbackPorts = nftSet (
-    map toString ([ addresses.services.hermes.port ] ++ lib.optional modelIsLocal llamaPort)
-  );
 
   # The agent's job is running arbitrary commands: no ProtectHome (it would
   # hide /run/user, which cron's `systemd-run --user` needs), so /home is
@@ -96,10 +79,6 @@ in
     package = hermesPackage;
     addToSystemPackages = true;
     environmentFiles = [ config.sops.templates."hermes.env".path ];
-    backend = {
-      mode = "dashboard";
-      inherit (addresses.services.hermes) port;
-    };
     settings = {
       model = {
         provider = "custom";
@@ -132,7 +111,6 @@ in
       wants = [ "llama-cpp.service" ];
       serviceConfig = sandbox;
     };
-    hermes-backend.serviceConfig = sandbox;
   };
 
   networking.nftables.tables.hermes-egress = {
@@ -140,13 +118,11 @@ in
     content = ''
       chain output {
         type filter hook output priority filter; policy accept;
-        ip daddr 127.0.0.1 tcp dport ${toString addresses.services.hermes.port} meta skuid != { ${dashboardClientUids} } reject
         meta skuid ${toString hermesId} ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 accept
         meta skuid ${toString hermesId} ip6 daddr ::1 meta l4proto { tcp, udp } th dport 53 accept
-        meta skuid ${toString hermesId} ip daddr 127.0.0.1 tcp dport { ${loopbackPorts} } accept
-        ${lib.optionalString (
-          !modelIsLocal
-        ) "meta skuid ${toString hermesId} ip daddr ${modelAddress} tcp dport ${toString llamaPort} accept"}
+        meta skuid ${toString hermesId} ${
+          if modelIsLocal then "ip daddr 127.0.0.1" else "ip daddr ${modelAddress}"
+        } tcp dport ${toString llamaPort} accept
         meta skuid ${toString hermesId} ip daddr { ${nftSet allAddresses.privateDestinations.ipv4} } reject
         meta skuid ${toString hermesId} ip6 daddr { ${nftSet allAddresses.privateDestinations.ipv6} } reject
       }

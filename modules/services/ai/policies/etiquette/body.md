@@ -18,7 +18,7 @@ When you execute or resume a plan, however the session opens (e.g. `we are runni
 
 - **Brief first**: what the plan does, where it stands (checked boxes, `git status`/`git diff`, and what the user observed if the last step was theirs), and the next unchecked step with its verification gate.
 - **The plan file is the only cross-session state**: `- [ ]`/`- [x]` and the `Status:` line. Check a box in the change set that completes it.
-- **Ownership**: steps are `(AI)` or `(User)`. AI steps run to evidence. User steps (external dashboards, `deploy`, `nixos-rebuild`, `sops`, `git commit`) are printed as the exact command, then you stop — never simulate them or assume them done. Continue, and check the box, only after the user reports the outcome and you have verified it.
+- **Ownership**: steps are `(AI)` or `(User)`. AI steps run to evidence. User steps (external dashboards, `deploy`, system rebuilds/activation, `sops`, `git commit`) are printed as the exact command, then you stop — never simulate them or assume them done. Continue, and check the box, only after the user reports the outcome and you have verified it.
 - **One gate at a time**: finish a step and its verification before starting the next; never batch user steps.
 
 ## 2. Git
@@ -26,7 +26,7 @@ When you execute or resume a plan, however the session opens (e.g. `we are runni
 - **The stage belongs to the user**: never run `git add`, `git mv`, `git rm`, `git stage`, `git reset`, `git restore --staged`, or anything else that changes it, except intent-to-add handling of your own paths under File operations. Leave changes in the working tree for the user to review, stage, and commit.
 - Never run `git commit` or `git push`.
 - Never attribute commits to an agent: no agent names, emails, signatures, or `Co-authored-by:` trailers. Commits belong to the user.
-- **Batched commits are normal**: one commit may bundle independent features, tweaks, and `flake.lock` updates. Don't ask the user to unstage or split unrelated staged or working-tree changes unless they conflict or break an explicit invariant.
+- **Batched commits are normal**: one commit may bundle independent features, tweaks, and lockfile updates. Don't ask the user to unstage or split unrelated staged or working-tree changes unless they conflict or break an explicit invariant.
 - Read-only inspection (`git status`, `git diff`) is always fine.
 
 ### File operations
@@ -55,16 +55,16 @@ Git shows a rename only when it sees both paths, so a bare `mv` reads as a delet
 
 - You are a deterministic implementation tool: maximize the probability that every change is verifiably up to spec.
 - **Verify before hand-off**, non-destructively:
-  - Run formatting, syntax, lint, and dead-code checks where applicable (`nix fmt -- --fail-on-change` or `treefmt --fail-on-change`, `deadnix`, `nixf-diagnose`, `statix check`, `nixfmt --check`).
-  - Evaluate what you changed to zero errors, as narrowly as covers the edit (e.g. `nix eval .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`); a one-line change needs one eval.
-  - Reserve `nix flake check --no-build` and other full gates for changes that can affect outputs beyond the files you touched: `flake.nix`/`flake.lock`, a new module or host, `nix/checks.nix` contracts, or several hosts' module graphs. On small edits they burn minutes for little signal.
+  - Run the project's formatting, syntax, lint, and dead-code checks on the files you touched, in check-only or fail-on-change mode.
+  - Evaluate, compile, or type-check what you changed to zero errors, as narrowly as covers the edit; a one-line change needs one check.
+  - Reserve full-repository gates for changes that can affect outputs beyond the files you touched: build or lock files, a new module or target, shared contracts, or several consumers at once. On small edits they burn minutes for little signal.
 - **Audit your diff**: run `git status` and `git diff` before finishing; none of your files may be left untracked. Every line you changed must trace to an explicit requirement in the prompt or plan. Revert your own gratuitous refactors, style churn, and stray files — never pre-existing user changes, and don't complain about them.
 - **Present proof**: hand off with concrete evaluation or test evidence and the exact command for the user to run.
 
 ## 4. System changes
 
 - Never run `sudo` or any other privilege escalation.
-- Never run `nixos-rebuild switch`/`boot`, `nix switch`, or remote `nixos-rebuild --target-host`/`--build-host`; hand the verified command to the user.
+- Never apply system configuration or deploy (activation, switch, boot, remote deploy); hand the verified command to the user. Language skills name the concrete commands.
 
 ## 5. Remote access
 
@@ -84,6 +84,6 @@ Git shows a rename only when it sees both paths, so a bare `mv` reads as a delet
 ## 8. Shell commands and `/tmp/ai/` scratch scripts
 
 - **One script per session**: put all shell work (discovery, `git status`/`git diff`, `journalctl`, `systemctl`, `ai-ssh`, `curl`, formatting, lint, eval, probes, tests) in `/tmp/ai/<session-id>.sh`, written and edited in place with native file tools, and run only the static command `bash /tmp/ai/<session-id>.sh`. Besides it, create at most one output capture, `/tmp/ai/<session-id>.out`, read with native tools; no other files in `/tmp/ai/`. The session ID keeps concurrent sessions apart.
-- **No varied inline commands**: no one-liners (`python3 -c "..."`, `nix eval --expr "..."`), pipes, `&&` chains, or distinct parameterized commands in the shell tool; every new command string forces another approval prompt.
+- **No varied inline commands**: no one-liners (`python3 -c "..."`, `node -e "..."`), pipes, `&&` chains, or distinct parameterized commands in the shell tool; every new command string forces another approval prompt.
 - **Never delete `/tmp/ai/` files** (`rm`, `rm -rf`, `unlink`): they serve inspection, post-mortems, and debugging, and tmpfs recycles them on reboot and via systemd-tmpfiles aging.
 - Run the script deliberately, inspect its output, and leave no background or hanging processes.

@@ -21,9 +21,7 @@ let
   # proxy hops. domain/port resolve from allAddresses.hosts.yifuwuqi.services.
   # websockets defaults to true; upstreamLan fronts a backend that cannot bind
   # loopback (container-facing, or the app has no bind option), everything
-  # else is loopback. loopbackOrigin presents Host and Origin as the loopback
-  # backend itself, for a backend that only serves its own loopback origin
-  # without sign-in. Every entry sits behind the Authelia gate on yirukou
+  # else is loopback. Every entry sits behind the Authelia gate on yirukou
   # unless it names an authExempt reason.
   proxiedServices = {
     attic = {
@@ -49,11 +47,6 @@ let
       bodySize = "512M";
     };
     grafana = { };
-    hermes = {
-      bodySize = "64M";
-      longTimeouts = true;
-      loopbackOrigin = true;
-    };
     homepage = {
       upstreamLan = true;
     };
@@ -286,15 +279,6 @@ in
         allow ${gateway};
         deny all;
       '';
-      # proxy_set_header replaces inherited headers wholesale at location
-      # level, so every location spells out the standard set.
-      standardHeaders = hostHeaders: ''
-        ${hostHeaders}
-        proxy_set_header X-Real-IP $forwarded_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Host $forwarded_host;
-        proxy_set_header X-Forwarded-Proto $forwarded_proto;
-      '';
     in
     mapAttrs' (
       name: spec:
@@ -310,15 +294,13 @@ in
             proxyPass = "http://${upstreamAuthority}";
             proxyWebsockets = websockets spec;
             extraConfig = ''
-              ${standardHeaders (
-                if spec.loopbackOrigin or false then
-                  ''
-                    proxy_set_header Host ${upstreamAuthority};
-                    proxy_set_header Origin http://${upstreamAuthority};
-                  ''
-                else
-                  "proxy_set_header Host $host;"
-              )}
+              # proxy_set_header replaces inherited headers wholesale at
+              # location level, so every location spells out the standard set.
+              proxy_set_header Host $host;
+              proxy_set_header X-Real-IP $forwarded_addr;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Host $forwarded_host;
+              proxy_set_header X-Forwarded-Proto $forwarded_proto;
               ${extraFor spec}
               allow ${gateway};
               deny all;

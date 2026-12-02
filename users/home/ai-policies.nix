@@ -8,7 +8,7 @@ let
 
   policies = {
     etiquette = {
-      description = "Agent work etiquette — universally binding on ALL and ANY agents: evidence-grounded claims, deterministic spec compliance, non-destructive verification, where plans go, finding files with fd/rg, scratch scripts in /tmp/ai, diff-visible file moves (mv + git add -N), and what agents never do (git stage/commit/push/author, sudo, nixos-rebuild switch, raw ssh, reading secrets). Always active.";
+      description = "Agent work etiquette — universally binding on ALL and ANY agents: evidence-grounded claims, deterministic spec compliance, non-destructive verification, where plans go, finding files with fd/rg, scratch scripts in /tmp/ai, diff-visible file moves (mv + git add -N), and what agents never do (git stage/commit/push/author, sudo, system activation/deploy, raw ssh, reading secrets). Always active.";
       isRule = true;
       isSkill = true;
     };
@@ -19,7 +19,7 @@ let
       ruleRefs = [ "etiquette" ];
     };
     nixos = {
-      description = "Authoring, refactoring, and reviewing Nix code, NixOS/Home Manager modules, packages, overlays, and flakes. Read /etc/nix/inputs (including nixpkgs/lib, pkgs/pkgs-lib/formats.nix, and trivial-builders) before writing custom helpers or searching online; follow nix.dev/Nixpkgs/RFC 166 conventions, and verify which host you are on.";
+      description = "Authoring, refactoring, and reviewing Nix code, NixOS/Home Manager modules, packages, overlays, and flakes. Read /etc/nix/inputs (including nixpkgs/lib, pkgs/pkgs-lib/formats.nix, and trivial-builders) before writing custom helpers or searching online; follow nix.dev/Nixpkgs/RFC 166 conventions, verify with nix fmt/deadnix/statix and a narrow nix eval, never run nixos-rebuild switch, and verify which host you are on.";
       isRule = false;
       isSkill = true;
       ruleRefs = [

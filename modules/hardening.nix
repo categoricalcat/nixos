@@ -111,7 +111,6 @@ in
       vector = { };
       opencode = agentMinus;
       hermes-agent = hermesMinus;
-      hermes-backend = hermesMinus;
       dsh = {
         minus = agentMinus.minus ++ [
           "ProtectKernelTunables"
