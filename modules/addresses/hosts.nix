@@ -360,6 +360,13 @@ in
           domain = "dsh.${baseDomain}";
           port = 24011;
         };
+        hermes = {
+          name = "Hermes";
+          group = "Infrastructure";
+          desktopIcon = "utilities-terminal.svg";
+          domain = "hermes.${baseDomain}";
+          port = 24020;
+        };
         # One nginx listener on the LAN address fronts every proxied backend
         # (local ingress); yirukou proxies each domain to it over mTLS.
         inherit (sharedServices) ingress;

@@ -35,6 +35,10 @@ let
     ];
     why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands whose children (bwrap sandbox in dsh: @mount, pivot_root, capset; libuv copyfile: @chown) would die with SIGSYS under the baseline filter (modules/services/{opencode,dsh}.nix)";
   };
+  hermesMinus = {
+    minus = builtins.filter (key: key != "ProtectSystem") agentMinus.minus;
+    why = "agent runtime spawns PTYs, JITs, and runs arbitrary commands whose children would die with SIGSYS under the baseline filter; ProtectSystem stays strict (state dirs are ReadWritePaths) and /home is masked with InaccessiblePaths instead of ProtectHome, which would hide /run/user for cron's `systemd-run --user` (modules/services/ai/hermes.nix)";
+  };
   gpuMinus = {
     minus = [ "PrivateDevices" ];
     why = "Vulkan needs the DRM render node (modules/services/ai/{llama-cpp,sd-cpp}.nix)";
@@ -106,6 +110,8 @@ in
       };
       vector = { };
       opencode = agentMinus;
+      hermes-agent = hermesMinus;
+      hermes-backend = hermesMinus;
       dsh = {
         minus = agentMinus.minus ++ [
           "ProtectKernelTunables"

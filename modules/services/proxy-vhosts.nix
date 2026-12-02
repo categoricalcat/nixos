@@ -21,7 +21,9 @@ let
   # proxy hops. domain/port resolve from allAddresses.hosts.yifuwuqi.services.
   # websockets defaults to true; upstreamLan fronts a backend that cannot bind
   # loopback (container-facing, or the app has no bind option), everything
-  # else is loopback. Every entry sits behind the Authelia gate on yirukou
+  # else is loopback. loopbackOrigin presents Host and Origin as the loopback
+  # backend itself, for a backend that only serves its own loopback origin
+  # without sign-in. Every entry sits behind the Authelia gate on yirukou
   # unless it names an authExempt reason.
   proxiedServices = {
     attic = {
@@ -47,6 +49,11 @@ let
       bodySize = "512M";
     };
     grafana = { };
+    hermes = {
+      bodySize = "64M";
+      longTimeouts = true;
+      loopbackOrigin = true;
+    };
     homepage = {
       upstreamLan = true;
     };
@@ -281,8 +288,8 @@ in
       '';
       # proxy_set_header replaces inherited headers wholesale at location
       # level, so every location spells out the standard set.
-      standardHeaders = ''
-        proxy_set_header Host $host;
+      standardHeaders = hostHeaders: ''
+        ${hostHeaders}
         proxy_set_header X-Real-IP $forwarded_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Host $forwarded_host;
@@ -294,15 +301,24 @@ in
       let
         service = resolve host.services name;
         upstream = if spec.upstreamLan or false then lan else "127.0.0.1";
+        upstreamAuthority = "${upstream}:${toString service.port}";
       in
       nameValuePair service.domain (
         {
           inherit listen;
           locations."/" = {
-            proxyPass = "http://${upstream}:${toString service.port}";
+            proxyPass = "http://${upstreamAuthority}";
             proxyWebsockets = websockets spec;
             extraConfig = ''
-              ${standardHeaders}
+              ${standardHeaders (
+                if spec.loopbackOrigin or false then
+                  ''
+                    proxy_set_header Host ${upstreamAuthority};
+                    proxy_set_header Origin http://${upstreamAuthority};
+                  ''
+                else
+                  "proxy_set_header Host $host;"
+              )}
               ${extraFor spec}
               allow ${gateway};
               deny all;

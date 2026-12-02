@@ -15,10 +15,13 @@
 #        ~5.31 GiB 64k KV cache via its 40 full-attention layers; 96k KV would
 #        take ~7.97 GiB and exceed 24 GiB VRAM once compute buffers and the
 #        ~2 GiB idle desktop are counted)
-#     -> Chroma1-HD Q8_0 (CPU-backed weights, demand-cached on the GPU while rendering)
+#     -> NoobAI-XL Vpred 1.0 (6.62 GiB fp16 checkpoint incl. CLIP-L/G, + SDXL
+#        VAE; trivial headroom in 24 GiB)
 { lib }:
 let
   defaultModelIds = {
+    # Hermes refuses local endpoints serving under a 64k window.
+    hermes = "ornith-1.5-9b-uncensored";
     opencodeResearch = "ornith-1.5-9b-uncensored";
     sillytavern = "starry-ocean-12b-uncensored";
   };
@@ -89,28 +92,28 @@ let
   imageModelsForHost =
     host:
     lib.filterAttrs (_: m: m.targetHost == host) {
-      "chroma1-hd" = {
+      "noobai" = {
         targetHost = "yitaishi";
-        width = 1024;
-        height = 1024;
-        steps = 20;
-        cfgScale = "3.5";
+        width = 832;
+        height = 1216;
+        steps = 30;
+        cfgScale = "4.5";
         samplingMethod = "euler";
+        prediction = "v";
+        promptPrefix = "masterpiece, best quality, newest, absurdres, highres, safe,";
+        negativePrompt = "worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro";
         files = {
-          diffusionModel = {
-            hfRepo = "silveroxides/Chroma1-HD-GGUF";
-            file = "Chroma1-HD-Q8_0.gguf";
-            sha256 = "8c8d66177bfc584573dd21584399ebc1f00bde60acbbc48ac3cc8f58f10c6094";
-          };
-          t5xxl = {
-            hfRepo = "city96/t5-v1_1-xxl-encoder-gguf";
-            file = "t5-v1_1-xxl-encoder-Q8_0.gguf";
-            sha256 = "9ec60f6028534b7fe5af439fcb535d75a68592a9ca3fcdeb175ef89e3ee99825";
+          # Full checkpoint (UNet + CLIP-L/G): the community GGUF conversions
+          # carry ComfyUI-flattened tensor dims the pinned sd-cpp loader rejects.
+          model = {
+            hfRepo = "Laxhar/noobai-XL-Vpred-1.0";
+            file = "NoobAI-XL-Vpred-v1.0.safetensors";
+            sha256 = "ea349eeae87ca8d25ba902c93810f7ca83e5c82f920edf12f273af004ae02819";
           };
           vae = {
-            hfRepo = "lodestones/Chroma";
-            file = "ae.safetensors";
-            sha256 = "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38";
+            hfRepo = "madebyollin/sdxl-vae-fp16-fix";
+            file = "sdxl_vae.safetensors";
+            sha256 = "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1";
           };
         };
       };

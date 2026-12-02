@@ -1,13 +1,15 @@
 # New Gang Compute Host Research
 
-Status: options updated with burst-contention data and 2026-11-16 prices; purchase and hostname undecided; R$ 12.000 ceiling\
-Reviewed: 2026-11-16
+Status: 12-option ≤5 L appliance inference shortlist added with 2026-12-02 prices; purchase and hostname undecided; R$ 12.000 whole-farm / R$ 15.000 inference-only ceilings\
+Reviewed: 2026-12-02
 
 This document compares ways to spend up to R$ 12.000 on the gang's compute,
 memory, and local AI capacity. `yifuwuqi` has run short of memory for 3–12 hours
 a day since Nov 10, its CPU runqueue and QLC SSD also saturate during
 compilations and cache writes, and local AI is split between a slow integrated
 GPU on `yifuwuqi` and a fast RX 7900 XTX on `yitaishi`, which is off at night.
+It also compares finished Beelink-class inference appliances under R$ 15.000
+and records their replacement limits.
 
 ## Summary
 
@@ -31,6 +33,13 @@ GPU on `yifuwuqi` and a fast RX 7900 XTX on `yitaishi`, which is off at night.
   Gemma ~17% faster. Upgrading `yitaishi` to 64 GB lets its RX 7900 XTX run
   ~60 GB mixture-of-experts models while keeping Gemma on the new mini PC as the
   overnight fallback.
+- **For a finished Beelink-class inference box under R$ 15.000, the GMKtec M8
+  leads the value proxy and the EVO-X1 leads estimated raw speed.** The
+  [12-option ranking](#inference-only-beelink-class-mini-pc-ranking-r-15000)
+  covers complete 0.70–1.71 L appliances. Zero options meet the earlier
+  full-replaceability requirement: every one fixes the CPU, iGPU, and custom
+  motherboard, and four also solder RAM. Results are bandwidth-scaled
+  estimates, not measurements of the proposed boxes.
 - **Best combinations under R$ 12.000:**
   - **Option B2 (R$ 11.650–11.771):** 32 GB Zen 4 mini PC (**Beelink SER8** or
     **GMKtec K8**) for Minecraft + Gemma, plus **+32 GB on `yitaishi`** for AI
@@ -61,8 +70,8 @@ equivalent:
   software; results do not transfer exactly to another machine.
 - **Derived estimate**: arithmetic from specifications or measurements; not a
   measured result.
-- **Market observation**: a listing price seen on 2026-11-16; volatile, and not
-  a quote.
+- **Market observation**: a listing price seen on the date named by its table
+  (2026-11-16 or 2026-12-02); volatile, and not a quote.
 
 No candidate hardware has been tested here.
 
@@ -330,6 +339,95 @@ they fit.
 - NPUs are unused: the stack builds `llama.cpp` with Vulkan (`gfx1103` RADV on
   780M, `gfx1100` RADV on 7900 XTX).
 
+## Inference-only Beelink-class mini-PC ranking (R$ 15.000)
+
+This branch applies the clarified form factor: a **finished tabletop appliance
+no larger than 5.00 L**, like `yifuwuqi`'s Beelink, with RAM, storage, and power
+included. It excludes towers, open test benches, barebones, and external GPUs.
+Every selected chassis is 0.70–1.71 L. These are new retail units, but their
+silicon spans several generations because the ranking follows current Brazilian
+stock and price rather than model year.
+
+The form factor conflicts with the earlier replacement rule. **Zero of these 12
+boxes has fully replaceable core parts:** every CPU/iGPU is BGA-soldered and
+every motherboard and power path is model-specific. Eight expose standard
+SO-DIMMs and M.2 SSDs; four expose M.2 SSDs but solder RAM. A modular sub-5 L
+Mini-ITX build is technically possible, but no complete, active-stock
+configuration under R$ 15.000 was verified.
+
+### Ranking metric
+
+The common workload remains **Llama 3.1 8B Q4_K_M generation**. Its 4.92 GB
+file fits all listed memory capacities. A published RTX 5060 Ti 16 GB run
+measured a median **81.44 tokens/s** with full GPU offload, Ollama 0.40.7, 389
+prompt tokens, 256 generated tokens, and a short ~645-token-filled context.
+The ranking uses that result only as a bandwidth anchor:
+
+```text
+estimated tokens/s = 81.44 × (theoretical memory bandwidth / 448 GB/s)
+value score        = estimated tokens/s / cash price × R$ 1.000
+```
+
+This is a derived single-stream decode proxy, **not a benchmark of any mini
+PC**. Shared system memory, CPU traffic, iGPU compute limits, drivers, thermals,
+and context length break simple bandwidth scaling. Treat every result as
+roughly **±30–50%**; the Radeon 660M and Intel Arc estimates are especially
+uncertain. NPU TOPS and OCuLink/eGPU performance are deliberately excluded
+because the current stack uses `llama.cpp` Vulkan.
+
+The compared purchase is the complete 1 TB configuration with at least 24 GB
+where available. The M8 is the fixed-memory 16 GB exception, and the EVO-X1 Pro
+is sold here only as 64 GB/2 TB. Alfa Tecnológico prices apply its advertised
+5% PIX discount; Amazon's SER8 price is its PIX amount; Mercado Livre shows no
+cash discount for the SER10 Max. All were available on 2026-12-02.
+
+| Rank | Complete appliance                                                                                                                                  | iGPU           | RAM / SSD    |  Volume | Cash price (R$) |    Bandwidth | Est. tok/s | tok/s per R$ 1.000 |
+| ---: | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------ | ------: | --------------: | -----------: | ---------: | -----------------: |
+|    1 | [GMKtec M8](https://alfatecnologico.com.br/products/gmktec-m8-mini-pc-amd-ryzen%E2%84%A2-5-pro-6650h)                                               | Radeon 660M    | 16 GB / 1 TB | 0,748 L |        4.644,55 |   102,4 GB/s |       18,6 |               4,01 |
+|    2 | [Beelink EQR7](https://alfatecnologico.com.br/products/mini-pc-beelink-eqr7-amd-ryzen%E2%84%A2-7-7735hs)                                            | Radeon 680M    | 24 GB / 1 TB | 0,702 L |        6.411,55 | 102,4 GB/s\* |       18,6 |               2,90 |
+|    3 | [GMKtec M6 Ultra](https://alfatecnologico.com.br/products/gmktec-nucbox-m6-ultra-mini-pc-amd-ryzen%E2%84%A2-5-7640hs)                               | Radeon 760M    | 32 GB / 1 TB | 0,782 L |        7.124,05 |    89,6 GB/s |       16,3 |               2,29 |
+|    4 | [GMKtec EVO-X1](https://alfatecnologico.com.br/products/mini-pc-para-ia-gmktec-evo-x1-ai-amd-ryzen%E2%84%A2-ai-9-hx-370)                            | Radeon 890M    | 32 GB / 1 TB | 0,747 L |       10.610,55 |   120,0 GB/s |       21,8 |               2,06 |
+|    5 | [GMKtec K12](https://alfatecnologico.com.br/products/mini-pc-profissional-e-para-ia-gmktec-k12-amd-ryzen%E2%84%A2-7-h-255)                          | Radeon 780M    | 32 GB / 1 TB | 1,711 L |        8.568,05 |    89,6 GB/s |       16,3 |               1,90 |
+|    6 | [GMKtec K8 Plus](https://alfatecnologico.com.br/products/gmktec-k8-plus-mini-pc-amd-ryzen%E2%84%A2-7-8845hs)                                        | Radeon 780M    | 32 GB / 1 TB | 0,957 L |        9.299,55 |    89,6 GB/s |       16,3 |               1,75 |
+|    7 | [GMKtec K11](https://alfatecnologico.com.br/products/gmktec-nucbox-k11-mini-pc-profissional-e-para-ia-amd-ryzen%E2%84%A2-9-8945hs)                  | Radeon 780M    | 32 GB / 1 TB | 0,957 L |        9.394,55 |    89,6 GB/s |       16,3 |               1,73 |
+|    8 | [Beelink SER8](https://www.amazon.com.br/Beelink-SER8-PCIe4-0-Computer-Suporte/dp/B0F6619G9V)                                                       | Radeon 780M    | 32 GB / 1 TB | 0,815 L |        9.499,05 |    89,6 GB/s |       16,3 |               1,71 |
+|    9 | [GMKtec M5 Ultra](https://alfatecnologico.com.br/products/gmktec-nucbox-m5-ultra-mini-pc-amd-ryzen%E2%84%A2-7-7730u)                                | Radeon Vega 8  | 32 GB / 1 TB | 0,782 L |        6.193,05 |    51,2 GB/s |        9,3 |               1,50 |
+|   10 | [GMKtec EVO-T1](https://alfatecnologico.com.br/products/mini-pc-para-ia-de-alto-desempenho-gmktec-evo-t1-ai-intel%C2%AE-core%E2%84%A2-ultra-9-285h) | Intel Arc 140T | 32 GB / 1 TB | 1,711 L |       10.943,05 |    89,6 GB/s |       16,3 |               1,49 |
+|   11 | [Beelink SER10 Max](https://produto.mercadolivre.com.br/MLB-5251336669-mini-pc-beelink-ser10-max-amd-ryzen-ai-9-hx-470-32gb-1tb-ssd-127220v-_JM)    | Radeon 890M    | 32 GB / 1 TB | 1,290 L |       11.990,00 |    89,6 GB/s |       16,3 |               1,36 |
+|   12 | [GMKtec EVO-X1 Pro](https://alfatecnologico.com.br/products/mini-pc-para-ia-gmktec-evo-x1-pro-amd-ryzen%E2%84%A2-ai-9-hx-470)                       | Radeon 890M    | 64 GB / 2 TB | 0,748 L |       14.144,55 |   102,4 GB/s |       18,6 |               1,32 |
+
+`*` Beelink specifies LPDDR5 but omits the EQR7 transfer rate. Its 102,4 GB/s
+entry assumes dual-channel LPDDR5-6400; the rank changes if the shipped memory
+runs slower.
+
+Rows with the same bandwidth intentionally receive the same speed estimate;
+their order is price alone. The uncertainty is wider than every adjacent score
+gap, so the exact rank is not evidence of a real performance difference.
+
+| Serviceability                      | Models                                                         | What remains fixed                                                                  |
+| ----------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| SO-DIMM RAM and M.2 SSD replaceable | M6 Ultra, K12, K8 Plus, K11, SER8, M5 Ultra, EVO-T1, SER10 Max | BGA CPU/iGPU, custom motherboard, cooling, firmware, and model-specific power input |
+| M.2 SSD replaceable; RAM soldered   | M8, EQR7, EVO-X1, EVO-X1 Pro                                   | Same fixed parts plus memory                                                        |
+
+The EQR7 is the only listed system with its PSU inside the chassis; that PSU is
+still model-specific. The other 11 use external power bricks.
+
+Interpretation:
+
+- **Best value proxy:** M8, but 16 GB soldered RAM limits model capacity and its
+  six-CU 660M may miss the bandwidth-only estimate.
+- **Fastest raw estimate:** EVO-X1 at 21,8 tokens/s. Its 32 GB RAM is soldered.
+- **Best serviceable value:** M6 Ultra; both SO-DIMMs and both M.2 SSDs are
+  replaceable.
+- **Largest model capacity under the ceiling:** EVO-X1 Pro at 64 GB, but it has
+  the lowest value score and soldered RAM.
+- None approaches `yitaishi`'s discrete RX 7900 XTX, and no rank is a purchase
+  recommendation until the exact box passes `llama-bench` on NixOS.
+
+All choices are x86-64. AMD options fit the existing Vulkan backend shape; the
+EVO-T1 uses Intel ANV. RDNA 3.5 and Arc driver behavior still require evaluation
+on the exact NixOS generation.
+
 ## Minecraft fit on the new host
 
 - **Proposed target, not measured:** 20 TPS with p95 MSPT below 40 ms at up to
@@ -400,16 +498,23 @@ the SER9 MAX 64 GB (2026-11-10), a direct import exceeds R$ 12.000 above
 
 ## Next step
 
-Choose between **B2** (new 32 GB Zen 4 host + `yitaishi` +32 GB), **E** (new
-32 GB Zen 4 host + `yifuwuqi` +32 GB SO-DIMM), or **A′** (new 32 GB Zen 4 host
-first), and pick **SER8** (quieter) vs **GMKtec K8** (dual 2.5GbE, TLC SSD) plus
-the new hostname. Then author `docs/src/plans/<topic>-plan.md` (Objective /
-Current state / Decisions / Phases / Rollout order / Open questions) covering:
+Choose one branch:
+
+- **Whole-farm isolation:** B2 (new 32 GB Zen 4 host + `yitaishi` +32 GB), E
+  (new 32 GB Zen 4 host + `yifuwuqi` +32 GB SO-DIMM), or A′ (new 32 GB Zen 4
+  host first), then SER8 vs GMKtec K8.
+- **Inference-only Beelink-class box:** choose among M8 (value, fixed 16 GB),
+  EVO-X1 (raw speed, fixed 32 GB), M6 Ultra (replaceable RAM/SSDs), and EQR7
+  (internal PSU, fixed 24 GB). Recheck the exact checkout and reject any total
+  at or above R$ 15.000 before choosing a hostname.
+
+Then author `docs/src/plans/<topic>-plan.md` (Objective / Current state /
+Decisions / Phases / Rollout order / Open questions) covering:
 
 - delivered SKU, BIOS, memory speed (including 4-DIMM training speed on
   `yitaishi` if B2 is chosen), NIC, and SSD verification;
-- NixOS bootstrap, Vulkan (`gfx1103`), Tailscale, Attic, `ai-ssh`, and
-  Prometheus/Loki onboarding (including `yitaishi`);
+- NixOS bootstrap, selected Vulkan device, Tailscale, Attic, `ai-ssh`,
+  and Prometheus/Loki onboarding (including `yitaishi`);
 - Gemma `llama-bench` and real-world Minecraft MSPT/TPS baselines, followed by a
   two-hour combined load check with zero OOM kills, GPU/NIC resets, thermal
   throttling, or >40 ms p95 MSPT;
@@ -470,8 +575,15 @@ Host facts: DIMM layout from `udevadm info --query=property /sys/devices/virtual
   and [PC Gamer](https://www.pcgamer.com/crucial-p3-plus-2tb-review-benchmark-performance/)
 - [llama.cpp: Gemma 4 26B on Radeon 780M](https://github.com/ggml-org/llama.cpp/discussions/24222)
 - [Radeon 780M high-memory community benchmarks](https://www.reddit.com/r/LocalLLaMA/comments/1qaap05/benchmarks_of_radeon_780m_igpu_with_shared_128gb/)
+- [RTX 5060 Ti raw Ollama benchmark results](https://github.com/sejong00/canrun/blob/main/data/own-bench/raw/20261025-131211/results.json)
+  and [system metadata](https://github.com/sejong00/canrun/blob/main/data/own-bench/raw/20261025-131211/system.json)
+- [Beelink EQR7 specifications](https://www.bee-link.com/products/beelink-eqr7)
+- [Beelink SER10 Max specifications](https://www.bee-link.com/products/beelink-ser10-max-amd-pro-ryzen-ai-9-hx-470)
+- [GMKtec K12 specifications](https://www.gmktec.com/products/gmktec-k12-amd-ryzen%E2%84%A2-7-h-255-mini-pc)
 - [NixOS llama.cpp backends](https://wiki.nixos.org/wiki/Llama-cpp)
+- [Banco Central PTAX API](https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/aplicacao#!/recursos/CotacaoDolarDia)
 - [Receita Federal import-tax calculation](https://www.gov.br/receitafederal/pt-br/assuntos/aduana-e-comercio-exterior/manuais/remessas-postal-e-expressa/preciso-pagar-impostos-nas-compras-internacionais/quanto-pagarei-de-imposto)
 - [Receita Federal simplified-remittance scope](https://www.gov.br/receitafederal/pt-br/assuntos/aduana-e-comercio-exterior/manuais/remessas-postal-e-expressa/preciso-pagar-impostos-nas-compras-internacionais/quais-sao-os-impostos-devidos)
 
-Market sources are linked from the [market table](#market-data-2026-11-16).
+Market sources are linked from the [market table](#market-data-2026-11-16) and
+the [inference ranking](#inference-only-beelink-class-mini-pc-ranking-r-15000).

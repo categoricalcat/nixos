@@ -22,15 +22,19 @@
       ];
     };
 
-    # The only client is `sd-cpp.aset.love` on yirukou, so the listener and the
-    # unit's own address filter both name that one peer. `llama-cpp-node` above
-    # cannot be narrowed the same way: `llama-server` dials HuggingFace when it
-    # loads a preset model, so an address filter would break its fetch.
+    # Clients are SillyTavern on yifuwuqi and `sd-cpp.aset.love` on yirukou, so
+    # the listener and the unit's own address filter both name those peers.
+    # `llama-cpp-node` above cannot be narrowed the same way: `llama-server`
+    # dials HuggingFace when it loads a preset model, so an address filter
+    # would break its fetch.
     sd-cpp-node = {
       enable = true;
       backend = "vulkan";
       listenAddress = addresses.network.vpn.ipv4.host;
-      allowedClients = [ allAddresses.hosts.yirukou.network.vpn.ipv4.host ];
+      allowedClients = [
+        allAddresses.hosts.yirukou.network.vpn.ipv4.host
+        allAddresses.hosts.yifuwuqi.network.vpn.ipv4.host
+      ];
     };
 
     lan-mouse.settings = {

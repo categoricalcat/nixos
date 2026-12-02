@@ -202,15 +202,20 @@ let
 
   sdEntries = entriesForService "sd-cpp" (
     hostName: endpoint:
-    lib.mapAttrsToList (model: imageCfg: {
-      source = "sdcpp";
-      sdcpp_url = endpoint;
-      inherit model;
-      inherit (imageCfg) width height steps;
-      scale = builtins.fromJSON imageCfg.cfgScale;
-      sampler = imageCfg.samplingMethod;
-      refine_mode = true;
-    }) (ai.imageModelsForHost hostName)
+    lib.mapAttrsToList (
+      model: imageCfg:
+      {
+        source = "sdcpp";
+        sdcpp_url = endpoint;
+        inherit model;
+        inherit (imageCfg) width height steps;
+        scale = builtins.fromJSON imageCfg.cfgScale;
+        sampler = imageCfg.samplingMethod;
+        refine_mode = true;
+      }
+      // lib.optionalAttrs (imageCfg ? promptPrefix) { prompt_prefix = imageCfg.promptPrefix; }
+      // lib.optionalAttrs (imageCfg ? negativePrompt) { negative_prompt = imageCfg.negativePrompt; }
+    ) (ai.imageModelsForHost hostName)
   );
 
   defaultModel = ai.defaultModels.sillytavern;

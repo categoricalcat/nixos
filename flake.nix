@@ -113,6 +113,7 @@
                 ++ stylixModules
                 ++ [
                   inputs.chaotic.nixosModules.default
+                  inputs.hermes-agent.nixosModules.default
                   self.nixosModules.arr
                   {
                     yi.services.arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
@@ -265,6 +266,15 @@
     niri-float-sticky = {
       url = "github:probeldev/niri-float-sticky";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    hermes-agent = {
+      url = "github:NousResearch/hermes-agent";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        flake-parts.follows = "flake-parts";
+        home-manager.follows = "home-manager";
+      };
     };
   };
 }

@@ -48,6 +48,7 @@
     ../../modules/services/pinepods.nix
     ../../modules/services/homepage.nix
     ../../modules/services/ai/sillytavern.nix
+    ../../modules/services/ai/hermes.nix
     ../../modules/services/authelia.nix
   ];
 

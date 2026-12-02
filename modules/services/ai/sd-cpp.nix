@@ -17,6 +17,35 @@ let
   defaultModel = localModels.${builtins.head (lib.attrNames localModels)};
   cacheDir = "/var/cache/sd-cpp";
 
+  # Map each model-file key to its sd-server flag; a key present in
+  # defaultModel.files emits its flag, so a Flux model (t5xxl), an SDXL
+  # model split into clipL/clipG, and a full checkpoint (model) share one code
+  # path.
+  # NOTE: the pinned sd-cpp CLI takes the clip flags with underscores
+  # (`--clip_l`/`--clip_g`), not hyphens; anything else is rejected with
+  # "unknown argument" at activation.
+  fileFlags = {
+    model = "model";
+    diffusionModel = "diffusion-model";
+    clipL = "clip_l";
+    clipG = "clip_g";
+    t5xxl = "t5xxl";
+    vae = "vae";
+  };
+  # lib.optional (not lib.optionalAttrs): it wraps its element in a list
+  # itself, so the flag is passed bare and absent keys contribute [].
+  # `? ${key}` (interpolated): a bare `? key` would test for an attribute
+  # literally named "key", not the value of key.
+  modelFileFlags = lib.concatLists (
+    map (
+      key:
+      lib.optional (
+        defaultModel.files ? ${key}
+      ) "--${fileFlags.${key}} ${cacheDir}/${defaultModel.files.${key}.file}"
+
+    ) (lib.attrNames fileFlags)
+  );
+
   webui = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     pname = "sdcpp-webui";
     inherit (pkgs.stable-diffusion-cpp) version;
@@ -145,6 +174,8 @@ in
                 partial = "${target}.part";
               in
               ''
+                # Files may carry subpaths (e.g. text_encoders/clip_g.safetensors).
+                mkdir -p ${lib.escapeShellArg (dirOf target)}
                 if ! printf '%s  %s\n' ${lib.escapeShellArg f.sha256} ${lib.escapeShellArg target} | sha256sum --check --status 2>/dev/null; then
                   if [ -f ${lib.escapeShellArg target} ]; then
                     rm -f ${lib.escapeShellArg partial}
@@ -180,6 +211,13 @@ in
         wants = [ "network-online.target" ] ++ tailscaleDeps;
         enableStrictShellChecks = true;
 
+        # sd-cpp-fetch is Type=simple, so ordering cannot wait for its
+        # download. Skip the start while weights are missing; the fetch's
+        # OnSuccess= starts this unit once they are verified.
+        unitConfig.ConditionPathExists = lib.mapAttrsToList (
+          _: f: "${cacheDir}/${f.file}"
+        ) defaultModel.files;
+
         path = [
           pkgs.coreutils
           pkgs.curl
@@ -188,42 +226,47 @@ in
         # Writable HOME for Mesa/RADV Vulkan shader cache under DynamicUser.
         environment.HOME = cacheDir;
 
+        # A dead server must fail the start instead of polling until the timeout.
         postStart = ''
           until curl -fso /dev/null http://${lib.escapeShellArg probeHost}:${toString addresses.services.sd-cpp.port}/v1/models; do
+            kill -0 "$MAINPID"
             sleep 0.2
           done
         '';
 
         serviceConfig = removeAttrs systemdHardening [ "PrivateDevices" ] // {
-          ExecStart = lib.concatStringsSep " " [
-            (lib.getExe' (
-              if cfg.backend == "vulkan" then
-                pkgs.stable-diffusion-cpp.override {
-                  vulkanSupport = true;
-                  rocmSupport = false;
-                }
-              else
-                pkgs.stable-diffusion-cpp.override {
-                  rocmSupport = true;
-                  vulkanSupport = false;
-                }
-            ) "sd-server")
-            "--listen-ip ${cfg.listenAddress}"
-            "--listen-port ${toString addresses.services.sd-cpp.port}"
-            "--serve-html-path ${webui}/index.html"
-            "--backend ${if cfg.backend == "vulkan" then "vulkan0" else "rocm0"}"
-            "--offload-to-cpu"
-            "--flash-attn on"
-            "--vae-tiling"
-            "--diffusion-model ${cacheDir}/${defaultModel.files.diffusionModel.file}"
-            "--t5xxl ${cacheDir}/${defaultModel.files.t5xxl.file}"
-            "--vae ${cacheDir}/${defaultModel.files.vae.file}"
-            "-W ${toString defaultModel.width}"
-            "-H ${toString defaultModel.height}"
-            "--steps ${toString defaultModel.steps}"
-            "--cfg-scale ${defaultModel.cfgScale}"
-            "--sampling-method ${defaultModel.samplingMethod}"
-          ];
+          ExecStart = lib.concatStringsSep " " (
+            [
+              (lib.getExe' (
+                if cfg.backend == "vulkan" then
+                  pkgs.stable-diffusion-cpp.override {
+                    vulkanSupport = true;
+                    rocmSupport = false;
+                  }
+                else
+                  pkgs.stable-diffusion-cpp.override {
+                    rocmSupport = true;
+                    vulkanSupport = false;
+                  }
+              ) "sd-server")
+              "--listen-ip ${cfg.listenAddress}"
+              "--listen-port ${toString addresses.services.sd-cpp.port}"
+              "--serve-html-path ${webui}/index.html"
+              "--backend ${if cfg.backend == "vulkan" then "vulkan0" else "rocm0"}"
+              "--offload-to-cpu"
+              "--flash-attn on"
+              "--vae-tiling"
+            ]
+            ++ modelFileFlags
+            ++ lib.optional (defaultModel ? prediction) "--prediction ${defaultModel.prediction}"
+            ++ [
+              "-W ${toString defaultModel.width}"
+              "-H ${toString defaultModel.height}"
+              "--steps ${toString defaultModel.steps}"
+              "--cfg-scale ${defaultModel.cfgScale}"
+              "--sampling-method ${defaultModel.samplingMethod}"
+            ]
+          );
           CacheDirectory = "sd-cpp";
           DeviceAllow = [ "char-drm rwm" ];
           DynamicUser = true;
