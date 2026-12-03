@@ -15,22 +15,18 @@ let
 
   cfg = config.yi.mtls;
   hostName = config.networking.hostName;
-  monitoringLib = import ./monitoring/lib.nix;
+  monitoringLib = import ../monitoring/lib.nix;
 
   # Canonical list of yifuwuqi services yirukou proxies; it generates both
   # proxy hops. domain/port resolve from allAddresses.hosts.yifuwuqi.services.
   # websockets defaults to true; upstreamLan fronts a backend that cannot bind
   # loopback (container-facing, or the app has no bind option), everything
-  # else is loopback. Every entry sits behind the Authelia gate on yirukou
-  # unless it names an authExempt reason.
+  # else is loopback. Browser auth exemptions live in auth-exemptions.nix.
   proxiedServices = {
     attic = {
       websockets = false;
-      authExempt = "Nix substituters and attic push authenticate with Attic tokens and cannot follow a login redirect";
     };
-    authelia = {
-      authExempt = "the login portal itself: gating it would loop the redirect";
-    };
+    authelia = { };
     bazarr = { };
     cockpit = {
       longTimeouts = true;
@@ -52,7 +48,6 @@ let
     };
     jellyfin = {
       upstreamLan = true;
-      authExempt = "TV and mobile clients authenticate to Jellyfin directly and cannot complete a browser login";
     };
     jellyseerr = {
       upstreamLan = true;
@@ -64,9 +59,7 @@ let
       bodySize = "1G";
       longTimeouts = true;
     };
-    pinepods = {
-      authExempt = "podcast and mobile clients authenticate with Pinepods API keys and cannot complete a browser login";
-    };
+    pinepods = { };
     prowlarr = { };
     qbittorrent = { };
     radarr = { };
@@ -117,6 +110,7 @@ let
     in
     {
       directives = ''
+        satisfy all;
         auth_request ${endpoint};
         auth_request_set $authelia_redirect $upstream_http_location;
         auth_request_set $authelia_user $upstream_http_remote_user;
@@ -153,15 +147,11 @@ let
 
   # nginx inherits neither the certificate nor client verification from the
   # default server sharing a listen socket, so every vhost repeats them.
-  # `verify` selects which peer identity that vhost admits.
-  serverTls =
-    verify:
-    optionalAttrs cfg.enable {
-      addSSL = true;
-      sslCertificate = cfg.serverCert;
-      sslCertificateKey = cfg.serverKey;
-      extraConfig = verify;
-    };
+  serverTls = optionalAttrs cfg.enable {
+    addSSL = true;
+    sslCertificate = cfg.serverCert;
+    sslCertificateKey = cfg.serverKey;
+  };
 
   # One path-prefixed location per registry exporter enabled on this host, so
   # the single ingress port serves them all. The same registry drives the
@@ -200,6 +190,7 @@ let
     in
     {
       default = true;
+      extraConfig = optionalString cfg.enable cfg.machineVerify;
       listen = [
         {
           addr = host.network.lan.ipv4.host;
@@ -214,26 +205,30 @@ let
           "/".return = 404;
         };
     }
-    // serverTls cfg.machineVerify;
+    // serverTls;
 in
 {
   inherit mkMachineVhost mkAuthGate;
 
   # yirukou side: one vhost per domain, all upstreams to the yifuwuqi ingress
   # over mTLS. The ingress routes on the preserved Host header.
-  # recommendedProxySettings (enabled in the nginx-proxy module) already
+  # recommendedProxySettings (enabled in the edge module) already
   # includes the standard Host/X-Real-IP/X-Forwarded-* headers.
   mkRemoteVhosts =
-    { allAddresses, restrictedProxyConfig }:
+    {
+      allAddresses,
+      authGate,
+      restrictedProxyConfig,
+    }:
     let
       host = allAddresses.hosts.yifuwuqi;
-      authGate = mkAuthGate { inherit allAddresses; };
+      exemptions = import ./auth-exemptions.nix allAddresses;
     in
     mapAttrs' (
       name: spec:
       let
         service = resolve host.services name;
-        gated = !(spec ? authExempt);
+        gated = !((exemptions.${service.domain} or { }) ? "/");
       in
       nameValuePair service.domain {
         useACMEHost = allAddresses.baseDomain;
@@ -290,6 +285,11 @@ in
       nameValuePair service.domain (
         {
           inherit listen;
+          extraConfig = ''
+            ${optionalString cfg.enable cfg.serverVerify}
+            allow ${gateway};
+            deny all;
+          '';
           locations."/" = {
             proxyPass = "http://${upstreamAuthority}";
             proxyWebsockets = websockets spec;
@@ -302,12 +302,10 @@ in
               proxy_set_header X-Forwarded-Host $forwarded_host;
               proxy_set_header X-Forwarded-Proto $forwarded_proto;
               ${extraFor spec}
-              allow ${gateway};
-              deny all;
             '';
           };
         }
-        // serverTls cfg.serverVerify
+        // serverTls
       )
     ) proxiedServices
     // {

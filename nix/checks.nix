@@ -117,7 +117,8 @@ let
     ) "hosts running the ai gate ${toString gateHosts} != registry hosts ${toString expected}";
 
   # --- yirukou vhost predicates (proxy-allowlist, auth-gate) ------------------
-  edgeVhosts = self.nixosConfigurations.yirukou.config.services.nginx.virtualHosts;
+  edgeConfig = self.nixosConfigurations.yirukou.config;
+  edgeVhosts = edgeConfig.services.nginx.virtualHosts;
   served =
     loc:
     loc.proxyPass != null
@@ -129,22 +130,25 @@ let
   internal = loc: lib.elem "internal;" (lines loc.extraConfig);
   onMtlsListener =
     vhost: builtins.any (l: l.port == addresses.hosts.yirukou.services.ingress.port) vhost.listen;
+  allowDeny = text: lib.filter (l: lib.hasPrefix "allow " l || lib.hasPrefix "deny " l) (lines text);
 
   # --- proxy-allowlist -------------------------------------------------------
   # Every proxying/file-serving vhost/location enforces restrictedProxyConfig;
   # static `return` test and redirect locations and internal subrequest
   # targets are exempt. The mTLS machine listener is exempt as a whole: its
   # gate is the client certificate, and its location allowlist names the
-  # scraper instead of the LAN. The expected CIDR sequence comes from the
-  # registry (`proxyTrustedCidrs`), the same value nginx-proxy renders.
+  # scraper instead of the LAN. DDR has its own DNS-only client scope.
   proxyAllowlist =
     let
-      expected = map (cidr: "allow ${cidr};") addresses.proxyTrustedCidrs ++ [ "deny all;" ];
-      allowDeny = text: lib.filter (l: lib.hasPrefix "allow " l || lib.hasPrefix "deny " l) (lines text);
       violating = lib.concatMap (
         vname:
         let
           vhost = edgeVhosts.${vname};
+          expected =
+            map (cidr: "allow ${cidr};") (
+              if vname == "_doh-ddr" then addresses.ddrDohTrustedCidrs else addresses.proxyTrustedCidrs
+            )
+            ++ [ "deny all;" ];
         in
         if onMtlsListener vhost then
           [ ]
@@ -161,8 +165,88 @@ let
           ) (lib.attrNames vhost.locations)
       ) (lib.attrNames edgeVhosts);
     in
-    contract "proxy-allowlist" "yirukou" (violating == [ ])
-      "locations whose allow/deny sequence is not exactly the registry proxyTrustedCidrs then deny all: ${toString violating}";
+    contract "proxy-allowlist" "yirukou" (
+      violating == [ ]
+    ) "locations whose allow/deny sequence does not match the registry policy: ${toString violating}";
+
+  ddrDoh =
+    let
+      host = addresses.hosts.yirukou;
+      inherit (host.services) adguardhome;
+      vhost = edgeVhosts._doh-ddr or { };
+      settings = edgeConfig.services.adguardhome.settings;
+      loopback = "127.0.0.1:${toString adguardhome.port}";
+      routes = settings.http.doh.routes or [ ];
+    in
+    contractIssues "ddr-doh" "yirukou" (
+      lib.optional (
+        (settings.http.address or null) != loopback || !(settings.http.doh.insecure_enabled or false)
+      ) "AdGuard must serve proxied DoH on its loopback web listener"
+      ++ lib.optional (
+        !(settings.tls.enabled or false)
+        || !(settings.dns.handle_ddr or false)
+        || (settings.tls.port_https or null) != adguardhome.dohPort
+        || (settings.tls.server_name or null) != (vhost.serverName or null)
+        || (vhost.serverName or null) != "dns.${addresses.baseDomain}"
+      ) "AdGuard must advertise the DNS name and port of the DDR listener"
+      ++ lib.optional (
+        !lib.all (route: lib.elem route routes) [
+          "GET /dns-query"
+          "POST /dns-query"
+        ]
+      ) "AdGuard must serve both GET and POST on /dns-query"
+      ++ lib.optional (
+        !(vhost.onlySSL or false)
+        || !(vhost.http2 or false)
+        || (vhost.useACMEHost or null) != addresses.baseDomain
+        ||
+          map (listener: { inherit (listener) addr port ssl; }) (vhost.listen or [ ]) != [
+            {
+              addr = host.network.lan.ipv4.host;
+              port = adguardhome.dohPort;
+              ssl = true;
+            }
+          ]
+      ) "nginx must serve HTTP/2 with TLS only on the DDR LAN socket"
+      ++ lib.optional (
+        (vhost.root or null) != null
+        ||
+          lib.attrNames (vhost.locations or { }) != [
+            "/"
+            "= /dns-query"
+          ]
+        || (vhost.locations."/".return or null) != 404
+        || (vhost.locations."= /dns-query".proxyPass or null) != "http://${loopback}/dns-query"
+      ) "nginx must proxy only /dns-query on the DDR listener"
+    );
+
+  ingressAllowlist =
+    let
+      inherit (addresses.hosts.yifuwuqi.services.ingress) port;
+      expected = [
+        "allow ${addresses.hosts.yirukou.network.lan.ipv4.host};"
+        "deny all;"
+      ];
+    in
+    contractIssues "ingress-allowlist" "yifuwuqi" (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          vname: vhost:
+          if vname == "_" || !lib.any (listener: listener.port == port) vhost.listen then
+            [ ]
+          else
+            lib.optional (
+              allowDeny vhost.extraConfig != expected
+            ) "${vname} lacks the gateway-only server allowlist"
+            ++ lib.concatLists (
+              lib.mapAttrsToList (
+                lname: loc:
+                lib.optional (allowDeny loc.extraConfig != [ ]) "${vname}/${lname} overrides the server allowlist"
+              ) vhost.locations
+            )
+        ) self.nixosConfigurations.yifuwuqi.config.services.nginx.virtualHosts
+      )
+    );
 
   # --- auth-gate -------------------------------------------------------------
   # Every served yirukou location answers only after Authelia, except the
@@ -172,46 +256,74 @@ let
   # backend's catch-all 200 admit every request.
   authGate =
     let
-      svc = addresses.hosts.yifuwuqi.services;
-      exempt = {
-        ${svc.attic.domain} = [ "/" ];
-        ${svc.authelia.domain} = [ "/" ];
-        ${svc.jellyfin.domain} = [ "/" ];
-        ${svc.pinepods.domain} = [ "/" ];
-        "dns.${addresses.baseDomain}" = [ "/dns-query" ];
-      };
-      gateTarget =
+      ingress = addresses.hosts.yifuwuqi;
+      exempt = import ../modules/services/nginx/auth-exemptions.nix addresses;
+      expectedUpstream = "${
+        if edgeConfig.yi.mtls.enable then "https" else "http"
+      }://${ingress.network.lan.ipv4.host}:${toString ingress.services.ingress.port}/api/authz/auth-request";
+      # Only the single-line directives the generator emits, not arbitrary nginx snippets.
+      directives =
         text:
-        lib.mapNullable (l: lib.removeSuffix ";" (lib.removePrefix "auth_request " l)) (
-          lib.findFirst (lib.hasPrefix "auth_request ") null (lines text)
-        );
+        lib.concatMap (
+          line:
+          let
+            match = builtins.match "([^#;]+);[[:blank:]]*(#.*)?" line;
+          in
+          lib.optional (match != null) (
+            lib.concatStringsSep " " (
+              lib.filter (part: builtins.isString part && part != "") (
+                builtins.split "[[:blank:]]+" (builtins.head match)
+              )
+            )
+          )
+        ) (lib.splitString "\n" text);
       endpointValid =
         vhost: target:
         let
           loc = vhost.locations."= ${target}" or null;
         in
         loc != null
-        && internal loc
-        && lib.hasSuffix "/api/authz/auth-request" (toString loc.proxyPass)
-        && lib.elem "proxy_set_header Host ${svc.authelia.domain};" (lines loc.extraConfig);
-      # Grafana's auth.proxy is the only login it has left, so a gated location
-      # that forgets the header authenticates nobody and cannot be fixed by
-      # logging in: pin the propagation, not just the subrequest.
-      identityForwarded =
-        loc: lib.elem "proxy_set_header Remote-User $authelia_user;" (lines loc.extraConfig);
+        && lib.elem "internal" (directives loc.extraConfig)
+        && loc.proxyPass == expectedUpstream
+        && !loc.recommendedProxySettings
+        && lib.elem "proxy_set_header Host ${ingress.services.authelia.domain}" (
+          directives loc.extraConfig
+        );
       locationIssues =
         vname: vhost: lname:
         let
           loc = vhost.locations.${lname};
-          target = gateTarget loc.extraConfig;
+          label = "${vname}/${lname}";
+          configLines = directives loc.extraConfig;
+          gates = lib.filter (lib.hasPrefix "auth_request ") configLines;
         in
-        if !served loc || internal loc || lib.elem lname (exempt.${vname} or [ ]) then
+        if !served loc || internal loc then
           [ ]
-        else if target == null then
-          [ "${vname}/${lname} is ungated" ]
+        else if (exempt.${vname} or { }) ? ${lname} then
+          lib.optional (
+            gates != [ ] || lib.any (lib.hasPrefix "auth_request ") (directives vhost.extraConfig)
+          ) "${label} is exempt but gated"
+        else if gates == [ ] || gates == [ "auth_request off" ] then
+          [ "${label} is ungated" ]
         else
-          lib.optional (!endpointValid vhost target) "${vname}/${lname} gates through invalid ${target}"
-          ++ lib.optional (!identityForwarded loc) "${vname}/${lname} drops the identity header";
+          lib.optional (
+            lib.length gates != 1
+            || !endpointValid vhost (lib.removePrefix "auth_request " (builtins.head gates))
+          ) "${label} has an invalid Authelia gate"
+          ++ lib.optional (
+            lib.filter (lib.hasPrefix "satisfy ") configLines != [ "satisfy all" ]
+          ) "${label} must require both gates with satisfy all"
+          ++ lib.concatLists (
+            lib.mapAttrsToList
+              (directive: issue: lib.optional (!lib.elem directive configLines) "${label} ${issue}")
+              {
+                "auth_request_set $authelia_user $upstream_http_remote_user" =
+                  "does not capture the Authelia identity";
+                "proxy_set_header Remote-User $authelia_user" = "drops the identity header";
+                "auth_request_set $authelia_redirect $upstream_http_location" = "does not capture the login URL";
+                "error_page 401 =302 $authelia_redirect" = "does not redirect unauthenticated requests";
+              }
+          );
       violating = lib.concatMap (
         vname:
         let
@@ -225,10 +337,17 @@ let
       ) (lib.attrNames edgeVhosts);
       stale = lib.concatLists (
         lib.mapAttrsToList (
-          vname: lnames:
-          lib.optional (
-            !(edgeVhosts ? ${vname}) || !lib.all (l: edgeVhosts.${vname}.locations ? ${l}) lnames
-          ) "exemption ${vname} ${toString lnames} matches no location"
+          vname: locations:
+          lib.concatMap (
+            lname:
+            let
+              vhost = edgeVhosts.${vname} or null;
+              loc = if vhost == null then null else vhost.locations.${lname} or null;
+            in
+            lib.optional (
+              loc == null || onMtlsListener vhost || !served loc || internal loc
+            ) "exemption ${vname}/${lname} matches no served edge location"
+          ) (lib.attrNames locations)
         ) exempt
       );
     in
@@ -479,7 +598,7 @@ let
         "80" = "nginx: the port-80 redirect and hairpin clients";
         "443" = "nginx: the gate itself and the public vhosts";
         "853" = "AdGuard DoT/DoQ: DDR advertises it, and it is the resolver hop";
-        "3443" = "AdGuard DoH: DDR advertises this exact port";
+        "3443" = "nginx DNS-only endpoint: AdGuard advertises this exact port via DDR";
         "24212" = "OpenSSH, the recovery lane (Decision 6)";
       };
       udp = {
@@ -598,6 +717,8 @@ let
     ++ [
       gateCoverage
       proxyAllowlist
+      ddrDoh
+      ingressAllowlist
       authGate
       vhostNaming
       edgeNoTcp

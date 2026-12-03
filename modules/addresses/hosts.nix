@@ -602,6 +602,7 @@ in
           domain = "adguardhome.${baseDomain}";
           port = 3333;
           dnsPort = 53;
+          dohPort = 3443;
           dnsBindHosts = [
             "::1"
             yirukouLanIpv6

@@ -98,7 +98,7 @@ in
     };
 
     rebuilt = {
-      imports = [ ../modules/services/local-ingress.nix ];
+      imports = [ ../modules/services/nginx/local-ingress.nix ];
       # The ingress is mTLS in production; the drill has no service CA or sops
       # keys, and what it verifies is recovery, so it keeps plain HTTP.
       yi.mtls.enable = false;

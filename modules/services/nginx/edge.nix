@@ -8,13 +8,20 @@
 }:
 
 let
-  restrictedProxyConfig = ''
-    ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") allAddresses.proxyTrustedCidrs)}
+  restrictTo = cidrs: ''
+    ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") cidrs)}
     deny all;
   '';
+  restrictedProxyConfig = restrictTo allAddresses.proxyTrustedCidrs;
+  dnsDomain = "dns.${allAddresses.baseDomain}";
+  dohProxy = "http://127.0.0.1:${toString addresses.services.adguardhome.port}/dns-query";
   # Use Cloudflare's public DNS exclusively for ACME propagation since we use Cloudflare DNS-01
   cloudflareIpv4 = lib.filter (ns: !lib.hasInfix ":" ns) addresses.dns.cloudflare;
   acmeResolvers = map (ns: "--dns.resolvers=${ns}:53") cloudflareIpv4;
+  certDomains = [
+    allAddresses.baseDomain
+    allAddresses.legacyDomain
+  ];
   proxyLib = import ./proxy-vhosts.nix { inherit lib config; };
   authGate = proxyLib.mkAuthGate { inherit allAddresses; };
   yitaishi = allAddresses.hosts.yitaishi;
@@ -26,7 +33,7 @@ in
 {
   # `config.yi.mtls` is read while the vhosts are built, so the module that
   # declares it must be in scope here rather than only via another import.
-  imports = [ ./mtls.nix ];
+  imports = [ ../mtls.nix ];
 
   sops.secrets = {
     cloudflare_api_token = { };
@@ -36,23 +43,14 @@ in
     acceptTerms = true;
     defaults.email = allAddresses.email;
 
-    certs."${allAddresses.legacyDomain}" = {
-      domain = "*.${allAddresses.legacyDomain}";
-      extraDomainNames = [ allAddresses.legacyDomain ];
+    certs = lib.genAttrs certDomains (domain: {
+      domain = "*.${domain}";
+      extraDomainNames = [ domain ];
       dnsProvider = "cloudflare";
       environmentFile = config.sops.secrets.cloudflare_api_token.path;
       extraLegoFlags = acmeResolvers;
       group = "nginx";
-    };
-
-    certs."${allAddresses.baseDomain}" = {
-      domain = "*.${allAddresses.baseDomain}";
-      extraDomainNames = [ allAddresses.baseDomain ];
-      dnsProvider = "cloudflare";
-      environmentFile = config.sops.secrets.cloudflare_api_token.path;
-      extraLegoFlags = acmeResolvers;
-      group = "nginx";
-    };
+    });
   };
 
   users.users.adguardhome = {
@@ -62,38 +60,37 @@ in
   };
 
   systemd.services =
-    lib.genAttrs'
-      [
-        allAddresses.baseDomain
-        allAddresses.legacyDomain
-      ]
-      (
-        cert:
-        lib.nameValuePair "acme-${cert}" {
-          # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
-          # via Wants= on every boot, stalling boot for ~80s in serialized lego
-          # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
-          # Wants= while ExecStartPost still triggers initial issuance on a fresh
-          # host. Existing certs, including SAN changes, renew via the daily
-          # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
-          wants = lib.mkForce [ "acme-setup.service" ];
-          serviceConfig.ExecStartPost = lib.mkAfter [
-            "+${
-              lib.getExe (
-                pkgs.writeShellApplication {
-                  name = "acme-bootstrap-${cert}";
-                  runtimeInputs = [ pkgs.systemd ];
-                  text = ''
-                    if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${cert}/acme-success"} ]; then
-                      systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${cert}.service"}
-                    fi
-                  '';
-                }
-              )
-            }"
-          ];
-        }
-      );
+    lib.genAttrs' certDomains (
+      cert:
+      lib.nameValuePair "acme-${cert}" {
+        # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
+        # via Wants= on every boot, stalling boot for ~80s in serialized lego
+        # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
+        # Wants= while ExecStartPost still triggers initial issuance on a fresh
+        # host. Existing certs, including SAN changes, renew via the daily
+        # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
+        wants = lib.mkForce [ "acme-setup.service" ];
+        serviceConfig.ExecStartPost = lib.mkAfter [
+          "+${
+            lib.getExe (
+              pkgs.writeShellApplication {
+                name = "acme-bootstrap-${cert}";
+                runtimeInputs = [ pkgs.systemd ];
+                text = ''
+                  if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${cert}/acme-success"} ]; then
+                    systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${cert}.service"}
+                  fi
+                '';
+              }
+            )
+          }"
+        ];
+      }
+    )
+    // {
+      nginx.after = [ "network-online.target" ];
+      nginx.wants = [ "network-online.target" ];
+    };
 
   services.nginx = {
     enable = true;
@@ -167,12 +164,34 @@ in
       };
 
       # DNS-over-HTTPS Endpoint
-      "dns.${allAddresses.baseDomain}" = {
+      ${dnsDomain} = {
         useACMEHost = allAddresses.baseDomain;
         forceSSL = true;
         locations."/dns-query" = {
-          proxyPass = "http://127.0.0.1:${toString addresses.services.adguardhome.port}/dns-query";
+          proxyPass = dohProxy;
           extraConfig = restrictedProxyConfig;
+        };
+      };
+
+      "_doh-ddr" = {
+        serverName = dnsDomain;
+        useACMEHost = allAddresses.baseDomain;
+        onlySSL = true;
+        http2 = true;
+        listen = [
+          {
+            # AdGuard uses this port on loopback for DDR advertisement.
+            addr = addresses.network.lan.ipv4.host;
+            port = addresses.services.adguardhome.dohPort;
+            ssl = true;
+          }
+        ];
+        locations = {
+          "= /dns-query" = {
+            proxyPass = dohProxy;
+            extraConfig = restrictTo allAddresses.ddrDohTrustedCidrs;
+          };
+          "/".return = 404;
         };
       };
 
@@ -238,6 +257,6 @@ in
       };
 
     }
-    // proxyLib.mkRemoteVhosts { inherit allAddresses restrictedProxyConfig; };
+    // proxyLib.mkRemoteVhosts { inherit allAddresses authGate restrictedProxyConfig; };
   };
 }

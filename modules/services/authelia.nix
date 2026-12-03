@@ -1,5 +1,5 @@
 # Authelia: the one login for every gated vhost. yirukou asks its AuthRequest
-# endpoint before proxying (mkAuthGate in modules/services/proxy-vhosts.nix).
+# endpoint before proxying (mkAuthGate in modules/services/nginx/proxy-vhosts.nix).
 #
 # Pre-deploy: add services/authelia/{storage-encryption-key,session-secret,users/yi}
 # to sops (docs/src/services/secrets.md).

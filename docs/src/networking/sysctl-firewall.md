@@ -110,9 +110,9 @@ Edge hardening:
   exists, because the WANs carry no IPv6 at all.
 - NAT44 masquerades traffic from internal interfaces to WAN; NAT66 is absent
   and there is no IPv6 egress path.
-- `tailscale0` connections to `10.42.0.1` TCP `80`/`443` are source-NATed to
-  `10.42.0.1` by the `yirukou-nat` input chain, so nginx's LAN-only allowlist
-  admits subnet-route Tailnet clients.
+- `tailscale0` connections to `10.42.0.1` TCP `80`/`443`/`3443` are source-NATed
+  to `10.42.0.1` by the `yirukou-nat` input chain, so nginx admits subnet-route
+  Tailnet clients under its LAN allowlist.
 - Plain DNS (TCP/UDP 53) from `br0`, VLAN 42, and `tailscale0` is explicitly
   DNAT-redirected per interface to local AdGuard Home bind addresses unless the
   destination is already a yirukou AGH bind address (IPv4 or the segment ULAs),
@@ -120,8 +120,9 @@ Edge hardening:
   `br0` and `tailscale0`) a yifuwuqi stub listener address.
 - Off-net DoT/DoQ (TCP/UDP 853) and DoH/DoH3 (TCP/UDP 443 to
   `publicDnsResolvers.ipv4`) from those interfaces to WAN are rejected with
-  TCP RST / ICMP port-unreachable. AGH DDR advertises DoH on TCP 3443 (open on
-  LAN/VLAN) and DoQ on 853.
+  TCP RST / ICMP port-unreachable. AdGuard DDR advertises DoH on TCP 3443 and
+  DoQ on 853. nginx serves only `/dns-query` over TLS on `10.42.0.1:3443` for
+  LAN and VLAN 42, then forwards to AdGuard's loopback HTTP listener.
 
 Forwarding behavior:
 

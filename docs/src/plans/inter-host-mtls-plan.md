@@ -50,7 +50,7 @@ left alone.
 | 13  | Image inference        | `yirukou` to `yitaishi:11437`                             | plain HTTP on tailnet | 6b done   |
 
 - Flows 1–3 share one ingress port per host (`services.ingress.port = 24120`)
-  and are built in [proxy-vhosts.nix](../../../modules/services/proxy-vhosts.nix),
+  and are built in [proxy-vhosts.nix](../../../modules/services/nginx/proxy-vhosts.nix),
   [prometheus.nix](../../../modules/services/monitoring/prometheus.nix) and
   [promtail.nix](../../../modules/services/monitoring/promtail.nix) from the
   peer relation in [mtls.nix](../../../modules/services/mtls.nix).
@@ -315,6 +315,11 @@ Two entries deserve their reasons, because both look like candidates:
   TLS and could proxy `/dns-query` to AdGuard, since that vhost already
   exists — so the migration is really "point DDR at nginx", a DNS change with
   its own rollout, not a firewall edit.
+
+  **2026-12-03 follow-up:** nginx terminates TLS on the LAN address at `3443`
+  and proxies only `/dns-query` to AdGuard on loopback. AdGuard still
+  advertises `3443`; `443` remains the separate trusted-LAN DoH endpoint.
+
 - **`11436`/`11437` are not inter-host in the sense of this plan.** They are
   tailnet-only listeners on `yitaishi`, a host outside the peer pair, so
   `mtls.nix`'s two-host `peer` throws there. Fronting them with nginx on
@@ -838,7 +843,7 @@ About +175 Nix lines, net of the listener migrations.
 | [prometheus.nix](../../../modules/services/monitoring/prometheus.nix)                             | +7/-1: probe filter                           |
 | [adguard-exporter/default.nix](../../../modules/services/monitoring/adguard-exporter/default.nix) | +2: loopback-only IP filter                   |
 | [monitoring.nix](../../../modules/addresses/monitoring.nix)                                       | comment only                                  |
-| [proxy-vhosts.nix](../../../modules/services/proxy-vhosts.nix)                                    | none: 6a closed as an exception               |
+| [proxy-vhosts.nix](../../../modules/services/nginx/proxy-vhosts.nix)                              | none: 6a closed as an exception               |
 | [hosts.nix](../../../modules/addresses/hosts.nix)                                                 | +8: their registry entries (6a)               |
 | [yifuwuqi firewall.nix](../../../hosts/yifuwuqi/networking/firewall.nix)                          | none: 6a closed as an exception               |
 | [sd-cpp.nix](../../../modules/services/ai/sd-cpp.nix)                                             | +20: `allowedClients`, bound-address probe    |

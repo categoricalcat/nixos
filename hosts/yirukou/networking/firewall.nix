@@ -32,6 +32,7 @@ let
   nginxTcpPorts = [
     config.services.nginx.defaultHTTPListenPort
     config.services.nginx.defaultSSLListenPort
+    addresses.services.adguardhome.dohPort
   ];
   lanTcpPorts = [
     53
@@ -39,12 +40,11 @@ let
   ++ nginxTcpPorts
   ++ [
     853
-    3443 # AGH DoH (DDR advertises port_https, not nginx 443)
   ];
   untrustedTcpPorts = [
     53
     853
-    3443 # AGH DoH (DDR advertises port_https, not nginx 443)
+    addresses.services.adguardhome.dohPort
   ];
   internalUdpPorts = [
     53

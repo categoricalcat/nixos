@@ -85,7 +85,7 @@ the `resolver-path` contract in `nix/checks.nix` pins all three.
 - **Encrypted DNS Endpoints**:
   - DNS-over-TLS (DoT): Port `853` on `dns.aset.love` (manual clients; AGH DDR omits DoT without IP SANs on the ACME cert)
   - DNS-over-QUIC (DoQ): Port `853` on `dns.aset.love`
-  - DNS-over-HTTPS (DoH): Port `3443` (what DDR advertises) and nginx `https://dns.aset.love/dns-query` on 443
+  - DNS-over-HTTPS (DoH): nginx terminates TLS on `443` for the trusted LAN and accepts both `/dns-query` and `/dns-query/<ClientID>`. The DDR listener on `3443` binds only the IPv4 address returned for `dns.aset.love` and accepts only exact `/dns-query`, for the LAN and VLAN 42. Both listeners forward HTTP to AdGuard on loopback. AdGuard's own HTTPS listener is loopback-only; its configured port is what DDR advertises.
 - **DDR**: `dns.handle_ddr = true`. AGH answers SVCB for `_dns.resolver.arpa` with target `dns.aset.love` (DoH `:3443`, DoQ `:853`). The `:53` intercept still delivers those queries to AGH. Unbound does not serve this name. There is no DNR (Kea stays DHCPv4-only; RA is RDNSS only).
 - **Upstream Forwarding**: Queries prefer local Unbound at `[::1]:5335` with
   `127.0.0.1:5335` retained as fallback. Bootstrap and local PTR upstreams list
@@ -109,9 +109,9 @@ the `resolver-path` contract in `nix/checks.nix` pins all three.
 
 ______________________________________________________________________
 
-## 2. Nginx Ingress Reverse Proxy (`modules/services/nginx-proxy.nix`)
+## 2. Nginx Ingress Reverse Proxy (`modules/services/nginx/edge.nix`)
 
-`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One canonical service list in `modules/services/proxy-vhosts.nix` generates both proxy hops. Services on other mesh hosts use explicit Tailscale upstreams.
+`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One canonical service list in `modules/services/nginx/proxy-vhosts.nix` generates both proxy hops. Services on other mesh hosts use explicit Tailscale upstreams.
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
@@ -138,7 +138,7 @@ Every service hostname is its registry key (`<key>.aset.love`); the `vhost-namin
 
 A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 redirect listener) answers unmatched `Host` headers with `404 unknown host`. Without it, nginx falls back to the alphabetically-first vhost (`adguardhome.aset.love`) and unknown subdomains render the AdGuard UI.
 
-`yifuwuqi`'s local ingress (`modules/services/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyfin, jellyseerr, homepage, lidarr — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
+`yifuwuqi`'s local ingress (`modules/services/nginx/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyfin, jellyseerr, homepage, lidarr — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
 
 `sd-cpp.aset.love` bypasses the `yifuwuqi` ingress because its backend runs on `yitaishi`; yirukou proxies directly to the backend's Tailscale-only listener.
 
@@ -150,17 +150,17 @@ A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 red
 
 ### 2.2 Access Control & Security
 
-- `restrictedProxyConfig`: Injects explicit CIDR allow directives for the trusted LAN (IPv4 `10.42.0.0/24` and IPv6 `fd75:c55f:6d19:1::/64`), followed by `deny all;`. Enforced across all internal reverse-proxied virtual hosts on `yirukou` to ensure untrusted VLAN, overlay, and external networks cannot reach the proxy. Tailnet clients reach them through `yirukou`'s subnet route, SNAT'd to `10.42.0.1`. On `yifuwuqi` the local-ingress vhosts independently `allow` only `yirukou`'s LAN address (`10.42.0.1`) and `deny all`, so a direct peer that bypasses the gateway gets no backend access.
+- `restrictedProxyConfig` allows only the trusted LAN (IPv4 `10.42.0.0/24` and IPv6 `fd75:c55f:6d19:1::/64`) on `yirukou`'s proxied and file-serving locations. Tailnet clients reach them through `yirukou`'s subnet route, SNAT'd to `10.42.0.1`. On `yifuwuqi`, app vhosts allow only the gateway's LAN IP at server scope. All their locations, including `/theme-fonts/`, inherit that rule; `ingress-allowlist` rejects location overrides. The default machine vhost keeps its own policy.
 - WebSocket proxying (`proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";`) enabled per-service on both hops (defaults on; disabled for attic, docs, forgejo, and searxng which do not use WebSockets).
 
 ### 2.2.1 Authelia Gate (forward auth)
 
-Inside the LAN allowlist, every browser-facing location on `yirukou` also asks Authelia before it proxies (`mkAuthGate` in `modules/services/proxy-vhosts.nix`). The gate is the only login for services without one of their own.
+Inside the LAN allowlist, every browser-facing location on `yirukou` also asks Authelia before it proxies (`mkAuthGate` in `modules/services/nginx/proxy-vhosts.nix`). The gate is the only login for services without one of their own.
 
 - Each gated location carries `auth_request /authelia-check;`. That internal location sends a body-less subrequest over the same mTLS hop to the `yifuwuqi` ingress with `Host: authelia.aset.love`, `X-Original-URL` and `X-Original-Method`, and Authelia's `/api/authz/auth-request` endpoint judges the session cookie. Client `Authorization` headers are dropped from the subrequest: they belong to the backend's protocol.
-- `2xx` proxies the request with `Remote-User` set to the Authelia user. `401` becomes a `302` to the `Location` Authelia returns: the portal, with the original URL encoded in `rd`. Anything else, including Authelia being down, fails closed with `500`.
+- `2xx` proxies the request with `Remote-User` set to the Authelia user. `401` becomes a `302` to the `Location` Authelia returns: the portal, with the original URL encoded in `rd`. `403` stays `403`; unexpected auth responses and upstream failures fail closed with `500`.
 - One session cookie covers `aset.love`, so one login (password + TOTP; `access_control.default_policy = two_factor`) opens every gated host.
-- Exemptions are named, never accidental: a `proxiedServices` entry carries an `authExempt` reason (`attic`, `authelia`, `jellyfin`, `pinepods`), and `dns.aset.love/dns-query` is a machine protocol. The `auth-gate` contract fails evaluation if any other served location lacks the gate, or if a gate's subrequest target is not that internal Authelia endpoint. Under any other `Host` the ingress would ask the backend itself, and a single-page app's catch-all `200` would admit every request.
+- Exemptions and their reasons live in `modules/services/nginx/auth-exemptions.nix`. The `auth-gate` contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
 - The `yifuwuqi` ingress is not gated a second time: it admits only the `yirukou-client` certificate, so every browser request already crossed the gate.
 - Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate.
 - OpenCode cannot run without a password, so the ingress presents it: `opencode-ingress-credential.service` renders `proxy_set_header Authorization "Basic …"` from `passwords/opencode` into `/run/opencode-ingress-credential/`, which the opencode location includes by glob.
@@ -201,9 +201,9 @@ ______________________________________________________________________
 - `modules/services/adguardhome.nix`
 - `modules/services/unbound.nix`
 - `modules/services/valkey.nix`
-- `modules/services/nginx-proxy.nix`
-- `modules/services/proxy-vhosts.nix`
-- `modules/services/local-ingress.nix`
+- `modules/services/nginx/edge.nix`
+- `modules/services/nginx/proxy-vhosts.nix`
+- `modules/services/nginx/local-ingress.nix`
 - `modules/services/authelia.nix`
 - `modules/services/cloudflared.nix`
 - `modules/addresses.nix`

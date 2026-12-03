@@ -51,7 +51,7 @@ What adopting it here would involve, per service:
 - **Secrets**: sops-nix defaults land at `/run/secrets/…` (e.g. `modules/services/authelia.nix:56`); the chroot has no `/run`, so each confined unit needs its secret files bound read-only.
 - **/etc**: nothing is mounted; most services need at least `passwd`/`group`/`nsswitch.conf`/`resolv.conf`/`hosts`/`ssl/certs` bound in. A small shared helper (the post author built `lantian.harden.*` for exactly this) would keep per-service config thin.
 - **Poor candidates, matching the post's own exemption list:** `podman`/`docker-*` units (the container runtime needs namespaces and real /dev — already `exempt` in `modules/hardening.nix:110`), and the Vulkan GPU units `llama-cpp`/`sd-cpp` which already minus `PrivateDevices` for the DRM render node (`modules/hardening.nix:27-30`); `chroot` + `PrivateUsers` + DRM is untested territory and a reasonable `confine = false` with a recorded reason.
-- **Highest-value first:** nginx. Two units serve traffic today — the WAN edge on yirukou (`modules/services/nginx-proxy.nix:102`, the TLS terminator for every vhost) and the LAN ingress on yifuwuqi (`modules/services/local-ingress.nix:17`). Confining the edge unit would need the acme cert dirs (`/var/lib/acme`), log dirs, and `resolv.conf` bound in.
+- **Highest-value first:** nginx. Two units serve traffic today — the WAN edge on yirukou (`modules/services/nginx/edge.nix:102`, the TLS terminator for every vhost) and the LAN ingress on yifuwuqi (`modules/services/nginx/local-ingress.nix:17`). Confining the edge unit would need the acme cert dirs (`/var/lib/acme`), log dirs, and `resolv.conf` bound in.
 
 ## 7. What this fleet already does beyond the post
 

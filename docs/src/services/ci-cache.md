@@ -27,7 +27,7 @@ say "update the address" or "change the public key", here is where each value li
 | Forgejo Actions runner           | `modules/services/forgejo-runner.nix`                                         |
 | Attic server                     | `modules/services/attic/server.nix`                                           |
 | Attic closure keeper             | `modules/services/attic/closure-keeper.nix`                                   |
-| Reverse proxy (nginx)            | `modules/services/nginx-proxy.nix`                                            |
+| Reverse proxy (nginx)            | `modules/services/nginx/edge.nix`                                             |
 | Cache substituter + public key   | `modules/services/attic/client.nix` (imported via `modules/nix-settings.nix`) |
 
 After deployment the endpoints resolve as:

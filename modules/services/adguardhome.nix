@@ -9,6 +9,7 @@
 
 let
   inherit (allAddresses) baseDomain legacyDomain;
+  hasCertificate = config.security.acme.certs ? ${baseDomain};
   yirukouLan = allAddresses.hosts.yirukou.network.lan.ipv4.host;
   yifuwuqi = allAddresses.hosts.yifuwuqi;
   yifuwuqiLan = yifuwuqi.network.lan.ipv4.host;
@@ -42,6 +43,16 @@ in
           toString allAddresses.hosts.${config.networking.hostName}.services.adguardhome.port
         }";
         session_ttl = "12h";
+        doh = lib.mkIf hasCertificate {
+          # nginx terminates TLS before forwarding to the loopback web listener.
+          insecure_enabled = true;
+          routes = [
+            "GET /dns-query"
+            "POST /dns-query"
+            "GET /dns-query/{ClientID}"
+            "POST /dns-query/{ClientID}"
+          ];
+        };
       };
 
       dns = {
@@ -191,10 +202,10 @@ in
 
       user_rules = [ "||api.miwifi.com^" ];
 
-      tls = lib.mkIf (config.security.acme.certs ? "${baseDomain}") {
+      tls = lib.mkIf hasCertificate {
         enabled = true;
         server_name = "dns.${baseDomain}";
-        port_https = 3443;
+        port_https = addresses.services.adguardhome.dohPort;
         port_dns_over_tls = 853;
         port_dns_over_quic = 853;
 
@@ -204,7 +215,6 @@ in
 
         # Enable all secure DNS protocols
         serve_plain_dns = true;
-        allow_unencrypted_doh = true;
         strict_sni_check = false;
       };
 

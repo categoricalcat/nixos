@@ -517,14 +517,8 @@ in
       };
     };
 
-    # Same peer allow as the local-ingress proxy location: only yirukou
-    # reaches this vhost. local() skips the download when the face is installed.
-    services.nginx.virtualHosts.${yifuwuqiSt.domain}.locations."/theme-fonts/" = {
-      alias = "${mapleMono.package}/share/fonts/truetype/";
-      extraConfig = ''
-        allow ${allAddresses.hosts.yirukou.network.lan.ipv4.host};
-        deny all;
-      '';
-    };
+    # local() skips the download when the face is installed.
+    services.nginx.virtualHosts.${yifuwuqiSt.domain}.locations."/theme-fonts/".alias =
+      "${mapleMono.package}/share/fonts/truetype/";
   };
 }

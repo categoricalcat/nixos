@@ -27,11 +27,15 @@ in
 
   # Networks admitted to yirukou's proxy. Tailnet clients are deliberately
   # absent: they arrive through the subnet route SNAT'd to the LAN address.
-  # nginx-proxy renders this list and nix/checks.nix pins it, so the policy
-  # lives here instead of being copied into both.
   proxyTrustedCidrs = [
     hosts.yirukou.network.lan.ipv4.cidr
     hosts.yirukou.network.lan.ipv6.cidr
+  ];
+
+  # DDR is advertised to IPv4 clients on both the LAN and VLAN 42.
+  ddrDohTrustedCidrs = [
+    hosts.yirukou.network.lan.ipv4.cidr
+    hosts.yirukou.network.untrusted.ipv4.cidr
   ];
 
   monitoring = import ./addresses/monitoring.nix { inherit hosts; };

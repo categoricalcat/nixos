@@ -7,7 +7,7 @@
     ../../modules/services/adguardhome.nix
     ../../modules/services/unbound.nix
     ../../modules/services/valkey.nix
-    ../../modules/services/nginx-proxy.nix
+    ../../modules/services/nginx/edge.nix
     # ../../modules/services/monitoring/netdata.nix
     ../../modules/services/monitoring/exporters.nix
     ../../modules/services/monitoring/promtail.nix
