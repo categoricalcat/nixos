@@ -8,6 +8,7 @@
 }:
 
 let
+  inherit (allAddresses) baseDomain;
   restrictTo = cidrs: ''
     ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") cidrs)}
     deny all;
@@ -18,10 +19,6 @@ let
   # Use Cloudflare's public DNS exclusively for ACME propagation since we use Cloudflare DNS-01
   cloudflareIpv4 = lib.filter (ns: !lib.hasInfix ":" ns) addresses.dns.cloudflare;
   acmeResolvers = map (ns: "--dns.resolvers=${ns}:53") cloudflareIpv4;
-  certDomains = [
-    allAddresses.baseDomain
-    allAddresses.legacyDomain
-  ];
   proxyLib = import ./proxy-vhosts.nix { inherit lib config; };
   authGate = proxyLib.mkAuthGate { inherit allAddresses; };
   yitaishi = allAddresses.hosts.yitaishi;
@@ -43,14 +40,14 @@ in
     acceptTerms = true;
     defaults.email = allAddresses.email;
 
-    certs = lib.genAttrs certDomains (domain: {
-      domain = "*.${domain}";
-      extraDomainNames = [ domain ];
+    certs.${baseDomain} = {
+      domain = "*.${baseDomain}";
+      extraDomainNames = [ baseDomain ];
       dnsProvider = "cloudflare";
       environmentFile = config.sops.secrets.cloudflare_api_token.path;
       extraLegoFlags = acmeResolvers;
       group = "nginx";
-    });
+    };
   };
 
   users.users.adguardhome = {
@@ -59,38 +56,34 @@ in
     group = "nginx";
   };
 
-  systemd.services =
-    lib.genAttrs' certDomains (
-      cert:
-      lib.nameValuePair "acme-${cert}" {
-        # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
-        # via Wants= on every boot, stalling boot for ~80s in serialized lego
-        # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
-        # Wants= while ExecStartPost still triggers initial issuance on a fresh
-        # host. Existing certs, including SAN changes, renew via the daily
-        # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
-        wants = lib.mkForce [ "acme-setup.service" ];
-        serviceConfig.ExecStartPost = lib.mkAfter [
-          "+${
-            lib.getExe (
-              pkgs.writeShellApplication {
-                name = "acme-bootstrap-${cert}";
-                runtimeInputs = [ pkgs.systemd ];
-                text = ''
-                  if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${cert}/acme-success"} ]; then
-                    systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${cert}.service"}
-                  fi
-                '';
-              }
-            )
-          }"
-        ];
-      }
-    )
-    // {
-      nginx.after = [ "network-online.target" ];
-      nginx.wants = [ "network-online.target" ];
+  systemd.services = {
+    "acme-${baseDomain}" = {
+      # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
+      # via Wants= on every boot, stalling boot for ~80s in serialized lego
+      # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
+      # Wants= while ExecStartPost still triggers initial issuance on a fresh
+      # host. Existing certs, including SAN changes, renew via the daily
+      # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
+      wants = lib.mkForce [ "acme-setup.service" ];
+      serviceConfig.ExecStartPost = lib.mkAfter [
+        "+${
+          lib.getExe (
+            pkgs.writeShellApplication {
+              name = "acme-bootstrap-${baseDomain}";
+              runtimeInputs = [ pkgs.systemd ];
+              text = ''
+                if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${baseDomain}/acme-success"} ]; then
+                  systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${baseDomain}.service"}
+                fi
+              '';
+            }
+          )
+        }"
+      ];
     };
+    nginx.after = [ "network-online.target" ];
+    nginx.wants = [ "network-online.target" ];
+  };
 
   services.nginx = {
     enable = true;
@@ -238,24 +231,6 @@ in
           };
         };
       };
-
-      # Legacy domain redirects
-      "${allAddresses.legacyDomain}" = {
-        useACMEHost = allAddresses.legacyDomain;
-        forceSSL = true;
-        locations."/" = {
-          return = "301 https://${allAddresses.baseDomain}$request_uri";
-        };
-      };
-
-      "~^(?<sub>.+)\\.${lib.replaceStrings [ "." ] [ "\\." ] allAddresses.legacyDomain}$" = {
-        useACMEHost = allAddresses.legacyDomain;
-        forceSSL = true;
-        locations."/" = {
-          return = "301 https://$sub.${allAddresses.baseDomain}$request_uri";
-        };
-      };
-
     }
     // proxyLib.mkRemoteVhosts { inherit allAddresses authGate restrictedProxyConfig; };
   };

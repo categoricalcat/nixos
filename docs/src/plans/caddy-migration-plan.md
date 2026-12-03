@@ -8,14 +8,17 @@ Test whether Caddy can replace the nginx browser edge with less configuration to
 
 ## Current state
 
-`yirukou` serves browser TLS and Authelia, and both hosts serve machine endpoints over mTLS. The app ingress on `yifuwuqi` routes by HTTP `Host`, independently of the TLS peer name, and requires the gateway's client certificate subject and LAN address. See [DNS and proxy](../services/dns-and-proxy.md).
+`yirukou` serves browser TLS, forwards Authelia requests, and terminates DoH on 443 and 3443. Both hosts serve machine endpoints over mTLS on 24120. The app ingress on `yifuwuqi` routes by HTTP `Host`, independently of the TLS peer name, and requires the gateway's client certificate subject and LAN address. See [DNS and proxy](../services/dns-and-proxy.md).
+
+Research (2026-12-03) mapped every nginx mechanism to Caddy 2.11.9 against primary docs, the actual nixpkgs binary and loopback probes; see the [research handoff](caddy-research-handoff.md) for the confirmed/corrected per-host mappings. No prototype or live change yet.
 
 ## Decisions
 
-- Start with a disposable Caddy edge and keep both real nginx instances in place. Keep NixOS ACME and its certificate consumers. The [NixOS Caddy integration](https://search.nixos.org/options?show=services.caddy.virtualHosts.%3Cname%3E.useACMEHost) can reference existing certs; verify access and reload behavior for both Caddy and AdGuard before any cutover.
+- Start with a disposable Caddy edge and keep both real nginx instances in place. Keep NixOS ACME and its certificate consumers. The [NixOS Caddy integration](https://search.nixos.org/options?show=services.caddy.virtualHosts.%3Cname%3E.useACMEHost) can reference existing certs; verify certificate chain delivery, file access, and renewal reloads for Caddy and the remaining Nginx and AdGuard consumers. Verify Caddy can own 80/443/3443 while leaving the Nginx machine listener on 24120 untouched.
 - Use Authelia's [Caddy integration](https://www.authelia.com/integration/proxies/caddy/) and `/api/authz/forward-auth`. The browser still needs a login redirect, but Caddy does not need nginx's `401`-to-`302` rewrite: it passes through [Authelia's status and redirect](https://www.authelia.com/integration/proxies/introduction/#response-statuses). Verify browser return URLs, non-GET and XHR status differences, auth outages, and that application authorization headers stay with the backend.
 - Keep peer verification and route selection separate. [Caddy 2.11 sets HTTPS upstream `Host` to the upstream address by default](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#https). Set app and auth `Host` deliberately while verifying the ingress certificate as `yifuwuqi.lan`.
 - Do not assume a literal nginx-to-Caddy ingress translation works. [Caddy enables strict SNI/Host matching by default with client authentication](https://caddyserver.com/docs/caddyfile/options#strict-sni-host). Keep it enabled. A full migration must demonstrate matching SNI and Host and route using per-app names or another authenticated routing key. Keep the CA check and app peer subject policy; a [leaf pin](https://caddyserver.com/docs/caddyfile/directives/tls#verifiers) changes certificate rotation semantics.
+- Treat Caddy's default directive order as part of the contract. Access checks written as bare `respond` run after `forward_auth` and `handle`; keep nginx's access → auth → content sequence in a `route` block (or inside each `handle`) so a handled path cannot bypass it. `respond` takes the body before the status: `respond "text" 403`.
 
 ## Phases
 
@@ -69,7 +72,9 @@ authelia.example.test {
 }
 ```
 
-- [ ] (AI) Run `caddy adapt --config Caddyfile --adapter caddyfile --pretty` and `caddy validate --config Caddyfile --adapter caddyfile` with the locked package. Verify redirect and auth failure behavior, client IP and identity forwarding, upstream Host and SNI, and that exempt routes still enforce LAN access. Add coverage for static and WebSocket GoAccess paths, upload/body limits, timeouts, streaming, legacy redirects, and unknown-host handling before recommending migration.
+- [ ] (AI) Run `caddy adapt --config Caddyfile --adapter caddyfile --pretty` and `caddy validate --config Caddyfile --adapter caddyfile` with the locked package. Compare redirect and auth failure behavior, client IP, upstream Host and SNI, and auth identity forwarding. Verify a client-supplied `Remote-User` never reaches a gated backend, including when a `2xx` auth response omits it. Check that exempt routes still enforce their IP allowlists.
+- [ ] (AI) Verify DoH with GET and POST DNS wire queries on both ports: 443 accepts `/dns-query` and `/dns-query/<ClientID>` from the trusted LAN; 3443 listens only on the DDR LAN socket, negotiates `h2`, accepts exact `/dns-query` from the LAN and VLAN 42, and returns `404` for other paths. Check the advertised SVCB target, port, and ALPN against the working listener.
+- [ ] (AI) Check static and WebSocket GoAccess paths, upload/body limits, timeouts, streaming, and unknown-host handling. Confirm Prometheus scrapes and Vector's Loki writes still work over mTLS with the edge and machine listeners split.
 
 ### 2. Measure a complete replacement
 
@@ -110,3 +115,5 @@ Prototype → compare behavior and maintained diff → decide whether to open a 
 
 - Does a complete prototype materially reduce maintained code and integration work?
 - Is an authenticated path-based hop simpler than preserving app Host with separate SNI/SANs?
+- Which nginx effective behaviours are intentional? Proxy timeouts are 60 s on both hosts today (the `1d`/`1h` values are dead under the recommended include); Caddy defaults to no timeout, so either preserve 60 s or restore the intent.
+- Is Caddy's native `/metrics` wanted (it requires keeping the admin API on loopback), or is `admin off` preferred?

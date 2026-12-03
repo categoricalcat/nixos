@@ -2,7 +2,6 @@
 # address sets. Consumed via modules/addresses.nix.
 let
   baseDomain = "aset.love";
-  legacyDomain = "fufu.land";
   email = "catufuzgu@gmail.com";
 
   sharedDnsUpstreams = {
@@ -81,7 +80,6 @@ in
 {
   inherit
     baseDomain
-    legacyDomain
     email
     sharedDnsUpstreams
     ;

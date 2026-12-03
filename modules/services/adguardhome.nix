@@ -8,7 +8,7 @@
 }:
 
 let
-  inherit (allAddresses) baseDomain legacyDomain;
+  inherit (allAddresses) baseDomain;
   hasCertificate = config.security.acme.certs ? ${baseDomain};
   yirukouLan = allAddresses.hosts.yirukou.network.lan.ipv4.host;
   yifuwuqi = allAddresses.hosts.yifuwuqi;
@@ -129,26 +129,6 @@ in
         blocked_response_ttl = 60;
 
         rewrites = [
-          {
-            domain = "smb.${legacyDomain}";
-            answer = yifuwuqiLan;
-            enabled = true;
-          }
-          {
-            domain = "ssh.${legacyDomain}";
-            answer = yifuwuqiLan;
-            enabled = true;
-          }
-          {
-            domain = "*.${legacyDomain}";
-            answer = yirukouLan;
-            enabled = true;
-          }
-          {
-            domain = legacyDomain;
-            answer = yirukouLan;
-            enabled = true;
-          }
           {
             domain = "smb.${baseDomain}";
             answer = yifuwuqiLan;
