@@ -43,7 +43,7 @@
     packages =
       (with pkgs; [
         bun
-        nodejs
+        nodejs_26
 
         sshfs
       ])

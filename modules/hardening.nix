@@ -22,7 +22,7 @@ let
       "MemoryDenyWriteExecute"
       "SystemCallFilter"
     ];
-    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/seerr.nix, modules/services/ai/sillytavern.nix)";
+    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/reconcile.nix, packages/arr/seerr.nix, modules/services/ai/sillytavern.nix)";
   };
   agentMinus = {
     minus = [
@@ -100,7 +100,7 @@ in
       lidarr = servarrMinus;
       readarr = servarrMinus;
       prowlarr = servarrMinus;
-      arr-reconcile = { };
+      arr-reconcile = nodeMinus;
       seerr = nodeMinus;
       llama-cpp = gpuMinus;
       llama-cpp-idle-unload = { };

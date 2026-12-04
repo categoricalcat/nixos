@@ -3,11 +3,13 @@
   buildNpmPackage,
   fetchNpmDeps,
   makeWrapper,
-  nodejs,
+  nodejs_26,
 }:
 buildNpmPackage {
   pname = "eslint-env";
   version = "1.0.0";
+
+  nodejs = nodejs_26;
 
   # Update dependencies (from the devshell; commit first so the flake's git
   # filter sees the files):
@@ -54,7 +56,7 @@ buildNpmPackage {
     # The config must sit at the package root next to node_modules: its
     # plugin imports resolve relative to its own directory.
     install -Dm644 eslint.config.js $out/lib/eslint-env/eslint.config.js
-    makeWrapper ${lib.getExe nodejs} $out/bin/eslint \
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/eslint \
       --add-flags "$out/lib/eslint-env/node_modules/eslint/bin/eslint.js" \
       --add-flags "--config $out/lib/eslint-env/eslint.config.js"
     runHook postInstall

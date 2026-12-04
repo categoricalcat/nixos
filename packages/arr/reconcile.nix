@@ -83,7 +83,11 @@ in
         arrTargets
         cfg.package
       ];
-      serviceConfig = cfg.systemdHardening // {
+      # Node.js JIT needs writable executable mappings, and its fs layer
+      # chowns (@chown sits outside @system-service; same exception as
+      # packages/arr/seerr.nix and the servarr units).
+      serviceConfig = removeAttrs cfg.systemdHardening [ "MemoryDenyWriteExecute" ] // {
+        SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
         Type = "oneshot";
         # switch-to-configuration only restarts active units; keep active so
         # restartTriggers and sops restartUnits re-run reconciliation.

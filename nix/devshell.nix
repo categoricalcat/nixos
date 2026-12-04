@@ -295,19 +295,29 @@
 
       defaultShell = nxdShell.overrideAttrs (old: {
         shellHook = ''
-          # Only install git hooks and firecrawl-mcp node_modules inside this
-          # repo's own root, never when entering `default` from outside.
+          # Only install git hooks and the TypeScript packages' node_modules
+          # inside this repo's own root, never when entering `default` from
+          # outside.
           hook_root=$PWD
           while [ "$hook_root" != / ] && [ ! -e "$hook_root/flake.nix" ]; do
             hook_root=$(dirname "$hook_root")
           done
-          if [ -f "$hook_root/flake.nix" ] && [ -f "$hook_root/nix/git-hooks.nix" ] && [ -d "$hook_root/packages/firecrawl-mcp" ]; then
+          if [ -f "$hook_root/flake.nix" ] && [ -f "$hook_root/nix/git-hooks.nix" ]; then
             if [ "$(${lib.getExe pkgs.git} rev-parse --show-toplevel 2>/dev/null || true)" = "$hook_root" ]; then
               ${config.pre-commit.installationScript}
             fi
-            if [ ! -e "$hook_root/packages/firecrawl-mcp/node_modules" ] || [ -L "$hook_root/packages/firecrawl-mcp/node_modules" ]; then
-              ln -sfn ${config.packages.firecrawl-mcp.nodeModules}/node_modules "$hook_root/packages/firecrawl-mcp/node_modules"
-            fi
+            for pkg in firecrawl-mcp arr; do
+              if [ -d "$hook_root/packages/$pkg" ] && { [ ! -e "$hook_root/packages/$pkg/node_modules" ] || [ -L "$hook_root/packages/$pkg/node_modules" ]; }; then
+                ln -sfn ${
+                  import ./node-types.nix {
+                    inherit (pkgs)
+                      fetchurl
+                      stdenv
+                      ;
+                  }
+                }/node_modules "$hook_root/packages/$pkg/node_modules"
+              fi
+            done
           fi
           unset hook_root
           ${old.shellHook}

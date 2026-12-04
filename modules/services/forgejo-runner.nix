@@ -78,7 +78,7 @@ in
         gnugrep
         gnused
         jq
-        nodejs
+        nodejs_26
         openssh
         util-linux
         dix

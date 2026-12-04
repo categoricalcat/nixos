@@ -1,138 +1,87 @@
 {
   lib,
   stdenv,
-  bash,
-  coreutils,
-  diffutils,
-  formats,
-  jq,
+  fetchurl,
   makeWrapper,
-  python3,
-  shellcheck,
+  nodejs_26,
+  typescript,
 }:
 
 let
-  jsonFormat = formats.json { };
-
-  arrTestTargets = jsonFormat.generate "arr-reconcile-test-targets.json" {
-    prowlarrUrl = "http://127.0.0.1:24696";
-    prowlarrDomain = "prowlarr.example.invalid";
-    flaresolverrUrl = "http://127.0.0.1:24191/";
-    torrentIndexer = {
-      name = "Torrent-Indexer BR";
-      definitionName = "torrent-indexer";
-    };
-    qbittorrent = {
-      host = "127.0.0.1";
-      port = 24080;
-      useSsl = false;
-      urlBase = "";
-    };
-    apps = {
-      radarr = {
-        url = "http://127.0.0.1:24878";
-        apiVersion = "v3";
-        rootFolder = "/persist/media/movies";
-      };
-      sonarr = {
-        url = "http://127.0.0.1:24989";
-        apiVersion = "v3";
-        rootFolder = "/persist/media/tv";
-      };
-      readarr = {
-        url = "http://127.0.0.1:24787";
-        apiVersion = "v1";
-        rootFolder = "/persist/media/books";
-      };
-      lidarr = {
-        url = "http://10.42.0.2:24686";
-        apiVersion = "v1";
-        rootFolder = "/persist/media/music";
-        categoryField = "musicCategory";
-        category = "music";
-      };
-    };
-  };
-
-  seerrTestTargets = jsonFormat.generate "seerr-settings-overlay-test-targets.json" {
-    radarr = {
-      hostname = "127.0.0.1";
-      port = 24878;
-      useSsl = false;
-      baseUrl = "";
-    };
-    sonarr = {
-      hostname = "127.0.0.1";
-      port = 24989;
-      useSsl = false;
-      baseUrl = "";
-    };
-    jellyfin = {
-      ip = "127.0.0.1";
-      port = 24096;
-      useSsl = false;
-      urlBase = "";
-    };
+  # Vendored @types/node + undici-types tree, shared with packages/firecrawl-mcp
+  # and the devshell (nix/node-types.nix); dev-time types only, nothing is
+  # installed at runtime.
+  nodeModules = import ../../nix/node-types.nix {
+    inherit
+      fetchurl
+      stdenv
+      ;
   };
 in
 stdenv.mkDerivation {
   pname = "arr";
   version = "0.1.0";
 
+  # Only the build inputs, so editing default.nix never changes the store hash.
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
-      ./arr-reconcile.py
-      ./arr-reconcile-test.py
-      ./seerr-settings-overlay.sh
-      ./seerr-settings-overlay-test.sh
+      (lib.fileset.fileFilter (file: file.hasExt "ts") ./.)
+      ./package.json
+      ./tsconfig.json
     ];
   };
 
   strictDeps = true;
 
-  nativeBuildInputs = [ makeWrapper ];
-  buildInputs = [ bash ];
-  nativeCheckInputs = [ shellcheck ];
-  nativeInstallCheckInputs = [
-    diffutils
-    jq
-    python3
+  nativeBuildInputs = [
+    makeWrapper
+    nodejs_26
+    typescript
   ];
 
   doCheck = true;
   doInstallCheck = true;
-  dontBuild = true;
+
+  buildPhase = ''
+    runHook preBuild
+
+    ln -s ${nodeModules}/node_modules node_modules
+
+    # Strictest gate: any type error fails the build (noEmit; node runs the
+    # .ts itself via native type stripping).
+    tsc -p tsconfig.json
+    runHook postBuild
+  '';
 
   checkPhase = ''
     runHook preCheck
-    shellcheck seerr-settings-overlay.sh seerr-settings-overlay-test.sh
+    node --test *.test.ts
     runHook postCheck
   '';
 
+  # Runtime modules only; the *.test.ts files and test-support.ts stay out.
   installPhase = ''
     runHook preInstall
-
-    install -Dm644 arr-reconcile.py "$out/share/arr/arr-reconcile.py"
-    makeWrapper ${lib.getExe python3} "$out/bin/arr-reconcile" \
-      --add-flags "$out/share/arr/arr-reconcile.py"
-
-    install -Dm755 seerr-settings-overlay.sh "$out/bin/seerr-settings-overlay"
-    wrapProgram "$out/bin/seerr-settings-overlay" \
-      --prefix PATH : ${
-        lib.makeBinPath [
-          coreutils
-          jq
-        ]
-      }
-
+    install -Dm644 -t $out/lib/arr \
+      app.ts credentials.ts fields.ts guards.ts package.json prowlarr.ts \
+      reconcile.ts seerr-overlay.ts servarr.ts
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/arr-reconcile \
+      --add-flags "$out/lib/arr/reconcile.ts"
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/seerr-settings-overlay \
+      --add-flags "$out/lib/arr/seerr-overlay.ts"
     runHook postInstall
   '';
 
+  # Both wrappers must resolve and link their full $out/lib/arr ESM import
+  # graphs under Node 26 before reaching the no-arg exit-2 usage guard.
   installCheckPhase = ''
     runHook preInstallCheck
-    python3 arr-reconcile-test.py "$out/share/arr/arr-reconcile.py" ${arrTestTargets}
-    bash seerr-settings-overlay-test.sh "$out/bin/seerr-settings-overlay" ${seerrTestTargets}
+    for bin in arr-reconcile seerr-settings-overlay; do
+      rc=0
+      "$out/bin/$bin" 2>/dev/null || rc=$?
+      [ "$rc" -eq 2 ]
+    done
     runHook postInstallCheck
   '';
 

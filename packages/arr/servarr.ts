@@ -1,0 +1,181 @@
+// Servarr REST client, daemon readiness, and declarative resource upsert:
+// thin fetch wrapper carrying X-Api-Key, monotonic auth-grace readiness loop,
+// and schema-backed idempotent convergence shared by Prowlarr and *arr apps.
+
+import { isDeepStrictEqual } from "node:util";
+
+import { ENABLE_FLAGS, stripMasked, stripTrailingSlashes } from "./fields.ts";
+import { isRecord } from "./guards.ts";
+
+export interface Client {
+  req(
+    method: string,
+    path: string,
+    payload?: unknown,
+    timeoutSec?: number,
+  ): Promise<unknown>;
+}
+
+export class ServarrClient implements Client {
+  apiKey: string;
+  base: string;
+
+  constructor(baseUrl: string, apiVersion: string, apiKey: string) {
+    this.apiKey = apiKey;
+    this.base = `${stripTrailingSlashes(baseUrl)}/api/${apiVersion}`;
+  }
+
+  async req(
+    method: string,
+    path: string,
+    payload?: unknown,
+    timeoutSec = 10,
+  ): Promise<unknown> {
+    const url = `${this.base}/${path.replace(/^\/+/, "")}`;
+    const response = await fetch(url, {
+      // Conditional spread: exactOptionalPropertyTypes forbids an explicit
+      // body: undefined on RequestInit.
+      ...(payload !== undefined && { body: JSON.stringify(payload) }),
+      headers: { "Content-Type": "application/json", "X-Api-Key": this.apiKey },
+      method,
+      signal: AbortSignal.timeout(timeoutSec * 1000),
+    });
+    const raw = await response.text();
+
+    if (!response.ok) {
+      throw new Error(
+        `${method} ${url} -> HTTP ${response.status}: ${raw.slice(0, 400)}`,
+      );
+    }
+
+    return raw === "" ? undefined : JSON.parse(raw);
+  }
+}
+
+export const asRecords = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter(isRecord) : [];
+
+export const implementationOf = (item: Record<string, unknown>): string =>
+  String(item["implementation"] ?? "").toLowerCase();
+
+export const waitReady = async (
+  clients: Record<string, Client>,
+  deadlineSec = 180,
+  authGraceSec = 30,
+): Promise<void> => {
+  const start = performance.now();
+  const deadline = start + deadlineSec * 1000;
+  const authGrace = start + authGraceSec * 1000;
+  const pending: Record<string, Client> = { ...clients };
+  let lastError = "";
+
+  while (Object.keys(pending).length > 0 && performance.now() < deadline) {
+    for (const [name, client] of Object.entries(pending)) {
+      try {
+        await client.req("GET", "system/status", undefined, 3);
+        delete pending[name];
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+
+        // Servarr daemons reject keys for a while after SOPS rotation; only
+        // a 401/403 surviving the grace period is fatal.
+        if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
+          throw error;
+        }
+
+        lastError = `${name}: ${message}`;
+      }
+    }
+
+    if (Object.keys(pending).length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  const names = Object.keys(pending);
+
+  if (names.length > 0) {
+    throw new Error(
+      `timed out waiting for ${names.toSorted((a, b) => a.localeCompare(b)).join(", ")}: ${lastError}`,
+    );
+  }
+};
+
+type MatchFunction = (item: Record<string, unknown>) => boolean;
+type PatchFunction = (
+  item: Record<string, unknown>,
+  isCreating: boolean,
+) => Record<string, unknown>;
+type SchemaMatch = ((schema: Record<string, unknown>) => boolean) | string;
+
+// Mutation count (0 or 1): 1 when a row was created or drifted, 0 otherwise
+// (a forced put without drift writes but reports 0, like python's bool).
+export const upsert = async (
+  client: Client,
+  endpoint: string,
+  doesMatch: MatchFunction,
+  patchFunction: PatchFunction,
+  schemaMatch: SchemaMatch | undefined,
+  isForcePut: boolean,
+): Promise<number> => {
+  const current = asRecords(await client.req("GET", endpoint)).find((item) =>
+    doesMatch(item),
+  );
+
+  if (current !== undefined) {
+    const updated = patchFunction(structuredClone(current), false);
+    const isDrifted = !isDeepStrictEqual(
+      stripMasked(updated),
+      stripMasked(current),
+    );
+    if (!isDrifted && !isForcePut) return 0;
+    await client.req(
+      "PUT",
+      `${endpoint}/${String(current["id"])}?forceSave=true`,
+      updated,
+    );
+    return isDrifted ? 1 : 0;
+  }
+
+  if (schemaMatch === undefined) return 0;
+  const predicate =
+    typeof schemaMatch === "string"
+      ? (schema: Record<string, unknown>) =>
+          implementationOf(schema) === schemaMatch.toLowerCase()
+      : schemaMatch;
+  const schema = asRecords(await client.req("GET", `${endpoint}/schema`)).find(
+    (entry) => predicate(entry),
+  );
+
+  if (schema === undefined) {
+    throw new Error(`${endpoint} schema missing for ${String(schemaMatch)}`);
+  }
+
+  const payload = patchFunction(structuredClone(schema), true);
+  const disabled: Record<string, unknown> = {};
+
+  for (const flag of ENABLE_FLAGS) {
+    if (payload[flag] === true) disabled[flag] = false;
+  }
+
+  const created = await client.req("POST", `${endpoint}?forceSave=true`, {
+    ...payload,
+    ...disabled,
+  });
+
+  // CreateProvider runs live Test() when enabled even with forceSave=true;
+  // UpdateProvider skips Test(), so create disabled then enable via PUT.
+  if (
+    Object.keys(disabled).length > 0 &&
+    isRecord(created) &&
+    Object.hasOwn(created, "id")
+  ) {
+    await client.req(
+      "PUT",
+      `${endpoint}/${String(created["id"])}?forceSave=true`,
+      { ...payload, id: created["id"] },
+    );
+  }
+
+  return 1;
+};

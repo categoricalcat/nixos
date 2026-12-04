@@ -55,7 +55,7 @@ let
     strictDeps = true;
 
     nativeBuildInputs = [
-      pkgs.nodejs
+      pkgs.nodejs_26
       pkgs.pnpm_10
       pkgs.pnpmConfigHook
     ];

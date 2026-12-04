@@ -168,7 +168,7 @@ in
       services = {
         # No upstream network access inside the VM test sandbox.
         recyclarr.enable = lib.mkForce false;
-        # Seerr overlay is tested standalone in packages/arr default.nix installCheckPhase.
+        # Seerr overlay is tested standalone in packages/arr default.nix checkPhase.
         seerr.enable = lib.mkForce false;
         prowlarr.settings.log.consolelevel = "Warn";
         radarr.settings.log.consolelevel = "Warn";
