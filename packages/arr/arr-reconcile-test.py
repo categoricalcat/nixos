@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -283,7 +285,16 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
                         },
                         {"name": "apiKey", "value": "********"},
                     ],
-                }
+                },
+                {
+                    "id": 7,
+                    "implementation": "Torznab",
+                    "enable": True,
+                    "fields": [
+                        {"name": "baseUrl", "value": "http://unknown.example/7"},
+                        {"name": "apiKey", "value": "********"},
+                    ],
+                },
             ],
             "indexer/schema": [
                 {
@@ -298,8 +309,9 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
             ],
         }
     )
-    assert (
-        mod.reconcile_app(
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mutations = mod.reconcile_app(
             l_client,
             "lidarr",
             targets["apps"]["lidarr"],
@@ -308,8 +320,12 @@ def run_tests(script_path: Path, targets_path: Path) -> None:
             keys["prowlarr"],
             2,
         )
-        == 3
-    )
+    assert mutations == 3
+    out = buf.getvalue()
+    assert "normalizing" in out
+    assert "is not a known Prowlarr listener" in out and "unknown.example" in out
+    unknown = next(i for i in l_client.store["indexer"] if i["id"] == 7)
+    assert mod.get_field(unknown, "baseUrl") == "http://unknown.example/7"
     assert (
         mod.get_field(l_client.store["downloadclient"][0], "musicCategory") == "music"
     )

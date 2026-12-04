@@ -75,6 +75,7 @@ let
       ++ lib.optionals (target == monitoring.proxyHost) [
         853 # AdGuard DoT: the resolver hop (Decision 3)
         443 # public vhosts, hairpin clients
+        3443 # AdGuard DDR DoH: DDR advertises this exact port to LAN clients
       ];
       udp = [ config.services.tailscale.port ];
     };
@@ -228,6 +229,15 @@ in
 
         chain to_peer {
           ct state established,related return
+          # Only an initiation can become a hop: any other TCP packet is a
+          # replay or a probe that cannot open anything. `ct state` is not the
+          # right classifier here — probed 2026-12-04 with loose conntrack
+          # (nf_conntrack_tcp_loose=1), a lone PSH-ACK is picked up as `new`
+          # and logged while a FIN-ACK counts as `invalid`, so the flag test
+          # below silences the whole reply-tail class (measured 2026-12-04:
+          # ACK/PSH/FIN retransmissions from :24120, :24212 and :445 to dead
+          # ephemeral ports) regardless of how conntrack classifies it.
+          tcp flags & (fin | syn | rst | ack) != syn return
           meta l4proto { icmp, ipv6-icmp } return
           tcp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).tcp} } return
           udp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).udp} } return

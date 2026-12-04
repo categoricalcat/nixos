@@ -399,8 +399,13 @@ def reconcile_app(
                 print(
                     f"arr-reconcile: warning {name} indexer unnormalized: id={idx.get('id')} name={idx.get('name')} impl={idx.get('implementation')} baseUrl={raw_url}"
                 )
+            elif raw_url:
+                host = urllib.parse.urlparse(raw_url).netloc.lower() or raw_url
+                print(
+                    f"arr-reconcile: warning {name} indexer host={host} id={idx.get('id')} name={idx.get('name')} impl={idx.get('implementation')} baseUrl={raw_url} is not a known Prowlarr listener; repoint or delete the indexer"
+                )
             continue
-        if targets["prowlarrDomain"] in raw_url:
+        if norm != raw_url:
             print(
                 f"arr-reconcile: normalizing {name} indexer id={idx.get('id')} name={idx.get('name')} impl={idx.get('implementation')} {raw_url} -> {norm}"
             )
