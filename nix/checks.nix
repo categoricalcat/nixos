@@ -414,7 +414,7 @@ let
   # either runs as a numeric identity (user uid:gid or PUID/PGID) pinned in
   # 330-399 on a declared account and group, unique per container, or records
   # why its host-root processes are allowed (rootReason; dual-process images
-  # like s6-overlay may carry both). Hermes pins 348; new container accounts continue from 349;
+  # like s6-overlay may carry both). playit pins 347; new container accounts continue from 348;
   # the block sits below the dynamic allocator (400-999) and cannot collide.
   containerIdentity =
     let

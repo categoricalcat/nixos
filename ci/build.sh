@@ -12,6 +12,9 @@ CI_DIR=$(dirname "${BASH_SOURCE[0]}")
 # shellcheck source=ci/lib.sh
 source "$CI_DIR/lib.sh"
 
+STATE_BASE=$(ci_state_base)
+SSH_KEY=$(ci_ssh_key)
+
 RUN_ID="${GITHUB_RUN_ID:-local}"
 RUN_DIR="${RUN_DIR:-$STATE_BASE/ci-runs/$RUN_ID}"
 # Kept inside RUN_DIR (never under $STATE_BASE/gcroots/*/*) so attic-closure-keeper's
@@ -25,7 +28,7 @@ usage() {
 }
 
 probe_remote() {
-  timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
+  timeout 2 bash -c "exec 3<>\"/dev/tcp/\$1/\$2\"" _ "$1" "$2" 2>/dev/null
 }
 
 mk_select_expr() {
@@ -204,15 +207,14 @@ run_shared_eval() {
 
   echo "::group::Sync flake archive to yitaishi"
   if ! NIX_SSHOPTS="$nix_ssh_opts" nix flake archive --to "ssh-ng://root@${remote_host}" . >/dev/null 2>"$RUN_DIR/archive.err"; then
-    printf '%s• Remote archive unavailable — falling back to 100%% local eval%s\n' "$DIM" "$RESET"
+    ci_dim "Remote archive unavailable — falling back to 100% local eval"
     cat "$RUN_DIR/archive.err" >&2
     echo "::endgroup::"
     EVAL_MODE="local fallback (yitaishi archive unavailable)"
     eval_all_local "${remote_attrs[@]}" "$@"
     return 0
   fi
-  printf '%s✔ Archived%s %s to yitaishi (%s remote / %s local attrs)\n' \
-    "$GREEN" "$RESET" "$store_path" "${#remote_attrs[@]}" "$#"
+  ci_ok "Archived" "$store_path to yitaishi (${#remote_attrs[@]} remote / $# local attrs)"
   echo "::endgroup::"
 
   local flake_uri="path:${store_path}?lastModified=${last_modified}&narHash=${nar_hash}"
@@ -237,7 +239,7 @@ run_shared_eval() {
   else
     echo "::endgroup::"
     echo "::group::Fallback local evaluation for yitaishi slice"
-    printf '%s• Remote eval failed; re-evaluating %s attrs locally%s\n' "$DIM" "${#remote_attrs[@]}" "$RESET"
+    ci_dim "Remote eval failed; re-evaluating ${#remote_attrs[@]} attrs locally"
     if [ -s "$RUN_DIR/remote.err" ]; then cat "$RUN_DIR/remote.err" >&2; fi
     EVAL_MODE="local fallback (yitaishi remote eval failed)"
     eval_local_subset "$RUN_DIR/remote-fallback.jsonl" "$EVAL_GCROOT_DIR/remote-fallback" "${remote_attrs[@]}"
@@ -322,9 +324,7 @@ cmd_eval() {
   # Retain run dirs & eval roots for 24h so Forgejo "Re-run failed jobs" works.
   find "$STATE_BASE/ci-runs" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
   rm -rf "$RUN_DIR"
-  mkdir -p "$RUN_DIR/ci" "$RUN_DIR/results" "$EVAL_GCROOT_DIR"
-  cp "$CI_DIR/build.sh" "$CI_DIR/lib.sh" "$RUN_DIR/ci/"
-  chmod +x "$RUN_DIR/ci/build.sh"
+  mkdir -p "$RUN_DIR/results" "$EVAL_GCROOT_DIR"
 
   echo "::group::Preflight: topology & remote probe"
   local meta_json local_speed remote_speed remote_jobs remote_port remote_host
@@ -345,10 +345,9 @@ cmd_eval() {
   if [ "$SSH_KEY" != "" ] && probe_remote "$remote_host" "$remote_port"; then
     eff_remote="$remote_speed"
     EVAL_MODE="shared yitaishi:yifuwuqi (${remote_speed}:${local_speed})"
-    printf '%s✔ yitaishi online%s (%s:%s) — eval ratio %s:%s\n' \
-      "$GREEN" "$RESET" "$remote_host" "$remote_port" "$remote_speed" "$local_speed"
+    ci_ok "yitaishi online" "($remote_host:$remote_port) — eval ratio $remote_speed:$local_speed"
   else
-    printf '%s• yitaishi offline or key absent%s — evaluating 100%% locally on %s\n' "$DIM" "$RESET" "$(uname -n)"
+    ci_dim "yitaishi offline or key absent — evaluating 100% locally on $(uname -n)"
   fi
 
   local attrs_json split_json remote_attrs_json
@@ -397,9 +396,9 @@ cmd_build() {
   IFS=$'\t' read -r remote_host remote_port < <(jq -r '[.remoteHost, (.remotePort | tostring)] | @tsv' "$RUN_DIR/meta.json")
   local -a builder_args=()
   if probe_remote "$remote_host" "$remote_port"; then
-    printf '%s✔ yitaishi online%s — using /etc/nix/machines remote builder\n' "$GREEN" "$RESET"
+    ci_ok "yitaishi online" "— using /etc/nix/machines remote builder"
   else
-    printf '%s• yitaishi offline%s — building locally on %s\n' "$DIM" "$RESET" "$(uname -n)"
+    ci_dim "yitaishi offline — building locally on $(uname -n)"
     builder_args=(--option builders "")
   fi
 
@@ -412,7 +411,7 @@ cmd_build() {
       printf '%s\n' "$log_out"
       echo "::endgroup::"
     fi
-    fail_item "$item" failed "$build_rc" "$(printf '%s✘ Build failed%s for %s' "$RED" "$RESET" "$item")"
+    fail_item "$item" failed "$build_rc" "$(ci_err "Build failed" "for $item")"
   fi
 
   local -a paths=()
@@ -429,7 +428,7 @@ cmd_build() {
   push_to_attic batch "$item" "${paths[@]}" || fail_item "$item" push-failed 1 ""
 
   printf 'built\n' >"$RUN_DIR/results/$item"
-  printf '%s✔ Built & cached%s %s\n' "$GREEN" "$RESET" "$item"
+  ci_ok "Built & cached" "$item"
 }
 
 # Pin every built/cached output on develop & bot/auto-maintenance so
@@ -446,7 +445,7 @@ pin_branch_gcroots() {
     active_links[$link_name]=1
     if [[ "${verdict[$job]:-}" =~ ^(built|cached)$ ]] && [ "$out_path" != "" ] &&
       nix build --log-format raw-with-logs --out-link "$root_dir/$link_name" "$out_path"; then
-      printf '%s✔ Rooted%s %s\n' "$GREEN" "$RESET" "$link_name"
+      ci_ok "Rooted" "$link_name"
     else
       echo "::warning::could not root $job:$out_name (${verdict[$job]:-unknown}) for $REF_NAME"
     fi

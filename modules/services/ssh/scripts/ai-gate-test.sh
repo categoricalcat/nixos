@@ -10,10 +10,8 @@
 # usage: ai-gate-test.sh <gate-script> [sandbox-dir]
 set -euo pipefail
 
-# The gate's unquoted DENIED_PATTERNS glob at array-definition time: from a
-# cwd with matching files (e.g. the repo's secrets/) they expand into file
-# lists and the deny rules die. Pin a clean cwd and patch BIN= on a sandbox
-# copy so production ai-gate.sh keeps an immutable BIN path.
+# Pin a clean cwd and patch BIN= on a sandbox copy so production ai-gate.sh
+# keeps an immutable BIN path.
 gate_src=$(realpath "$1")
 if [ "${2:-}" = "" ]; then
   sandbox=$(mktemp -d)
@@ -111,7 +109,7 @@ expect_deny_proto "unrecognized protocol version" "unrecognized command protocol
 expect_deny_proto "invalid base64 token" "bad argument encoding" "v1 !!!"
 expect_allow_proto "single-token dispatch" "hostname: " "v1 $(b64 hostname)"
 expect_allow_proto "multi-argument dispatch" "ip: addr show" "v1 $(b64 ip) $(b64 addr) $(b64 show)"
-expect_allow_proto "base64 preserves metacharacters without eval" 'journalctl: --no-pager -g a; $(id)' "v1 $(b64 journalctl) $(b64 -g) $(b64 'a; $(id)')"
+expect_allow_proto "base64 preserves metacharacters without eval" "journalctl: --no-pager -g a; \$(id)" "v1 $(b64 journalctl) $(b64 -g) $(b64 "a; \$(id)")"
 
 # --- deny cases ---------------------------------------------------------------
 expect_deny "unknown command" "unknown command" curl "https://example.com"

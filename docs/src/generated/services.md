@@ -12,7 +12,7 @@
 | yifuwuqi | flaresolverr | flaresolverr.aset.love | 24191 |
 | yifuwuqi | forgejo | forgejo.aset.love | 24200 |
 | yifuwuqi | gluetun | — | 8889 |
-| yifuwuqi | grafana | grafana.aset.love | 24030 |
+| yifuwuqi | grafana | grafana.aset.love | — |
 | yifuwuqi | homepage | homepage.aset.love | 24082 |
 | yifuwuqi | ingress | — | 24120 |
 | yifuwuqi | jellyfin | jellyfin.aset.love | 24096 |

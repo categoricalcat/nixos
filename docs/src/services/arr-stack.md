@@ -22,7 +22,7 @@ Machine clients must use local listeners: the `*.aset.love` names sit behind the
 
 - **Prowlarr & \*arr SQLite DBs** ([reconcile.nix](../../../packages/arr/reconcile.nix), `arr-reconcile.service`): reconciles via local Servarr REST APIs using `LoadCredential`:
 
-  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`), `Torrent-Indexer BR` (custom Cardigann YAML installed in `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` targeting `http://127.0.0.1:24181/`), and `Applications` (`127.0.0.1:{24878,24989,24787}` plus Lidarr `http://10.42.0.2:24686`) followed by `ApplicationIndexerSync` (public Cardigann indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain managed in Prowlarr UI/DB).
+  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`), `Torrent-Indexer BR` (custom Cardigann YAML installed in `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` targeting `http://127.0.0.1:24181/`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (public Cardigann indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain managed in Prowlarr UI/DB).
   - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, Lidarr `music` category), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
 
 - **Jellyfin**: `preStart` rewrites listen ports in an existing `network.xml` (`24096`), so a genuinely first deploy listens on the default port until one restart.
@@ -63,7 +63,7 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 ## 5. Prowlarr Configuration
 
 - In Prowlarr, add your desired indexers (see below).
-- Add application integrations for Radarr, Sonarr, Lidarr, and Readarr using Prowlarr server `http://127.0.0.1:24696` and each app's local listener (`http://127.0.0.1:24878` Radarr, `http://127.0.0.1:24989` Sonarr, `http://127.0.0.1:24787` Readarr, `http://10.42.0.2:24686` Lidarr — Lidarr binds the LAN address for soularr) with the API keys from `secrets.yaml`.
+- Add application integrations for Radarr, Sonarr, Lidarr, and Readarr using Prowlarr server `http://127.0.0.1:24696` and each app's local listener (`http://127.0.0.1:24878` Radarr, `http://127.0.0.1:24989` Sonarr, `http://127.0.0.1:24787` Readarr, `http://127.0.0.1:24686` Lidarr) with the API keys from `secrets.yaml`.
 - Sync indexers to the configured applications.
 
 **Indexers to use:**
@@ -94,16 +94,16 @@ Scope is quality definitions (movie/series), the `All-in-One` quality profiles, 
 For music that torrent indexers can't provide (J-pop, indie, niche artists), the stack includes `slskd` + `soularr`:
 
 - **slskd**: Soulseek client running in the gluetun VPN namespace. Web UI at `https://slskd.aset.love` (no login of its own; behind the Authelia gate). Downloads land in `/persist/media/downloads/soulseek`.
-- **soularr**: also in the gluetun namespace; runs every 5 minutes, scans Lidarr's wanted list, searches Soulseek, downloads, and asks Lidarr to import.
+- **soularr**: native systemd service triggered every 5 minutes (`soularr.timer`); scans Lidarr's wanted list over loopback, searches Soulseek via `slskd` (`127.0.0.1`), and asks Lidarr to import completed downloads.
 
 Setup:
 
 1. Create a free Soulseek account at <https://www.slsknet.org/> (nickname + password).
 1. Store the credentials in `secrets.yaml` under `services.slskd.username` / `services.slskd.password`, then redeploy.
 1. Add an album/artist in Lidarr (interactive search is optional — soularr picks up the wanted list automatically).
-1. Verify with `journalctl -u podman-soularr`.
+1. Verify with `journalctl -u soularr`.
 
-**Networking notes:** all traffic goes through the Proton VPN tunnel (gluetun). Inbound peer transfers to slskd are limited because the single Proton forwarded port belongs to qBittorrent; downloads are unaffected. soularr reaches Lidarr because gluetun's `FIREWALL_OUTBOUND_SUBNETS` routes the host LAN address out of the tunnel (firewall and routing together). The host's `extraInputRules` stays the port-level gate: `FIREWALL_OUTBOUND_SUBNETS` widens the namespace to the whole destination, so never widen the host rule to match. gluetun owns a fixed network (`containers.gluetun.network`, `172.19.0.0/24`, host `.2`), and the Lidarr rule admits that one address — Lidarr carries no login of its own now that the Authelia gate fronts the UI, so a subnet-wide rule would give every container unauthenticated control. The arr web UIs bind loopback behind the `yifuwuqi` local ingress; Lidarr is the exception, bound to the LAN address so soularr (in the gluetun namespace) can reach it — the ingress fronts it there too.
+**Networking notes:** all Soulseek peer traffic (`slskd`) goes through the Proton VPN tunnel (`gluetun`). Inbound peer transfers to slskd are limited because the single Proton forwarded port belongs to qBittorrent; downloads are unaffected. Every \*arr web UI, including Lidarr, binds loopback behind the `yifuwuqi` local ingress, and `soularr` reaches both Lidarr and the host-published `slskd` API over `127.0.0.1`.
 
 **HTTP proxy:** gluetun also runs an unauthenticated HTTP proxy, published loopback-only at `127.0.0.1:8889` (port 8888 inside the namespace). Prowlarr's indexer proxy or an arr app's own proxy settings may point at it; the LAN and tailnet addresses no longer answer, so any stored consumer must use the loopback address.
 

@@ -19,6 +19,9 @@ env:
 jobs:
   eval:
     name: Eval
+    if: >-
+      github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository &&
+       (github.actor == 'yi' || github.actor == 'auto-maintenance'))
     runs-on: native
     timeout-minutes: 60
     outputs:
@@ -30,10 +33,13 @@ jobs:
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           github-server-url: http://127.0.0.1:24200
+          persist-credentials: false
 
+      # Invoke the root-provisioned store binary (`modules/services/forgejo-runner.nix`),
+      # never `./ci/build.sh` from the checked-out branch.
       - id: eval
         name: Evaluate flake outputs
-        run: ci/build.sh eval
+        run: ci-build eval
         env:
           ATTIC_TOKEN: ${{ secrets.attic_token }}
           CI: "1"
@@ -50,7 +56,7 @@ jobs:
         item: ${{ fromJSON(needs.eval.outputs.items) }}
     steps:
       - name: "Build & cache ${{ matrix.item }}"
-        run: '"$RUN_DIR/ci/build.sh" build "$ITEM"'
+        run: ci-build build "$ITEM"
         env:
           ATTIC_TOKEN: ${{ secrets.attic_token }}
           CI: "1"
@@ -65,7 +71,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Update GC roots & report
-        run: '"$RUN_DIR/ci/build.sh" finalize'
+        run: ci-build finalize
         env:
           CI: "1"
           RUN_DIR: ${{ needs.eval.outputs.run_dir }}

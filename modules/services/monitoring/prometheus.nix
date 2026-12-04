@@ -63,9 +63,11 @@ let
     }
     // extra;
 
-  lokiJob = mkCentralScrapeJob "loki" (monitoringLib.ingressAddress centralHost) (
-    { metrics_path = "/loki/metrics"; } // ingressTls
-  );
+  mkCentralIngressJob =
+    jobName: metrics_path:
+    mkCentralScrapeJob jobName (monitoringLib.ingressAddress centralHost) (
+      { inherit metrics_path; } // ingressTls
+    );
 
   # One blackbox probe job for every (scrape host x probe). A host skips its
   # own peer entry for every layer except DNS: ICMP and HTTP self-probes
@@ -148,8 +150,8 @@ in
 
     scrapeConfigs = [
       (mkCentralScrapeJob "prometheus" "127.0.0.1:${toString prometheus.port}" { })
-      lokiJob
-      (mkCentralScrapeJob "grafana" "127.0.0.1:${toString centralHost.services.grafana.port}" { })
+      (mkCentralIngressJob "loki" "/loki/metrics")
+      (mkCentralIngressJob "grafana" "/grafana/metrics")
       probeScrapeConfig
     ]
     ++ lib.mapAttrsToList mkScrapeConfig exporterMetadata;

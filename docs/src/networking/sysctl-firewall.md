@@ -161,9 +161,8 @@ configures least-privilege rules for container traffic to the host:
     preserving local `aardvark-dns` bridge gateways while capturing hardcoded
     external resolvers. Off-net container DoT/DoQ (`853`) and DoH (`443` to
     `publicDnsResolvers.ipv4`) are rejected in `forward`.
-  - Scoped host API access: TCP `24686` (Lidarr for soularr) and TCP `24888`
-    (SearXNG for firecrawl) allowed only from application container subnets;
-    Cloudflared is excluded.
+  - Scoped host API access: TCP `24888` (SearXNG for firecrawl) allowed only
+    from application container subnets; Cloudflared is excluded.
   - Default drop: All other host ports (SSH `24212`, Cockpit `24091`, PostgreSQL `5432`, Valkey `24379`, Prometheus `24090`, Samba `445`, Exporters) are dropped for container subnets.
   - Cloudflared has the static `10.89.0.2` source on `cloudflared0`; its only
     explicit TCP host allowance is SSH `24212`, and it is excluded from the

@@ -23,6 +23,5 @@ if [ -f /persist/keys/sops/secrets.yaml ]; then
 fi
 
 echo "-> generate .sops.yaml"
-# shellcheck disable=SC2024
-runuser -u yi -- env HOME=/home/yi nix eval --raw -f secrets/keys.nix sopsYaml >.sops.yaml
-chown yi:yi .sops.yaml
+sops_yaml=$(runuser -u yi -- env HOME=/home/yi nix eval --raw -f secrets/keys.nix sopsYaml)
+printf '%s\n' "$sops_yaml" | install -m 0644 -o yi -g yi /dev/stdin .sops.yaml

@@ -183,7 +183,7 @@ ______________________________________________________________________
 ## 7. Monitoring & Central Observability
 
 - **Prometheus**: Port 24090, 30-day retention, 15-second scrape intervals, dynamic scrape job generation for all gang exporters.
-- **Grafana**: Port 24030 (`grafana.aset.love`), PostgreSQL backend, Authelia header login (`auth.proxy`), declarative Nix-provisioned dashboards (Systemd Units, Services Overview, Fail2ban, Prometheus, Loki, Grafana, Postgres, Valkey, AdGuard, Unbound).
+- **Grafana**: Unix socket `/run/grafana/grafana.sock` (`grafana.aset.love`), PostgreSQL backend, Authelia header login (`auth.proxy` isolated via `0660 grafana:nginx` socket), declarative Nix-provisioned dashboards (Systemd Units, Services Overview, Fail2ban, Prometheus, Loki, Grafana, Postgres, Valkey, AdGuard, Unbound).
 - **Loki**: Port 24100, TSDB schema v13, 7-day retention period.
 - **Vector**: Ships host journald logs directly to local Loki.
 - **Exporters Running**:

@@ -6,7 +6,6 @@
   arrPackage ? null,
 }:
 let
-  lan = "10.42.0.2";
   prowlarrDomain = "prowlarr.example.invalid";
   ports = {
     radarr = 24878;
@@ -131,7 +130,6 @@ in
       yi.services.arr = {
         enable = true;
         package = lib.mkIf (arrPackage != null) arrPackage;
-        lanHost = lan;
         systemdHardening = testHardening;
         services = {
           radarr.port = ports.radarr;
@@ -185,19 +183,18 @@ in
       };
 
       systemd = {
-        network.networks."10-lo" = {
-          matchConfig.Name = "lo";
-          address = [ "${lan}/32" ];
+        # OCI containers and Seerr/VPN/Soularr timers stay disabled in the offline VM.
+        timers = {
+          "restart-gluetun".enable = lib.mkForce false;
+          soularr.enable = lib.mkForce false;
         };
-        # OCI containers and Seerr/VPN timers stay disabled in the offline VM.
-        timers."restart-gluetun".enable = lib.mkForce false;
         services = {
           "podman-gluetun".enable = lib.mkForce false;
           "podman-qbittorrent".enable = lib.mkForce false;
           "podman-flaresolverr".enable = lib.mkForce false;
           "podman-torrent-indexer".enable = lib.mkForce false;
           "podman-slskd".enable = lib.mkForce false;
-          "podman-soularr".enable = lib.mkForce false;
+          soularr.enable = lib.mkForce false;
           "restart-gluetun".enable = lib.mkForce false;
           seerr.enable = lib.mkForce false;
 
@@ -352,7 +349,7 @@ in
             ("http://127.0.0.1:${toString ports.radarr}/api/v3", KEYS["radarr"], "rootfolder", "/persist/media/movies"),
             ("http://127.0.0.1:${toString ports.sonarr}/api/v3", KEYS["sonarr"], "rootfolder", "/persist/media/tv"),
             ("http://127.0.0.1:${toString ports.readarr}/api/v1", KEYS["readarr"], "rootFolder", "/persist/media/books"),
-            ("http://${lan}:${toString ports.lidarr}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music"),
+            ("http://127.0.0.1:${toString ports.lidarr}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music"),
         ]
         for base, key, rf_ep, rf_path in checks:
             rfs = api(f"{base}/{rf_ep}", key)

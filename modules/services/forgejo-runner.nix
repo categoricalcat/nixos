@@ -11,8 +11,9 @@ let
   nftSet = values: lib.concatStringsSep ", " values;
   privateDestinationSubnets = nftSet allAddresses.privateDestinations.ipv4;
   privateDestinationSubnets6 = nftSet allAddresses.privateDestinations.ipv6;
-  # Numeric: the build-time `nft --check` sandbox cannot resolve user names.
+  # Numeric: the build-time `nft --check` sandbox cannot resolve user/group names.
   noneUid = toString config.users.users.none.uid;
+  nixbldGid = toString config.users.groups.nixbld.gid;
 in
 {
   assertions = [
@@ -35,15 +36,24 @@ in
 
   users.users.nix-builder.extraGroups = [ "none" ];
 
+  # Confine both the auto-maintenance `none` user and `nixbld` fixed-output
+  # derivation workers (which run in the host network namespace when `none`
+  # submits an `outputHash` build to nix-daemon) away from loopback, LAN, and
+  # tailnet endpoints while preserving local stub DNS resolution.
   networking.nftables.tables.sandbox-egress = {
     family = "inet";
     content = ''
+      chain sandbox {
+        ip daddr 127.0.0.0/8 meta l4proto { tcp, udp } th dport 53 accept
+        ip6 daddr ::1 meta l4proto { tcp, udp } th dport 53 accept
+        ip daddr { ${privateDestinationSubnets} } reject
+        ip6 daddr { ${privateDestinationSubnets6} } reject
+      }
+
       chain output {
         type filter hook output priority filter; policy accept;
-        meta skuid ${noneUid} ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport 53 accept
-        meta skuid ${noneUid} ip6 daddr ::1 meta l4proto { tcp, udp } th dport 53 accept
-        meta skuid ${noneUid} ip daddr { ${privateDestinationSubnets} } reject
-        meta skuid ${noneUid} ip6 daddr { ${privateDestinationSubnets6} } reject
+        meta skuid ${noneUid} jump sandbox
+        meta skgid ${nixbldGid} jump sandbox
       }
     '';
   };
@@ -67,26 +77,42 @@ in
   services.forgejo-runner = {
     instances."yifuwuqi" = {
       enable = true;
-      hostPackages = with pkgs; [
-        bash
-        bubblewrap
-        coreutils
-        curl
-        findutils
-        gawk
-        git
-        gnugrep
-        gnused
-        jq
-        nodejs_26
-        openssh
-        util-linux
-        dix
-        deploy-rs
+      hostPackages = [
+        pkgs.bash
+        pkgs.bubblewrap
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.findutils
+        pkgs.gawk
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.jq
+        pkgs.nodejs_26
+        pkgs.openssh
+        pkgs.util-linux
+        pkgs.dix
+        pkgs.deploy-rs
         config.nix.package
         pkgs.attic-client
         pkgs.lixPackageSets.lix_2_96.nix-eval-jobs
         pkgs.lixPackageSets.lix_2_96.nix-fast-build
+        # Immutable store copy of the CI orchestrator so `.forgejo/workflows/ci.yml`
+        # never executes `ci/build.sh` from an untrusted pull-request worktree.
+        (pkgs.runCommand "ci-build"
+          {
+            nativeBuildInputs = [
+              pkgs.makeWrapper
+              pkgs.shellcheck
+            ];
+          }
+          ''
+            install -Dm755 ${../../ci/build.sh} $out/libexec/ci/build.sh
+            install -Dm644 ${../../ci/lib.sh} $out/libexec/ci/lib.sh
+            shellcheck -P "$out/libexec" -x "$out/libexec/ci/build.sh" "$out/libexec/ci/lib.sh"
+            makeWrapper $out/libexec/ci/build.sh $out/bin/ci-build
+          ''
+        )
       ];
       settings = {
         # Build matrix jobs only run thin `nix build <drv>` clients; `ci/build.sh eval`

@@ -4,6 +4,9 @@ set -euo pipefail
 # shellcheck source=ci/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+STATE_BASE=$(ci_state_base)
+SSH_KEY=$(ci_ssh_key)
+
 RUNNER_HOST="yifuwuqi"
 
 OWN_STATE_FILE=0
@@ -165,7 +168,7 @@ gate() {
     echo "::error::$new_system is not in attic; wait for CI on ${GITHUB_SHA:-HEAD}" >&2
     exit 1
   fi
-  printf '%s✔ Attic cache hit%s for %s%s%s (%s)\n' "$GREEN" "$RESET" "$CYAN" "$target" "$RESET" "$new_system"
+  ci_ok "Attic cache hit" "for $(ci_tint '1;36' "$target") ($new_system)"
   echo "::endgroup::"
 }
 
@@ -192,7 +195,7 @@ dry_activate() {
   ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"${HOST_IP[$target]}" \
     'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; "$sys/bin/switch-to-configuration" dry-activate' \
     <<<"$new_system"
-  printf '%s✔ Dry-activation succeeded%s for %s\n' "$GREEN" "$RESET" "$target"
+  ci_ok "Dry-activation succeeded" "for $target"
   echo "::endgroup::"
 }
 
@@ -234,7 +237,7 @@ push_derivers() {
   [ "$target" = "$(uname -n)" ] && return 0
   echo "::group::Push derivation closure to $target"
   if copy_to "$target" --derivation "$drv"; then
-    printf '%s✔ Derivation closure pushed%s for %s\n' "$GREEN" "$RESET" "$target"
+    ci_ok "Derivation closure pushed" "for $target"
   else
     echo "::warning::derivation push failed for $target; vulnix may report patched CVEs until the next deploy"
   fi
@@ -254,7 +257,7 @@ deploy_action() {
     act="boot (activates on next reboot)"
     field="Staged System"
     ok="Boot profile staged"
-    note="$DIM (activates on next reboot)$RESET"
+    note=" $(ci_tint 2 '(activates on next reboot)')"
     ;;
   *)
     label="switch"
@@ -270,7 +273,7 @@ deploy_action() {
   new_system=$(target_field "$target" toplevel)
   new_drv=$(target_field "$target" drvPath)
   deploy --skip-checks --no-progress ".#$target" "${flags[@]}"
-  printf '%s✔ %s%s for %s%s (%s)\n' "$GREEN" "$ok" "$RESET" "$target" "$note" "$new_system"
+  ci_ok "$ok" "for ${target}${note} ($new_system)"
   echo "::endgroup::"
   push_derivers "$target" "$new_drv"
 
@@ -325,8 +328,8 @@ for target in "${targets[@]}"; do
 done
 
 [ "${GITHUB_OUTPUT:-}" = "" ] || echo "hosts=${passed[*]}" >>"$GITHUB_OUTPUT"
-[ "${#passed[@]}" -eq 0 ] || printf '%s✔ %s passed%s: %s\n' "$GREEN" "$action" "$RESET" "${passed[*]}"
+[ "${#passed[@]}" -eq 0 ] || ci_ok "$action passed:" "${passed[*]}"
 if [ "${#failed[@]}" -gt 0 ]; then
-  printf '%s✘ %s failed%s: %s\n' "$RED" "$action" "$RESET" "${failed[*]}" >&2
+  ci_err "$action failed:" "${failed[*]}" >&2
   exit 1
 fi

@@ -59,12 +59,12 @@ zlib.cve = ["CVE-2023-6992", "CVE-2026-27820"] # Cloudflare fork / Ruby gem
 ["filelock-0.1.1.9"] # Python filelock
 ["focus-1.0.3.2"] # Firefox Focus
 ["mustache-2.4.3.1"] # mustache.php
-["network-3.2.8.0"] # Fidelis Network
+["network-3.2.9.0"] # Fidelis Network
 ["opentelemetry-0.8.0"] # Other-language OTel SDKs
-["pantry-0.11.2"] # WordPress theme
+["pantry-0.11.4"] # WordPress theme
 ["regex-1.1.0.2"] # Rust regex crate
 ["safe-0.3.21"] # F-Secure SAFE
-["tar-0.6.4.0"] # GNU tar / node-tar
-["vault-0.3.1.6"] # HashiCorp Vault
+["tar-0.7.2.0"] # GNU tar / node-tar
+["vault-0.3.2.0"] # HashiCorp Vault
 ["yaml-0.11.11.2"] # Go yaml
 ["zlib-0.7.1.1"] # Haskell binding to C zlib

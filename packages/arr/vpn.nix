@@ -8,7 +8,6 @@
 let
   cfg = config.yi.services.arr;
   inherit (cfg)
-    lanHost
     mediaDir
     mediaGid
     containerVolumesDir
@@ -64,7 +63,6 @@ let
   gluetunUnit = "podman-gluetun.service";
   # Podman cannot replace Gluetun while a shared-network-namespace container remains.
   gluetunConsumers = [
-    "soularr"
     "slskd"
     "torrent-indexer"
     "flaresolverr"
@@ -151,11 +149,6 @@ lib.mkIf cfg.enable {
         PORT_FORWARD_ONLY = "on";
         VPN_PORT_FORWARDING = "on";
         VPN_PORT_FORWARDING_PROVIDER = "protonvpn";
-        # Gluetun routes every destination outside the podman bridge into the
-        # tunnel, so soularr (shared netns) cannot reach Lidarr on the host LAN
-        # address without this. A broad subnet would overlap WireGuard and break
-        # Proton NAT-PMP, hence the /32.
-        FIREWALL_OUTBOUND_SUBNETS = "${lanHost}/32";
         VPN_PORT_FORWARDING_UP_COMMAND = qbittorrentPreferences {
           listen_port = "{{PORT}}";
           current_network_interface = "{{VPN_INTERFACE}}";

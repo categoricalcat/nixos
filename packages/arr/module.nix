@@ -1,5 +1,4 @@
 {
-  config,
   lib,
   pkgs,
   ...
@@ -31,12 +30,6 @@ in
       description = "Arr tooling package providing arr-reconcile and seerr-settings-overlay.";
     };
 
-    lanHost = lib.mkOption {
-      type = lib.types.str;
-      default = "127.0.0.1";
-      description = "Host LAN IPv4 address used by Lidarr and Gluetun outbound routing.";
-    };
-
     mediaDir = lib.mkOption {
       type = lib.types.path;
       default = "/persist/media";
@@ -53,12 +46,6 @@ in
       type = lib.types.path;
       default = "/var/lib/container-volumes";
       description = "Host directory for container state volumes.";
-    };
-
-    timeZone = lib.mkOption {
-      type = lib.types.str;
-      default = if config.time.timeZone != null then config.time.timeZone else "UTC";
-      description = "Time zone passed to container workloads.";
     };
 
     systemdHardening = lib.mkOption {
@@ -94,11 +81,6 @@ in
           type = lib.types.ints.unsigned;
           default = 342;
           description = "Torrent-Indexer system group GID.";
-        };
-        image = lib.mkOption {
-          type = lib.types.str;
-          default = "docker.io/felipemarinho97/torrent-indexer:latest";
-          description = "Torrent-Indexer OCI container image.";
         };
       };
 
@@ -208,11 +190,6 @@ in
           type = lib.types.ints.unsigned;
           default = 340;
           description = "Soularr system user UID.";
-        };
-        image = lib.mkOption {
-          type = lib.types.str;
-          default = "ghcr.io/mrusse/soularr:latest";
-          description = "Soularr OCI container image.";
         };
         intervalSec = lib.mkOption {
           type = lib.types.ints.positive;

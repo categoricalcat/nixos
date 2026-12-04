@@ -35,10 +35,6 @@ let
     ];
     why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands whose children (bwrap sandbox in dsh: @mount, pivot_root, capset; libuv copyfile: @chown) would die with SIGSYS under the baseline filter (modules/services/{opencode,dsh}.nix)";
   };
-  hermesMinus = {
-    minus = builtins.filter (key: key != "ProtectSystem") agentMinus.minus;
-    why = "agent runtime spawns PTYs, JITs, and runs arbitrary commands whose children would die with SIGSYS under the baseline filter; ProtectSystem stays strict (state dirs are ReadWritePaths) and /home is masked with InaccessiblePaths instead of ProtectHome, which would hide /run/user for cron's `systemd-run --user` (modules/services/ai/hermes.nix)";
-  };
   gpuMinus = {
     minus = [ "PrivateDevices" ];
     why = "Vulkan needs the DRM render node (modules/services/ai/{llama-cpp,sd-cpp}.nix)";
@@ -49,6 +45,14 @@ let
       "PrivateDevices"
     ];
     why = "SMART transports need CAP_SYS_RAWIO and real disk nodes (modules/server-settings.nix)";
+  };
+  wanMonitorMinus = {
+    minus = [
+      "CapabilityBoundingSet"
+      "RestrictAddressFamilies"
+      "SystemCallFilter"
+    ];
+    why = "manages default/probe routes, conntrack flushes, TCP socket destroys, and raw ICMP probes via AF_NETLINK + CAP_NET_ADMIN/CAP_NET_RAW, and iputils ping calls capset to drop capabilities (packages/gateway-failover/default.nix)";
   };
 in
 {
@@ -110,7 +114,6 @@ in
       };
       vector = { };
       opencode = agentMinus;
-      hermes-agent = hermesMinus;
       dsh = {
         minus = agentMinus.minus ++ [
           "ProtectKernelTunables"
@@ -121,6 +124,7 @@ in
       };
       sillytavern = nodeMinus;
       smartd = smartdMinus;
+      wan-monitor = wanMonitorMinus;
       cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/cockpit.nix)";
       podman.exempt = "rootful container runtime needs capabilities, namespaces and real /dev (modules/virtualisation/podman.nix)";
     };
@@ -129,6 +133,7 @@ in
       goaccess = { };
       vector = { };
       smartd = smartdMinus;
+      wan-monitor = wanMonitorMinus;
     };
 
     yitaishi = {

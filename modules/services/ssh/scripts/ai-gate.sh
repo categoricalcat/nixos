@@ -12,7 +12,6 @@ BIN=/run/current-system/sw/bin
 
 # Path roots read-only commands may touch. Extend per host if needed.
 ALLOWED_ROOTS=(/etc /proc /var/log /nix/var/nix/profiles /nix/store /run/current-system /run)
-DENIED_PATTERNS=(*/secrets* */keys* *id_*ed25519* *ssh_host* */.ssh/*)
 
 deny() {
   echo "ai-gate: denied: $*" >&2
@@ -20,18 +19,17 @@ deny() {
 }
 
 path_ok() {
-  local p="$1" rp root den
+  local p="$1" rp root
   case "$p" in
   /*) ;;
   *) deny "path not absolute: $p" ;;
   esac
   rp=$("$BIN"/realpath -m "$p")
-  for den in "${DENIED_PATTERNS[@]}"; do
-    # shellcheck disable=SC2053
-    if [[ $rp == $den ]]; then
-      deny "path is protected/secret: $p"
-    fi
-  done
+  case "$rp" in
+  */secrets* | */keys* | *id_*ed25519* | *ssh_host* | */.ssh/*)
+    deny "path is protected/secret: $p"
+    ;;
+  esac
   for root in "${ALLOWED_ROOTS[@]}"; do
     case "$rp" in
     "$root" | "$root"/*) return 0 ;;

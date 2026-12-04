@@ -1,17 +1,16 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 
 let
   cfg = config.yi.services.arr;
   inherit (cfg)
-    lanHost
     mediaDir
     mediaGid
     containerVolumesDir
-    timeZone
     ;
   inherit (cfg.services)
     slskd
@@ -20,9 +19,36 @@ let
     gluetun
     ;
   gluetunNet = gluetun.network.name;
+
+  soularrEnv = pkgs.python3.withPackages (ps: [
+    ps.music-tag
+    ps.pyarr
+    (ps.buildPythonPackage (finalAttrs: {
+      pname = "slskd-api";
+      version = "0.1.5";
+      pyproject = true;
+      src = pkgs.fetchPypi {
+        inherit (finalAttrs) pname version;
+        hash = "sha256-LmWP7bnK5IVid255qS2NGOmyKzGpUl3xsO5vi5uJI88=";
+      };
+      build-system = [
+        ps.setuptools
+        ps.setuptools-git-versioning
+      ];
+      dependencies = [ ps.requests ];
+      pythonImportsCheck = [ "slskd_api" ];
+    }))
+  ]);
+
+  soularrSrc = pkgs.fetchFromGitHub {
+    owner = "mrusse";
+    repo = "soularr";
+    tag = "v1.2.3";
+    hash = "sha256-2ipDV1oOlO06ZSjhhzyMRVdoGtdDtSo8ND3ijJqJTKg=";
+  };
 in
 lib.mkIf cfg.enable {
-  # One account per container (policy: 330-399 pins, one principal per ID);
+  # One account per principal (policy: 330-399 pins, one principal per ID);
   # both keep the shared media group for the downloads volume.
   users.users.soularr = {
     isSystemUser = true;
@@ -42,8 +68,8 @@ lib.mkIf cfg.enable {
   };
 
   sops.templates = {
-    # Owned by the container accounts: the files are bind-mounted into
-    # containers that do not run as root (sops default is root 0400).
+    # Owned by the container account: bind-mounted into a container that does
+    # not run as root (sops default is root 0400).
     "slskd.yml".owner = "slskd";
     "slskd.yml".content = ''
       soulseek:
@@ -65,16 +91,13 @@ lib.mkIf cfg.enable {
               role: readwrite
     '';
 
-    "soularr.ini".owner = "soularr";
-    # download_dir is the path as seen by Lidarr on the host; the Slskd
-    # download_dir below is the container path for the same directory.
+    # Delivered to soularr.service via LoadCredential, so the rendered secret
+    # stays root-only 0400 on disk. Both Lidarr and soularr run on the host, so
+    # both download_dir keys point at the host path.
     "soularr.ini".content = ''
       [Lidarr]
       api_key = ${config.sops.placeholder."arr/lidarr_api_key"}
-      # Lidarr is a host service. soularr shares gluetun's netns, which only
-      # escapes the tunnel for FIREWALL_OUTBOUND_SUBNETS (packages/arr/vpn.nix);
-      # the host firewall rule admits the container subnets to this port.
-      host_url = http://${lanHost}:${toString lidarr.port}
+      host_url = http://127.0.0.1:${toString lidarr.port}
       download_dir = ${mediaDir}/downloads/soulseek
       disable_sync = False
 
@@ -82,7 +105,7 @@ lib.mkIf cfg.enable {
       api_key = ${config.sops.placeholder."services/slskd/api_key"}
       host_url = http://127.0.0.1:${toString slskd.port}
       url_base = /
-      download_dir = /downloads
+      download_dir = ${mediaDir}/downloads/soulseek
       delete_searches = False
       stalled_timeout = 3600
       remote_queue_timeout = 300
@@ -114,76 +137,85 @@ lib.mkIf cfg.enable {
 
       [Logging]
       level = INFO
-      log_to_file = True
-      # Absolute path: the image's CWD (/app) is not writable by the account
-      log_file = /data/soularr.log
-      max_bytes = 1048576
-      backup_count = 3
+      log_to_file = False
     '';
   };
 
   systemd.tmpfiles.rules = [
     "d ${containerVolumesDir}/slskd 0775 slskd media - -"
-    "d ${containerVolumesDir}/soularr 0775 soularr media - -"
     "d ${mediaDir}/downloads/soulseek 2775 root media - -"
     "Z ${mediaDir}/downloads/soulseek 2775 root media - -"
   ];
 
-  # Trivy 2026-11: soularr 858 / slskd 2 C+H; :latest == newest releases
-  # (1.2.3 / 0.26.2), fixable findings are base deps upstream hasn't rebuilt.
-  # Accepted; daily auto-update + CVE rescan track upstream fixes.
-  virtualisation.oci-containers.containers = {
-    slskd = {
-      inherit (slskd) image;
-      # Upstream documents Docker's --user as the supported way to run as a
-      # host identity (preferred over its PUID/PGID fallback, which stays root).
-      user = "${toString config.users.users.slskd.uid}:${toString mediaGid}";
-      dependsOn = [ "gluetun" ];
-      environment = {
-        # The image entrypoint re-sets umask from SLSKD_UMASK (Dockerfile
-        # default 0022) before exec, defeating podman's --umask.
-        SLSKD_UMASK = "0002";
-      };
-      extraOptions = [
-        "--network=container:${gluetunNet}"
-      ];
-      volumes = [
-        "${containerVolumesDir}/slskd:/app"
-        "${mediaDir}/downloads/soulseek:/downloads"
-        "${config.sops.templates."slskd.yml".path}:/app/slskd.yml:ro"
-      ];
+  # Trivy 2026-12: slskd 2 H (fixable base deps upstream hasn't rebuilt).
+  virtualisation.oci-containers.containers.slskd = {
+    inherit (slskd) image;
+    # Upstream documents Docker's --user as the supported way to run as a
+    # host identity (preferred over its PUID/PGID fallback, which stays root).
+    user = "${toString config.users.users.slskd.uid}:${toString mediaGid}";
+    dependsOn = [ "gluetun" ];
+    environment = {
+      # The image entrypoint re-sets umask from SLSKD_UMASK (Dockerfile
+      # default 0022) before exec, defeating podman's --umask.
+      SLSKD_UMASK = "0002";
     };
-    soularr = {
-      inherit (soularr) image;
-      # The image's run.sh is a plain bash loop that ignores PUID/PGID.
-      user = "${toString config.users.users.soularr.uid}:${toString mediaGid}";
-      dependsOn = [ "slskd" ];
-      extraOptions = [
-        "--network=container:${gluetunNet}"
-        "--umask=0002"
-      ];
-      environment = {
-        SCRIPT_INTERVAL = toString soularr.intervalSec;
-        TZ = timeZone;
-      };
-      volumes = [
-        "${containerVolumesDir}/soularr:/data"
-        "${mediaDir}/downloads/soulseek:/downloads"
-        "${config.sops.templates."soularr.ini".path}:/data/config.ini:ro"
-      ];
-    };
+    extraOptions = [
+      "--network=container:${gluetunNet}"
+    ];
+    volumes = [
+      "${containerVolumesDir}/slskd:/app"
+      "${mediaDir}/downloads/soulseek:/downloads"
+      "${config.sops.templates."slskd.yml".path}:/app/slskd.yml:ro"
+    ];
   };
 
-  systemd.services = {
-    "podman-slskd" = {
-      after = [ "podman-gluetun.service" ];
-      bindsTo = [ "podman-gluetun.service" ];
-      partOf = [ "podman-gluetun.service" ];
+  systemd = {
+    services = {
+      "podman-slskd" = {
+        after = [ "podman-gluetun.service" ];
+        bindsTo = [ "podman-gluetun.service" ];
+        partOf = [ "podman-gluetun.service" ];
+      };
+      soularr = {
+        description = "Soularr Lidarr-to-Slskd wanted album sync";
+        # Sync downloads whole albums and can run 10+ minutes; never kill
+        # in-flight transfers or block `switch-to-configuration` during deploy.
+        restartIfChanged = false;
+        after = [
+          "lidarr.service"
+          "podman-slskd.service"
+          "sops-install-secrets.service"
+        ];
+        wants = [
+          "lidarr.service"
+          "podman-slskd.service"
+        ];
+        serviceConfig = cfg.systemdHardening // {
+          Type = "exec";
+          User = "soularr";
+          Group = "media";
+          UMask = "0002";
+          StateDirectory = "soularr";
+          ReadWritePaths = [ "${mediaDir}/downloads/soulseek" ];
+          LoadCredential = [ "config.ini:${config.sops.templates."soularr.ini".path}" ];
+          IPAddressDeny = "any";
+          # slskd shares gluetun's netns, so DNAT rewrites 127.0.0.1 -> gluetun IP before cgroup egress.
+          IPAddressAllow = [
+            "localhost"
+            "${gluetun.network.ipv4.host}/32"
+          ];
+          ExecStart = "${lib.getExe soularrEnv} -u ${soularrSrc}/soularr.py --no-lock-file --config-dir %d --var-dir /var/lib/soularr";
+        };
+      };
     };
-    "podman-soularr" = {
-      after = [ "podman-gluetun.service" ];
-      bindsTo = [ "podman-gluetun.service" ];
-      partOf = [ "podman-gluetun.service" ];
+
+    timers.soularr = {
+      description = "Periodic Soularr Lidarr-to-Slskd sync";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnActiveSec = "2m";
+        OnUnitInactiveSec = "${toString soularr.intervalSec}s";
+      };
     };
   };
 }

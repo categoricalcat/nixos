@@ -52,9 +52,7 @@ let
     jellyseerr = {
       upstreamLan = true;
     };
-    lidarr = {
-      upstreamLan = true;
-    };
+    lidarr = { };
     opencode = {
       bodySize = "1G";
       longTimeouts = true;
@@ -142,7 +140,8 @@ let
     in
     {
       inherit (service) domain;
-      port = service.port or service.httpPort;
+      socket = service.socket or null;
+      port = service.port or service.httpPort or null;
     };
 
   # nginx inherits neither the certificate nor client verification from the
@@ -280,7 +279,8 @@ in
       let
         service = resolve host.services name;
         upstream = if spec.upstreamLan or false then lan else "127.0.0.1";
-        upstreamAuthority = "${upstream}:${toString service.port}";
+        upstreamAuthority =
+          if service.socket != null then "unix:${service.socket}" else "${upstream}:${toString service.port}";
       in
       nameValuePair service.domain (
         {
@@ -314,9 +314,18 @@ in
       "_" = mkMachineVhost {
         inherit allAddresses;
         accessConfig = machineAccess;
-        extraLocations."/loki/" = {
-          proxyPass = "http://127.0.0.1:${toString host.services.loki.port}/";
-          extraConfig = machineAccess;
+        extraLocations = {
+          "/loki/" = {
+            proxyPass = "http://127.0.0.1:${toString host.services.loki.port}/";
+            extraConfig = machineAccess;
+          };
+          "/grafana/metrics" = {
+            proxyPass = "http://unix:${host.services.grafana.socket}:/metrics";
+            extraConfig = ''
+              ${machineAccess}
+              proxy_set_header Remote-User "";
+            '';
+          };
         };
       };
     };

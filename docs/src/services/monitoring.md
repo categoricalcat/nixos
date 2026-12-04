@@ -28,7 +28,7 @@ ______________________________________________________________________
 │              └───────────────┬───────────────┘              │
 │                              │ Datasources                  │
 │  ┌───────────────────────────▼───────────────────────────┐  │
-│  │ Grafana Visualization Server (:24030)                 │  │
+│  │ Grafana Visualization Server (unix:/run/grafana/...)  │  │
 │  │ • PostgreSQL Backend                                  │  │
 │  │ • Declarative JSON / Nix Provisioned Dashboards       │  │
 │  │ • Authelia Header Login (auth.proxy)                  │  │
@@ -178,9 +178,9 @@ ______________________________________________________________________
 
 ## 3. Grafana & Declarative Dashboards (`modules/services/monitoring/grafana.nix`)
 
-- **Domain**: `https://grafana.aset.love` (proxied to port `24030`).
+- **Domain**: `https://grafana.aset.love` (proxied to Unix socket `/run/grafana/grafana.sock`, `0660 grafana:nginx`).
 - **Database Engine**: PostgreSQL socket connection (`type = "postgres"`, database `grafana`).
-- **Authentication**: No login of its own. Form login is disabled and `auth.proxy` trusts the `Remote-User` header set by the Authelia gate on `yirukou`, accepted only from the loopback ingress. Users are created on first visit with the `Admin` organization role.
+- **Authentication**: No login of its own. Form login is disabled and `auth.proxy` trusts the `Remote-User` header set by the Authelia gate on `yirukou`; Unix socket permissions ensure only the mTLS-verified local ingress can connect. Users are created on first visit with the `Admin` organization role.
 - **Secrets**: `services/grafana/secret-key` managed via Sops-nix.
 - **Provisioned Data Sources**:
   - `Prometheus` (default, uid: `prometheus`, url: `http://127.0.0.1:24090`)

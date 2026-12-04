@@ -10,7 +10,7 @@
 
 let
   cfg = config.yi.services.arr;
-  inherit (cfg) lanHost mediaDir;
+  inherit (cfg) mediaDir;
   inherit (cfg.services)
     prowlarr
     flaresolverr
@@ -59,7 +59,7 @@ let
         rootFolder = "${mediaDir}/books";
       };
       lidarr = {
-        url = "http://${lanHost}:${toString lidarr.port}";
+        url = "http://127.0.0.1:${toString lidarr.port}";
         apiVersion = "v1";
         rootFolder = "${mediaDir}/music";
         categoryField = "musicCategory";
@@ -95,10 +95,7 @@ in
         DynamicUser = true;
         ExecStart = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets} %d";
         IPAddressDeny = "any";
-        IPAddressAllow = [
-          "localhost"
-          lanHost
-        ];
+        IPAddressAllow = "localhost";
         LoadCredential = map (
           name: "${name}:${config.sops.secrets."arr/${name}_api_key".path}"
         ) secretNames;

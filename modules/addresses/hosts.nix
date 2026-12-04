@@ -106,8 +106,8 @@ in
         }
       ];
       cloudflaredCidr = "10.89.0.0/24";
-      # Fixed so the firewall can name gluetun alone: it owns the network
-      # namespace that qBittorrent, slskd, soularr and torrent-indexer share.
+      # Fixed so the VPN bridge stays deterministic: gluetun owns the network
+      # namespace that qBittorrent, slskd, flaresolverr and torrent-indexer share.
       gluetunCidr = "172.19.0.0/24";
       applicationSourceSubnets = [
         defaultContainerSubnet
@@ -198,7 +198,7 @@ in
           group = "Monitoring";
           desktopIcon = "utilities-system-monitor.svg";
           domain = "grafana.${baseDomain}";
-          port = 24030;
+          socket = "/run/grafana/grafana.sock";
         };
         prometheus.port = 24090;
         cockpit = {
@@ -327,7 +327,6 @@ in
           group = "Arr Stack";
           desktopIcon = "soulseek.svg";
           domain = "slskd.${baseDomain}";
-          # 24030 is taken by grafana, so this one keeps its leading 5
           port = 24530;
           listenPort = 2234;
         };

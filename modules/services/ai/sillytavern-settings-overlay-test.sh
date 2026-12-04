@@ -18,9 +18,10 @@ trap 'rm -rf "$work_dir"' EXIT
 target="${work_dir}/state/default-user/settings.json"
 
 assert_jq() {
-  local expr="$1"
-  local file="$2"
-  local msg="$3"
+  local file="$1"
+  local msg="$2"
+  local expr
+  expr=$(cat)
   if ! jq -e --slurpfile overlay "$overlay_json" --slurpfile defaults "$default_file" "$expr" "$file" >/dev/null; then
     printf 'FAIL: %s\n' "$msg" >&2
     exit 1
@@ -40,7 +41,7 @@ assert_idempotent() {
 [ "$(stat -c '%a' "${work_dir}/state/default-user")" = "700" ]
 [ "$(stat -c '%a' "$target")" = "600" ]
 
-assert_jq '
+assert_jq "$target" "initial seed missed expected oai_settings, power_user RP defaults, or upstream defaults" <<'EOF'
   ($overlay[0]) as $expected
   | def forced($key; $fallback):
       if ($expected.themePowerUser | type) == "object" and ($expected.themePowerUser | has($key)) then
@@ -55,22 +56,22 @@ assert_jq '
   and (.power_user | contains($expected.seedPowerUser))
   and .power_user.theme == forced("theme"; $defaults[0].power_user.theme)
   and .power_user.main_text_color == forced("main_text_color"; $defaults[0].power_user.main_text_color)
-' "$target" "initial seed missed expected oai_settings, power_user RP defaults, or upstream defaults"
+EOF
 
-assert_jq '
+assert_jq "$target" "initial seed missed expected sd settings or upstream prompts" <<'EOF'
   ($overlay[0].extension_settings.sd) as $expected
   | (.extension_settings.sd | contains($expected))
   and (.extension_settings.sd.prompts["0"] | type == "string")
-' "$target" "initial seed missed expected sd settings or upstream prompts"
+EOF
 
-assert_jq '
+assert_jq "$target" "initial connectionManager profiles/selectedProfile mismatch" <<'EOF'
   ($overlay[0].extension_settings.connectionManager) as $expected
   | .extension_settings.connectionManager.selectedProfile
       == $expected.selectedProfile
   and (.extension_settings.connectionManager.profiles | length > 0)
   and (.extension_settings.connectionManager.profiles
       == ($expected.profiles | map(del(.contextLength, .oaiSettings, .reasoningSettings))))
-' "$target" "initial connectionManager profiles/selectedProfile mismatch"
+EOF
 
 # 2. Idempotence on default Nix profile: f(f(S)) == f(S).
 assert_idempotent
@@ -100,7 +101,7 @@ mv -f "${target}.tmp" "$target"
 
 "$overlay_bin" "$target" "$default_file" "$overlay_json"
 
-assert_jq '
+assert_jq "$target" "user state preservation or stale nix profile GC failed" <<'EOF'
   ($overlay[0]) as $expected
   | def forced($key; $fallback):
       if ($expected.themePowerUser | type) == "object" and ($expected.themePowerUser | has($key)) then
@@ -124,7 +125,7 @@ assert_jq '
   and .extension_settings.connectionManager.selectedProfile == "user-uuid-1"
   and ([.extension_settings.connectionManager.profiles[].id]
       == ([$expected.extension_settings.connectionManager.profiles[].id] + ["user-uuid-1"]))
-' "$target" "user state preservation or stale nix profile GC failed"
+EOF
 assert_idempotent
 
 # 4a. Every valid nix:* profile stays selected and syncs endpoint, contextLength, and per-model settings.
@@ -134,7 +135,7 @@ while IFS= read -r profile_id; do
     "$target" >"${target}.tmp"
   mv -f "${target}.tmp" "$target"
   "$overlay_bin" "$target" "$default_file" "$overlay_json"
-  assert_jq '
+  assert_jq "$target" "valid user-selected nix profile (${profile_id}) did not sync endpoint/context/preset/reasoning settings" <<'EOF'
     .extension_settings.connectionManager.selectedProfile as $selected
     | ($overlay[0].extension_settings.connectionManager.profiles
         | first(.[] | select(.id == $selected))) as $expected
@@ -148,7 +149,7 @@ while IFS= read -r profile_id; do
     and .extension_settings.connectionManager.selectedProfile == $expected.id
     and (.oai_settings | contains($expectedOai))
     and (.power_user.reasoning | contains($expected.reasoningSettings))
-  ' "$target" "valid user-selected nix profile (${profile_id}) did not sync endpoint/context/preset/reasoning settings"
+EOF
   assert_idempotent
 done < <(jq -r '.extension_settings.connectionManager.profiles[].id' "$overlay_json")
 
@@ -157,13 +158,13 @@ jq '.extension_settings.connectionManager.selectedProfile = "nix:yifuwuqi:gemma-
   "$target" >"${target}.tmp"
 mv -f "${target}.tmp" "$target"
 "$overlay_bin" "$target" "$default_file" "$overlay_json"
-assert_jq '
+assert_jq "$target" "removed nix selectedProfile did not fall back to default or restore endpoint" <<'EOF'
   ($overlay[0]) as $expected
   | .main_api == "openai"
   and .extension_settings.connectionManager.selectedProfile
       == $expected.extension_settings.connectionManager.selectedProfile
   and (.oai_settings | contains($expected.oai_settings))
-' "$target" "removed nix selectedProfile did not fall back to default or restore endpoint"
+EOF
 assert_idempotent
 
 # 5. Corrupted, empty, and non-object JSON fail loudly without modifying target.

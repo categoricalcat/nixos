@@ -20,8 +20,6 @@
 { lib }:
 let
   defaultModelIds = {
-    # Hermes refuses local endpoints serving under a 64k window.
-    hermes = "ornith-1.5-9b-uncensored";
     opencodeResearch = "ornith-1.5-9b-uncensored";
     sillytavern = "starry-ocean-12b-uncensored";
   };

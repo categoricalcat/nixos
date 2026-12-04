@@ -3,6 +3,7 @@
   allAddresses,
   pkgs,
   lib,
+  systemdHardening,
   ...
 }:
 
@@ -179,10 +180,34 @@ in
       wantedBy = [ "multi-user.target" ];
       # A crash loop must not end with the default route unattended.
       startLimitIntervalSec = 0;
-      serviceConfig = {
+      serviceConfig = systemdHardening // {
         ExecStart = lib.getExe monitor;
         Restart = "always";
         RestartSec = 2;
+        CapabilityBoundingSet = [
+          "CAP_NET_ADMIN"
+          "CAP_NET_RAW"
+        ];
+        AmbientCapabilities = [
+          "CAP_NET_ADMIN"
+          "CAP_NET_RAW"
+        ];
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
+        ReadWritePaths = [ nodeTextfileDir ];
+        # iputils `ping` calls `capset` and `setuid(getuid())` in
+        # `limit_capabilities()` at startup, both inside `@privileged`
+        # (`CAP_SETUID` remains absent from `CapabilityBoundingSet`).
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+          "capset"
+          "setuid"
+        ];
       };
     };
   };

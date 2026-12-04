@@ -7,7 +7,7 @@
 
 let
   cfg = config.yi.services.arr;
-  inherit (cfg) lanHost mediaDir mediaGid;
+  inherit (cfg) mediaDir mediaGid;
   inherit (cfg.services)
     radarr
     sonarr
@@ -19,6 +19,45 @@ let
     flaresolverr
     ;
   envFile = config.sops.templates."arr-secrets.env".path;
+  podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
+
+  torrentIndexerImage = pkgs.dockerTools.streamLayeredImage {
+    name = "localhost/torrent-indexer-nix";
+    contents = [ pkgs.dockerTools.caCertificates ];
+    extraCommands = ''
+      mkdir -p tmp
+      chmod 1777 tmp
+    '';
+    config = {
+      User = "65534:65534";
+      Entrypoint = [
+        (lib.getExe' pkgs.dumb-init "dumb-init")
+        "--"
+      ];
+      Cmd = [
+        (lib.getExe (
+          pkgs.buildGoModule (finalAttrs: {
+            pname = "torrent-indexer";
+            version = "0.15.3";
+            src = pkgs.fetchFromGitHub {
+              owner = "felipemarinho97";
+              repo = "torrent-indexer";
+              tag = "v${finalAttrs.version}";
+              hash = "sha256-yPL6WwCcAOqnNJoPTf4QBolFQ3+v5wKzpyEqoYdA1u8=";
+            };
+            vendorHash = "sha256-kOlrbUOzYQDepvgQKU+y0IMZ/hzPHVdbUGaKL0gf0EI=";
+            env.CGO_ENABLED = "0";
+            # Upstream tests scrape live external tracker domains.
+            doCheck = false;
+            meta.mainProgram = "torrent-indexer";
+          })
+        ))
+      ];
+      Env = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" ];
+      WorkingDir = "/tmp";
+    };
+  };
+  torrentIndexerRef = "${torrentIndexerImage.imageName}:${torrentIndexerImage.imageTag}";
 
   # Recyclarr's `custom_formats` accepts only TRaSH guide trash_ids, so a local
   # release-title regex ships as a `custom-formats` resource provider. ptBrId is
@@ -159,14 +198,12 @@ lib.mkIf cfg.enable {
       };
       settings.auth = externalAuth;
     };
-    # soularr reaches Lidarr over the LAN address, so it keeps a non-loopback
-    # bind; the local ingress fronts it there too (upstreamLan).
     lidarr = {
       enable = true;
       group = "media";
       settings.server = {
         inherit (lidarr) port;
-        bindaddress = lanHost;
+        bindaddress = "127.0.0.1";
       };
       settings.auth = externalAuth;
     };
@@ -250,9 +287,7 @@ lib.mkIf cfg.enable {
   };
 
   virtualisation.oci-containers.containers.torrent-indexer = {
-    # Trivy 2026-11: 39 C+H (all fixable); :latest == newest release 0.15.3 —
-    # the upstream image pre-dates the fixes. Accepted; auto-update tracks fixes.
-    inherit (torrentIndexer) image;
+    image = torrentIndexerRef;
     # Share gluetun's network namespace (like FlareSolverr): outbound traffic
     # goes through the VPN and FlareSolverr is reachable on 127.0.0.1.
     dependsOn = [ "gluetun" ];
@@ -263,7 +298,7 @@ lib.mkIf cfg.enable {
       # publishes this port through gluetun.
       PORT = toString torrentIndexer.port;
       # Same netns as FlareSolverr: use the in-container listen port, not the host publish.
-      FLARESOLVERR_URL = "http://127.0.0.1:${toString flaresolverr.internalPort}";
+      FLARESOLVERR_ADDRESS = "http://127.0.0.1:${toString flaresolverr.internalPort}";
     };
   };
 
@@ -306,9 +341,26 @@ lib.mkIf cfg.enable {
       '';
     };
     "podman-torrent-indexer" = {
-      after = [ "podman-gluetun.service" ];
+      after = [
+        "podman-gluetun.service"
+        "podman-flaresolverr.service"
+      ];
+      wants = [ "podman-flaresolverr.service" ];
       bindsTo = [ "podman-gluetun.service" ];
       partOf = [ "podman-gluetun.service" ];
+      # torrent-indexer calls FlareSolverr FillSessionPool() once at startup and
+      # disables FlareSolverr permanently if Chromium is not yet listening.
+      preStart = ''
+        ${podmanBin} image exists ${torrentIndexerRef} || ${torrentIndexerImage} | ${podmanBin} load
+        i=0
+        while [ "$i" -lt 30 ]; do
+          if ${lib.getExe pkgs.curl} -fsS --max-time 2 http://127.0.0.1:${toString flaresolverr.port}/ >/dev/null 2>&1; then
+            break
+          fi
+          i=$((i + 1))
+          ${lib.getExe' pkgs.coreutils "sleep"} 1
+        done
+      '';
     };
   };
 }

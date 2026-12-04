@@ -92,6 +92,8 @@ in
     mode = "0400";
   };
 
+  users.users.grafana.extraGroups = [ config.services.nginx.group ];
+
   services.grafana = {
     enable = true;
     dataDir = monitoring.dataDirs.grafana;
@@ -119,19 +121,20 @@ in
       };
 
       server = {
-        http_addr = "127.0.0.1";
-        http_port = grafana.port;
-        inherit (grafana) domain;
+        protocol = "socket";
+        inherit (grafana) socket domain;
+        socket_gid = config.users.groups.${config.services.nginx.group}.gid;
+        socket_mode = "0660";
         root_url = "https://${grafana.domain}/";
       };
 
-      # The Authelia gate on yirukou is the only login; Grafana trusts the user
-      # it names, and only from the local ingress.
+      # The Authelia gate on yirukou is the only login; Unix socket permissions
+      # (0660 grafana:nginx) prevent local loopback processes from spoofing
+      # Remote-User, admitting only the mTLS-verified local ingress.
       auth.disable_login_form = true;
       "auth.proxy" = {
         enabled = true;
         header_name = "Remote-User";
-        whitelist = "127.0.0.1, ::1";
       };
       users.auto_assign_org_role = "Admin";
 

@@ -139,12 +139,15 @@ in
         type = lib.types.listOf lib.types.str;
         default = lib.pipe (config.virtualisation.oci-containers.containers or { }) [
           (lib.filterAttrs (
-            _: c: c.imageFile == null && c.imageStream == null && !lib.hasPrefix "localhost/" c.image
+            _: c:
+            c.imageFile == null
+            && c.imageStream == null
+            && !(lib.hasPrefix "localhost/" c.image && lib.hasInfix "-nix:" c.image)
           ))
           (lib.mapAttrsToList (_: c: c.image))
           lib.unique
         ];
-        description = "Registry container images to scan if container scanning is enabled (Nix-built images are covered by vulnix)";
+        description = "Container images to scan if container scanning is enabled (Nix-built *-nix images are covered by vulnix)";
       };
       allowlistFile = lib.mkOption {
         type = lib.types.nullOr lib.types.path;

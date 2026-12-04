@@ -2,12 +2,19 @@
   pkgs,
   allAddresses,
   config,
+  lib,
   ...
 }:
 
 let
   addrs = allAddresses.hosts.${config.networking.hostName};
   inherit (addrs.services.pinepods) domain port;
+  podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
+  patchedImage = "localhost/pinepods:patched";
+  containerfile = pkgs.writeText "pinepods.Containerfile" ''
+    FROM docker.io/madeofpendletonwool/pinepods:latest
+    RUN apk upgrade --no-cache
+  '';
 in
 {
   # One account per container (policy: 330-399 pins, one principal per ID; see
@@ -46,8 +53,8 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = [
-          "-${pkgs.podman}/bin/podman network create --ignore pinepods_net"
-          "-${pkgs.podman}/bin/podman network create --ignore --internal pinepods_internal"
+          "-${podmanBin} network create --ignore pinepods_net"
+          "-${podmanBin} network create --ignore --internal pinepods_internal"
         ];
       };
     };
@@ -62,7 +69,22 @@ in
     "podman-pinepods" = {
       requires = [ "init-pinepods-network.service" ];
       after = [ "init-pinepods-network.service" ];
+      preStart = ''
+        ${podmanBin} image exists ${patchedImage} \
+          || ${podmanBin} build --pull=missing -t ${patchedImage} -f ${containerfile} ${pkgs.emptyDirectory}
+      '';
     };
+    # Keep Alpine packages and base image current during the maintenance window
+    # (localhost/ images are skipped by podman auto-update's registry check).
+    podman-auto-update.postStart = ''
+      old_id=$(${podmanBin} image inspect --format '{{.Id}}' ${patchedImage} 2>/dev/null || true)
+      if ${podmanBin} build --pull=newer --no-cache -t ${patchedImage} -f ${containerfile} ${pkgs.emptyDirectory}; then
+        new_id=$(${podmanBin} image inspect --format '{{.Id}}' ${patchedImage})
+        if [ -n "$old_id" ] && [ "$old_id" != "$new_id" ]; then
+          ${lib.getExe' pkgs.systemd "systemctl"} try-restart podman-pinepods.service
+        fi
+      fi
+    '';
   };
 
   virtualisation.oci-containers.containers = {
@@ -97,10 +119,9 @@ in
     };
 
     pinepods = {
-      # Trivy 2026-11: 89 C+H, all fixable; :latest == newest release 0.9.2 —
-      # the upstream image simply pre-dates the fixes. Accepted; auto-update
-      # tracks fixes.
-      image = "docker.io/madeofpendletonwool/pinepods:latest";
+      # Patched locally with `apk upgrade` on top of upstream 0.9.2 to pick up
+      # Alpine security fixes (ffmpeg 8.1.4-r0, nginx 1.30.7-r0).
+      image = patchedImage;
       ports = [ "127.0.0.1:${toString port}:8040" ];
       extraOptions = [
         "--network=pinepods_internal"

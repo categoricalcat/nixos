@@ -48,7 +48,6 @@
     ../../modules/services/pinepods.nix
     ../../modules/services/homepage.nix
     ../../modules/services/ai/sillytavern.nix
-    ../../modules/services/ai/hermes.nix
     ../../modules/services/authelia.nix
   ];
 
@@ -83,9 +82,7 @@
     services = {
       arr = {
         enable = true;
-        lanHost = addresses.network.lan.ipv4.host;
         inherit systemdHardening;
-        inherit (config.time) timeZone;
         services = {
           radarr.port = addresses.services.radarr.port;
           sonarr.port = addresses.services.sonarr.port;
