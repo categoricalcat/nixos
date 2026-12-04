@@ -6,6 +6,7 @@ let
       uid,
       title,
       panels ? [ ],
+      templating ? [ ],
     }:
     {
       inherit uid title panels;
@@ -13,7 +14,8 @@ let
       tags = [ ];
       timezone = "browser";
       refresh = "10s";
-    };
+    }
+    // (if templating == [ ] then { } else { templating.list = templating; });
 
   mkGridPos = x: y: w: h: {
     inherit

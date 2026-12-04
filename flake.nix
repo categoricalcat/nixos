@@ -14,38 +14,22 @@
     let
       global = {
         version = "27.05";
-        homeVersion = "26.11";
+        homeVersion = "27.05";
       };
 
-      # Temporary 27.05 transition overrides: nixpkgs unstable rolled to 27.05
-      # ahead of home-manager, nixvim, and stylix (26.11). Overlays only
-      # transform `pkgs` and cannot suppress module-level release checks
-      # (HM/nixvim read `lib.trivial.release` from `inputs.nixpkgs.lib`; stylix
-      # compares `config.system.nixos.release`). Remove this block once upstream tags 27.05.
-      releaseCheckOverrides = {
-        hm.home.enableNixpkgsReleaseCheck = false;
-        nixvim.programs.nixvim.version.enableNixpkgsReleaseCheck = false;
-        stylix.stylix.enableReleaseChecks = false;
-      };
-      hmModules = [
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.sharedModules = [
-            releaseCheckOverrides.hm
-            releaseCheckOverrides.nixvim
-          ];
-        }
-      ];
+      # Temporary 27.05 transition override: nixpkgs unstable, home-manager, and
+      # nixvim are on 27.05, while stylix is still on 26.11 (`stylix/release.nix`
+      # compares `config.system.nixos.release` and `config.home.version.release`).
+      # Remove once upstream stylix bumps to 27.05.
       stylixModules = [
         stylix.nixosModules.stylix
-        releaseCheckOverrides.stylix
+        { stylix.enableReleaseChecks = false; }
       ];
     in
     # https://flake.parts/module-arguments.html
     flake-parts.lib.mkFlake { inherit inputs; } (
       { self, withSystem, ... }:
       {
-        _module.args.hmReleaseCheckOverride = releaseCheckOverrides.hm;
 
         imports = [
           inputs.treefmt-nix.flakeModule
@@ -76,8 +60,6 @@
             modules = [
               ./users/home/yijia.nix
               { home.stateVersion = global.homeVersion; }
-              releaseCheckOverrides.hm
-              releaseCheckOverrides.nixvim
             ];
           };
 
@@ -98,34 +80,32 @@
                 };
             in
             {
-              yixiaoqing = mkNixosHost "yixiaoqing" (hmModules ++ stylixModules);
+              yixiaoqing = mkNixosHost "yixiaoqing" ([ home-manager.nixosModules.home-manager ] ++ stylixModules);
               yitaishi = mkNixosHost "yitaishi" (
-                hmModules
-                ++ stylixModules
-                ++ [
+                [
+                  home-manager.nixosModules.home-manager
                   inputs.chaotic.nixosModules.default
                   inputs.musnix.nixosModules.musnix
                   inputs.lanzaboote.nixosModules.lanzaboote
                 ]
+                ++ stylixModules
               );
               yifuwuqi = mkNixosHost "yifuwuqi" (
-                hmModules
-                ++ stylixModules
-                ++ [
+                [
+                  home-manager.nixosModules.home-manager
                   inputs.chaotic.nixosModules.default
                   self.nixosModules.arr
                   {
                     yi.services.arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
                   }
                 ]
+                ++ stylixModules
               );
               yirukou = mkNixosHost "yirukou" [ ];
-              yichuang = mkNixosHost "yichuang" (
-                hmModules
-                ++ [
-                  nixos-wsl.nixosModules.default
-                ]
-              );
+              yichuang = mkNixosHost "yichuang" [
+                home-manager.nixosModules.home-manager
+                nixos-wsl.nixosModules.default
+              ];
             };
         };
 

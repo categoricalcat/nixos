@@ -5,18 +5,14 @@ Host *
     ControlPersist no
 
     IPQoS lowdelay throughput
-    
+
     RequestTTY yes
 
     ServerAliveInterval 60
     ServerAliveCountMax 5
 
-    Ciphers aes128-gcm@openssh.com,aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
-    MACs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com
-
     Compression no
-
-    KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256
+    ObscureKeystrokeTiming yes
 
     StrictHostKeyChecking yes
     GlobalKnownHostsFile /etc/ssh/ssh_known_hosts /etc/static/ssh/ssh_known_hosts
@@ -28,7 +24,9 @@ Host *
     ForwardAgent no
     ForwardX11 no
 
-    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+    VerifyHostKeyDNS no
+    UpdateHostKeys yes
     ExitOnForwardFailure yes
 
 # Out-of-band Cloudflare tunnel; its only permitted backend is yifuwuqi sshd.
@@ -39,7 +37,6 @@ Host cloudflare.aset.love
     HostKeyAlias yifuwuqi
     ServerAliveInterval 60
     ServerAliveCountMax 3
-    Compression yes
 
 Host ssh.workd.land
     HostName cloudflare.aset.love
@@ -48,4 +45,3 @@ Host ssh.workd.land
     HostKeyAlias yifuwuqi
     ServerAliveInterval 60
     ServerAliveCountMax 3
-    Compression yes

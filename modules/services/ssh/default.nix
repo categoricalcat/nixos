@@ -8,6 +8,7 @@
 }:
 let
   keys = import ../../../secrets/keys.nix;
+  crypto = import ./crypto.nix;
   formatListenAddr = addr: if lib.hasInfix ":" addr then "[${addr}]" else addr;
   dynamicSshConfig = import ./dynamic.nix { inherit lib allAddresses keys; };
 
@@ -85,6 +86,11 @@ in
         # is switched off alongside.
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
+        KexAlgorithms = crypto.kexAlgorithms;
+        Ciphers = crypto.ciphers;
+        Macs = crypto.macs;
+        Compression = "no";
+        RekeyLimit = "512M 1h";
         # The gateway is key-only, so exempting it from sshd's penalty
         # throttle cannot help a guesser.
         PerSourcePenaltyExemptList = gateway;
@@ -136,8 +142,13 @@ in
       '';
     };
 
-    programs.ssh.extraConfig = builtins.readFile ../../../users/assets/dotfiles/ssh/config + ''
+    programs.ssh.extraConfig = ''
       ${dynamicSshConfig}
+      ${builtins.readFile ../../../users/assets/dotfiles/ssh/config}
+      Host *
+        KexAlgorithms ${lib.concatStringsSep "," crypto.kexAlgorithms}
+        Ciphers ${lib.concatStringsSep "," crypto.ciphers}
+        MACs ${lib.concatStringsSep "," crypto.macs}
     '';
 
     programs.mosh.enable = false;

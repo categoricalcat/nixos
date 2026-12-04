@@ -26,10 +26,6 @@
         ...
       }:
       {
-        # stylix still writes programs.wayprompt, which home-manager removed.
-        # Drop the target until stylix follows suit.
-        disabledModules = [ "${inputs.stylix}/modules/wayprompt/hm.nix" ];
-
         home = {
           backupFileExtension = "bkp";
           overwriteBackup = true;

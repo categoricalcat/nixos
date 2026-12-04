@@ -1,9 +1,11 @@
 {
+  config,
   lib,
   ...
 }:
 let
   keys = import ../../../secrets/keys.nix;
+  crypto = import ../../../modules/services/ssh/crypto.nix;
   allAddresses = import ../../../modules/addresses.nix;
   dynamicSshConfig = import ../../../modules/services/ssh/dynamic.nix {
     inherit lib allAddresses keys;
@@ -17,7 +19,10 @@ in
     enableDefaultConfig = false;
     settings = {
       "*" = {
-        AddKeysToAgent = "yes";
+        KexAlgorithms = crypto.kexAlgorithms;
+        Ciphers = crypto.ciphers;
+        MACs = crypto.macs;
+        AddKeysToAgent = if config.serverMode.headless then "15m" else "yes";
         IdentityFile = [
           "~/.ssh/id_ed25519"
           "~/.ssh/id_git_ed25519"

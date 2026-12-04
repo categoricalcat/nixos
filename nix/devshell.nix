@@ -1,7 +1,6 @@
 {
   inputs,
   lib,
-  hmReleaseCheckOverride ? { },
   ...
 }:
 {
@@ -126,12 +125,11 @@
           inputs.sops-nix.homeManagerModules.sops
           ../users/home/shell.nix
           ../users/programs/git.nix
-          hmReleaseCheckOverride
           {
             home = {
               username = "devshell";
               homeDirectory = "/nonexistent-devshell-home";
-              stateVersion = "26.11";
+              stateVersion = "27.05";
             };
             manual.manpages.enable = lib.mkForce false;
             xdg.mime.enable = lib.mkForce false;

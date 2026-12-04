@@ -27,10 +27,7 @@ in
   wsl.enable = true;
   services.resolved.enable = false;
 
-  services.openssh = {
-    enable = true;
-    listenAddresses = [ ];
-  };
+  services.openssh.enable = false;
 
   nixpkgs.config = {
     cudaSupport = false;

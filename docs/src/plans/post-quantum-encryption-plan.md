@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Proposed (revised 2026-12-04 after `/etiquette`, `/nixos`, `/fp-check`, `/code-quality` review). No live configuration changes applied yet.
+Status: Active — Stage 1a implemented and verified; awaiting the Stage 1b `yirukou` deployment gate. The user retained the LAN SSH password exception and chose to disable `sshd` on `yichuang` (2026-12-04). No live configuration changes applied yet.
 
 ## Objective
 
@@ -88,19 +88,19 @@ Target files: `modules/services/ssh/{crypto.nix,default.nix,dynamic.nix}`, `user
 
 #### Stage 1a — Config SSOT & hardening (pre-deploy)
 
-- [ ] `(AI)` Create `modules/services/ssh/crypto.nix` as SSOT for `kexAlgorithms = [ "mlkem768x25519-sha256" "sntrup761x25519-sha512" ]`, `ciphers = [ "chacha20-poly1305@openssh.com" "aes256-gcm@openssh.com" ]`, and `macs = [ "hmac-sha2-512-etm@openssh.com" "hmac-sha2-256-etm@openssh.com" ]`.
-- [ ] `(AI)` Refactor `users/assets/dotfiles/ssh/config` and `users/programs/ssh/default.nix`:
+- [x] `(AI)` Create `modules/services/ssh/crypto.nix` as SSOT for `kexAlgorithms = [ "mlkem768x25519-sha256" "sntrup761x25519-sha512" ]`, `ciphers = [ "chacha20-poly1305@openssh.com" "aes256-gcm@openssh.com" ]`, and `macs = [ "hmac-sha2-512-etm@openssh.com" "hmac-sha2-256-etm@openssh.com" ]`.
+- [x] `(AI)` Refactor `users/assets/dotfiles/ssh/config` and `users/programs/ssh/default.nix`:
   - Remove hardcoded `KexAlgorithms`, `Ciphers`, `MACs`, duplicate `IdentityFile`, and dead `Compression yes` lines (`cloudflare.aset.love`, `ssh.workd.land`) from `users/assets/dotfiles/ssh/config`; keep non-crypto client defaults (`Compression no`, `ObscureKeystrokeTiming yes`, `IdentitiesOnly yes`, `VerifyHostKeyDNS no`, `UpdateHostKeys yes`, `ForwardAgent no`).
   - Render crypto directives from `crypto.nix` in `modules/services/ssh/default.nix` (`programs.ssh.extraConfig`) and `users/programs/ssh/default.nix` (`programs.ssh.settings."*"`) with **specific `Host` overrides placed before `Host *`** (OpenSSH first-match-wins; check whether `github.com` requires a scoped fallback before adding one).
   - Set `AddKeysToAgent = "15m"` on headless hosts (`"confirm"` only if desktop `$SSH_ASKPASS` is wired).
-- [ ] `(AI)` Harden `services.openssh.settings` in `modules/services/ssh/default.nix` from `crypto.nix`: pin `KexAlgorithms`, `Ciphers`, `Macs` (lists), `Compression = "no"`, `RekeyLimit = "512M 1h"`, and remove the LAN `Match Address ${lan.cidr},!${gateway}` password block (pending Open Question #1). Apply matching hardening (or disable `services.openssh`) in `hosts/yichuang/configuration.nix`.
-- [ ] `(AI)` Verify before deploy: `nix fmt -- --fail-on-change`, evaluate all 5 host toplevels (`yirukou`, `yifuwuqi`, `yitaishi`, `yixiaoqing`, `yichuang`), and verify NixOS's built-in `check-sshd-config` (`sshd -G -T`) passes on every host.
+- [x] `(AI)` Harden `services.openssh.settings` in `modules/services/ssh/default.nix` from `crypto.nix`: pin `KexAlgorithms`, `Ciphers`, `Macs` (lists), `Compression = "no"`, and `RekeyLimit = "512M 1h"`. Retain the LAN `Match Address ${lan.cidr},!${gateway}` password block per resolved Open Question #1, and disable `services.openssh` in `hosts/yichuang/configuration.nix` per resolved Open Question #2.
+- [x] `(AI)` Verify before deploy: `nix fmt -- --fail-on-change`, evaluate all 5 host toplevels (`yirukou`, `yifuwuqi`, `yitaishi`, `yixiaoqing`, `yichuang`), and verify NixOS's built-in `check-sshd-config` (`sshd -G -T`) passes on every host with `sshd` enabled.
 
 #### Stage 1b — Staged rollout (router first, rollback-safe)
 
 - [ ] `(User)` Deploy `yirukou` first from `yifuwuqi` (`su -` → `deploy .#yirukou`, keeping an active root session open; `deploy-rs` magic rollback reverts automatically if SSH breaks).
 - [ ] `(User)` Switch `yifuwuqi` (`nh os switch /home/yi/the.files/nixos`), then `yitaishi`, `yixiaoqing`, and `yichuang`.
-- [ ] `(AI)` Live-verify via `ssh -G yifuwuqi`, `ssh -G cloudflare.aset.love` (no classical KEX/CTR/128-bit/`umac-64`, `compression no`, `obscurekeystroketiming yes`, single `identityfile`), and `ssh-audit -n -p 24212 10.42.0.2` + `10.42.0.1` (`0` warnings/failures on KEX/ciphers/MACs/compression).
+- [ ] `(AI)` Live-verify via `ssh -G yifuwuqi`, `ssh -G cloudflare.aset.love` (no classical KEX/CTR/128-bit/`umac-64`, `compression no`, `obscurekeystroketiming yes`, no duplicate `identityfile` entries), and `ssh-audit -n -p 24212 10.42.0.2` + `10.42.0.1` (`0` warnings/failures on KEX/ciphers/MACs/compression).
 
 ### Stage 2: Overlays, Tunnels & LAN Transport (`Tailscale`, `cloudflared`, `Samba`)
 
@@ -224,7 +224,7 @@ Target files: `modules/services/authelia.nix`, `secrets/scripts/bootstrap-disk.s
 Target files: `nix/checks.nix`, `modules/services/monitoring/security-monitor/`.
 
 - [ ] `(AI)` Add **independent** (non-tautological) pure-eval contracts to `nix/checks.nix` covering all 5 hosts (including `yichuang`):
-  - `crypto-ssh`: assert every host's `sshd` `KexAlgorithms` and rendered client `KexAlgorithms` match `^(mlkem768|sntrup761)`, `Ciphers` ⊆ `{chacha20-poly1305@openssh.com, aes256-gcm@openssh.com}`, `Compression == "no"`, `ObscureKeystrokeTiming yes`, and no `PasswordAuthentication yes` (once Open Question #1 resolved).
+  - `crypto-ssh`: assert every enabled host's `sshd` `KexAlgorithms` and rendered client `KexAlgorithms` match `^(mlkem768|sntrup761)`, `Ciphers` ⊆ `{chacha20-poly1305@openssh.com, aes256-gcm@openssh.com}`, `Compression == "no"`, `ObscureKeystrokeTiming yes`, global `PasswordAuthentication no`, and no password exception beyond the documented LAN `Match Address` block.
   - `crypto-tls`: assert `:24120` listeners and `upstreamTls` enforce `TLSv1.3` + PQ `Groups`, `edge.nix` uses ACME `ec384`, and `cloudflared` sets `TUNNEL_POST_QUANTUM=true`.
   - `crypto-lan`: assert Samba sets `SMB3_11`, `server smb encrypt = required`, 256-bit ciphers, and client `seal`.
   - `crypto-sops`: assert `sops.age.keyFile` is set and `sops.age.sshKeyPaths == []` (enabled after Stage 3e).
@@ -248,8 +248,8 @@ Each stage is an independent, rollback-safe release (never mix router storage/im
 
 ## Open questions
 
-1. **LAN SSH password fallback**: Do any non-NixOS LAN devices still need the `Match Address 10.42.0.0/24,!10.42.0.1` `PasswordAuthentication yes` block, or can Stage 1a remove it?
-1. **`yichuang` (WSL2) `sshd`**: Does `yichuang` need `services.openssh.enable = true` at all, or should Stage 1a disable `sshd` on `yichuang` rather than hardening an unused listener?
+1. **LAN SSH password fallback — resolved 2026-12-04**: Keep the `Match Address 10.42.0.0/24,!10.42.0.1` `PasswordAuthentication yes` and `KbdInteractiveAuthentication yes` exception for non-NixOS LAN devices; global password authentication remains disabled.
+1. **`yichuang` (WSL2) `sshd` — resolved 2026-12-04**: Disable `services.openssh`; the listener is unused.
 1. **Human SSH key policy (`yi`)**: Are two physical FIDO2 tokens (primary + backup) on hand to enroll `ed25519-sk` (`-O resident -O verify-required`) for SSH + Git + Authelia, or should Stage 4d start with passphrase-encrypted `id_mldsa44_ed25519` (`-a 128`) + AI-daemon `.ssh` isolation?
 1. **Tailscale SSH (`yi.tailscale.ssh = true`)**: Once OpenSSH runs PQ KEX + `ssh-mldsa44-ed25519` + `ai-gate` and Tailscale runs `v1.106.4+` (`wg-v1-ts-pqh-v1`), keep Tailscale SSH on `yirukou`/`yifuwuqi`/`yixiaoqing` as a recovery lane or disable it for a single audited SSH policy surface?
 1. **Unbound WAN DNS privacy vs autonomy**: Keep direct iterative WAN recursion (zero third-party DNS trust, DNSSEC validated, ISP observes minimized QNAMEs), or forward over PQ-TLS DoT to an upstream resolver?
