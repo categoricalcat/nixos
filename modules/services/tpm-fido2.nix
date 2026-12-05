@@ -5,18 +5,16 @@
   ...
 }:
 
-with lib;
-
 let
   cfg = config.security.tpm-fido2;
   tpm-fido2-pkg = pkgs.callPackage ../../packages/tpm-fido2 { };
 in
 {
   options.security.tpm-fido2 = {
-    enable = mkEnableOption "tpm-fido2 daemon for virtual FIDO2/U2F token via TPM and fprintd";
+    enable = lib.mkEnableOption "tpm-fido2 daemon for virtual FIDO2/U2F token via TPM and fprintd";
   };
 
-  config = mkIf cfg.enable {
+  config = lib.mkIf cfg.enable {
     # Ensure TPM is enabled and uhid is loaded for the virtual HID device
     security.tpm2.enable = true;
     boot.kernelModules = [ "uhid" ];

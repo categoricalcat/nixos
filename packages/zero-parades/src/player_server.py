@@ -13,6 +13,7 @@ import urllib.parse
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, TypedDict
 
 try:
     import fsb5
@@ -41,8 +42,21 @@ FAVICON_SVG = (
     b"</svg>"
 )
 
-# Global application state
-STATE = {
+
+class PlayerState(TypedDict):
+    lines: list[dict[str, Any]]
+    speakers: list[dict[str, str | int]]
+    speaker_counts: dict[str, int]
+    speaker_voiced_counts: dict[str, int]
+    banks_dir: Path | None
+    csv_path: Path | None
+    available_banks: set[str]
+    voiced_card_keys: set[tuple[str, str]]
+    web_dir: Path | None
+
+
+# Global application state. Paths stay None until main() loads a session.
+STATE: PlayerState = {
     "lines": [],
     "speakers": [],
     "speaker_counts": {},
@@ -132,7 +146,7 @@ def load_dialogue_data(csv_path: Path, banks_dir: Path):
         banks_dir,
     )
 
-    with open(csv_path, "r", encoding="utf-8", errors="replace") as f:
+    with open(csv_path, encoding="utf-8", errors="replace") as f:
         reader = csv.DictReader(f)
         for row in reader:
             flow_id = row.get("flow_id", "")
@@ -183,72 +197,84 @@ def load_dialogue_data(csv_path: Path, banks_dir: Path):
     )
 
 
-def extract_audio_sample(flow_id: str, card_id: str) -> bytes | None:
-    """Extract Ogg Vorbis bytes for a given flow and card on-the-fly."""
-    cache_key = (flow_id, card_id)
+def cached_audio(cache_key: tuple[str, str]) -> bytes | None:
     with AUDIO_CACHE_LOCK:
-        if cache_key in AUDIO_BYTES_CACHE:
-            return AUDIO_BYTES_CACHE[cache_key]
+        return AUDIO_BYTES_CACHE.get(cache_key)
 
-    banks_dir = STATE["banks_dir"]
-    bank_path = banks_dir / f"BNK_VO_{flow_id}.bank"
-    if not bank_path.is_file():
-        return None
 
-    # Load or retrieve cached FSB5 object
+def store_audio(cache_key: tuple[str, str], audio_bytes: bytes) -> None:
+    with AUDIO_CACHE_LOCK:
+        if len(AUDIO_BYTES_CACHE) >= MAX_AUDIO_CACHE_ENTRIES:
+            AUDIO_BYTES_CACHE.pop(next(iter(AUDIO_BYTES_CACHE)))
+        AUDIO_BYTES_CACHE[cache_key] = audio_bytes
+
+
+def load_fsb(flow_id: str, bank_path: Path):
     with FSB_CACHE_LOCK:
         fsb = FSB_CACHE.get(flow_id)
-        if fsb is None:
-            try:
-                with open(bank_path, "rb") as f:
-                    data = f.read()
-                idx = data.find(b"FSB5")
-                if idx == -1:
-                    logger.warning("No FSB5 magic in bank: %s", bank_path)
-                    return None
-                fsb = fsb5.FSB5(data[idx:])
-                if len(FSB_CACHE) > 50:
-                    FSB_CACHE.pop(next(iter(FSB_CACHE)))
-                FSB_CACHE[flow_id] = fsb
-            except Exception as e:  # noqa: BLE001 - isolate fsb5 parse failures per bank
-                logger.warning("Failed parsing bank %s: %s", bank_path.name, e)
+        if fsb is not None:
+            return fsb
+        try:
+            with open(bank_path, "rb") as handle:
+                data = handle.read()
+            idx = data.find(b"FSB5")
+            if idx == -1:
+                logger.warning("No FSB5 magic in bank: %s", bank_path)
                 return None
+            fsb = fsb5.FSB5(data[idx:])
+            if len(FSB_CACHE) > 50:
+                FSB_CACHE.pop(next(iter(FSB_CACHE)))
+            FSB_CACHE[flow_id] = fsb
+            return fsb
+        except Exception as e:  # noqa: BLE001 - isolate fsb5 parse failures per bank
+            logger.warning("Failed parsing bank %s: %s", bank_path.name, e)
+            return None
 
-    # Find matching sample
-    target_names = [
+
+def match_sample(fsb, card_id: str):
+    target_names = {
         f"{card_id}-dialog_lines",
         f"{card_id}-alternative1",
         f"{card_id}-alternative2",
         f"{card_id}-alternative3",
         card_id,
-    ]
-
-    matched_sample = None
+    }
     for sample in fsb.samples:
         if sample.name in target_names:
-            matched_sample = sample
-            break
+            return sample
+    for sample in fsb.samples:
+        if sample.name.startswith(card_id):
+            return sample
+    return None
 
-    if not matched_sample:
-        # Fallback: check prefix
-        for sample in fsb.samples:
-            if sample.name.startswith(card_id):
-                matched_sample = sample
-                break
 
-    if not matched_sample:
+def extract_audio_sample(flow_id: str, card_id: str) -> bytes | None:
+    """Extract Ogg Vorbis bytes for a given flow and card on-the-fly."""
+    cache_key = (flow_id, card_id)
+    cached = cached_audio(cache_key)
+    if cached is not None:
+        return cached
+
+    banks_dir = STATE["banks_dir"]
+    if banks_dir is None:
+        return None
+    bank_path = banks_dir / f"BNK_VO_{flow_id}.bank"
+    if not bank_path.is_file():
+        return None
+
+    fsb = load_fsb(flow_id, bank_path)
+    if fsb is None:
+        return None
+
+    matched_sample = match_sample(fsb, card_id)
+    if matched_sample is None:
         return None
 
     try:
         rebuilt = fsb.rebuild_sample(matched_sample)
         # fsb5 rebuild_sample returns memoryview or object with .data
         audio_bytes = bytes(rebuilt.data if hasattr(rebuilt, "data") else rebuilt)
-
-        with AUDIO_CACHE_LOCK:
-            if len(AUDIO_BYTES_CACHE) >= MAX_AUDIO_CACHE_ENTRIES:
-                AUDIO_BYTES_CACHE.pop(next(iter(AUDIO_BYTES_CACHE)))
-            AUDIO_BYTES_CACHE[cache_key] = audio_bytes
-
+        store_audio(cache_key, audio_bytes)
         return audio_bytes
     except Exception as e:  # noqa: BLE001 - isolate fsb5 rebuild failures per sample
         logger.warning(
@@ -282,6 +308,15 @@ def parse_byte_range(range_header: str, total: int) -> tuple[int, int] | None:
     if start < 0 or start > end or start >= total:
         return None
     return (start, end)
+
+
+def query_int(query: dict, key: str, default: int) -> int:
+    """Parse a query integer. A missing or non-numeric value keeps the default."""
+    raw = query.get(key, [str(default)])[0]
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 
 
 class PlayerRequestHandler(SimpleHTTPRequestHandler):
@@ -365,8 +400,8 @@ class PlayerRequestHandler(SimpleHTTPRequestHandler):
         speaker = (query.get("speaker", [""])[0]).strip().lower()
         vo_only_param = query.get("vo_only", ["1"])[0].strip()
         vo_only = vo_only_param in ("1", "true", "yes")
-        page = int(query.get("page", ["0"])[0])
-        limit = min(int(query.get("limit", ["50"])[0]), 200)
+        page = query_int(query, "page", 0)
+        limit = min(query_int(query, "limit", 50), 200)
 
         all_lines = STATE["lines"]
         filtered = []

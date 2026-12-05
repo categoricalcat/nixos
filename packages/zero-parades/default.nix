@@ -7,6 +7,7 @@
   python3,
   libvorbis,
   libogg,
+  ty,
 }:
 
 let
@@ -74,7 +75,19 @@ stdenv.mkDerivation {
 
   strictDeps = true;
 
-  nativeBuildInputs = [ makeWrapper ];
+  doCheck = true;
+
+  nativeBuildInputs = [
+    makeWrapper
+    ty
+  ];
+
+  # ty resolves UnityPy and fsb5 from this interpreter, not from a bare python.
+  checkPhase = ''
+    runHook preCheck
+    ty check --python ${lib.getExe pythonEnv} extract_dialogue.py player_server.py
+    runHook postCheck
+  '';
 
   installPhase = ''
     runHook preInstall

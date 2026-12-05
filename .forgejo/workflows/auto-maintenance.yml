@@ -1,4 +1,6 @@
 name: Auto Maintenance
+permissions:
+  contents: read
 run-name: 'Auto-maintenance summon (@${{ github.actor }})'
 
 on:

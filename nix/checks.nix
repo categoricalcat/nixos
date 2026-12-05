@@ -726,6 +726,73 @@ let
       resolverPath
       listenerExposure
     ];
+
+  nixUnitFailures =
+    let
+      parseIdentity = import ../modules/virtualisation/container-identity.nix { inherit lib; };
+      addresses = import ../modules/addresses.nix;
+      aiModels = import ../modules/services/ai/models.nix { inherit lib; };
+      opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
+    in
+    lib.debug.runTests {
+      testContainerUserPair = {
+        expr = parseIdentity { user = "330:331"; };
+        expected = {
+          uid = 330;
+          gid = 331;
+          rootReason = null;
+        };
+      };
+      testContainerUidOnly = {
+        expr = parseIdentity { user = "330"; };
+        expected = {
+          uid = 330;
+          gid = null;
+          rootReason = null;
+        };
+      };
+      testContainerEnvIds = {
+        expr = parseIdentity {
+          environment = {
+            PUID = "330";
+            PGID = "331";
+          };
+        };
+        expected = {
+          uid = 330;
+          gid = 331;
+          rootReason = null;
+        };
+      };
+      testContainerRootReason = {
+        expr = parseIdentity { rootReason = "host net"; };
+        expected = {
+          uid = null;
+          gid = null;
+          rootReason = "host net";
+        };
+      };
+      testAddressDomain = {
+        expr = addresses.baseDomain;
+        expected = "aset.love";
+      };
+      testYifuwuqiLanHost = {
+        expr = addresses.hosts.yifuwuqi.network.lan.ipv4.host;
+        expected = "10.42.0.2";
+      };
+      testOpencodeReasoningOutput = {
+        expr = opencodeYifuwuqi."ornith-1.5-9b-uncensored".limit.output;
+        expected = 32768;
+      };
+      testOpencodeTextOutput = {
+        expr = opencodeYifuwuqi."starry-ocean-12b-uncensored".limit.output;
+        expected = 8192;
+      };
+      testImageWidth = {
+        expr = (aiModels.imageModelsForHost "yitaishi").noobai.width;
+        expected = 832;
+      };
+    };
 in
 {
   perSystem =
@@ -849,6 +916,62 @@ in
             }
             ''
               node --test ${src}/auto-continue-max-tokens.test.mjs
+              touch "$out"
+            '';
+
+        stylelint =
+          let
+            config = pkgs.writeText "stylelint.json" (
+              builtins.toJSON {
+                rules = {
+                  "block-no-empty" = true;
+                  "color-no-invalid-hex" = true;
+                  "declaration-block-no-duplicate-properties" = true;
+                  "declaration-block-no-shorthand-property-overrides" = true;
+                  "font-family-no-duplicate-names" = true;
+                  "no-duplicate-selectors" = true;
+                  "no-invalid-double-slash-comments" = true;
+                  "property-no-unknown" = true;
+                  "selector-pseudo-element-no-unknown" = true;
+                  "unit-no-unknown" = true;
+                };
+              }
+            );
+          in
+          pkgs.runCommand "check-stylelint"
+            {
+              nativeBuildInputs = [ pkgs.stylelint ];
+            }
+            ''
+              stylelint --config ${config} ${../packages/zero-parades/src/web/style.css}
+              touch "$out"
+            '';
+
+        ast-grep =
+          let
+            src = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.unions [
+                ../nix/ast-grep
+                (lib.fileset.fileFilter (file: file.hasExt "nix") ../.)
+              ];
+            };
+          in
+          pkgs.runCommand "check-ast-grep"
+            {
+              nativeBuildInputs = [ pkgs.ast-grep ];
+            }
+            ''
+              cd ${src}
+              ast-grep scan --config nix/ast-grep/sgconfig.yml --error .
+              touch "$out"
+            '';
+
+        nix-unit-tests =
+          if nixUnitFailures != [ ] then
+            throw "nix-unit-tests failed: ${builtins.toJSON nixUnitFailures}"
+          else
+            pkgs.runCommand "check-nix-unit-tests" { } ''
               touch "$out"
             '';
       };

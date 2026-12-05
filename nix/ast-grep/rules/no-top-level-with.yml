@@ -1,0 +1,11 @@
+id: no-top-level-with
+language: Nix
+severity: error
+message: a with at the module root is forbidden; use lib. or pkgs. names
+rule:
+  kind: with_expression
+  inside:
+    stopBy: neighbor
+    any:
+      - kind: source_code
+      - kind: function_expression

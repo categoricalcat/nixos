@@ -95,6 +95,10 @@ in
         pkgs.deploy-rs
         config.nix.package
         pkgs.attic-client
+        # ci.yml's audit job calls these by name. The runner PATH is hostPackages,
+        # not a nix shell, and flake-checker needs the real clock.
+        pkgs.flake-checker
+        pkgs.trivy
         pkgs.lixPackageSets.lix_2_96.nix-eval-jobs
         pkgs.lixPackageSets.lix_2_96.nix-fast-build
         # Immutable store copy of the CI orchestrator so `.forgejo/workflows/ci.yml`

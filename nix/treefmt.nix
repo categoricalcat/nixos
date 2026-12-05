@@ -82,11 +82,26 @@
           ruff-check = {
             enable = true;
             priority = 2;
+            extendSelect = [
+              "S"
+              "B"
+              "C90"
+              "SIM"
+              "UP"
+            ];
           };
           ruff-format = {
             enable = true;
             priority = 1;
           };
+          yamllint = {
+            enable = true;
+            settings.rules = {
+              "document-start" = "disable";
+              "line-length" = "disable";
+            };
+          };
+          zizmor.enable = true;
           # mdformat owns Markdown; yamlfmt owns YAML. Prettier's defaults include both.
           prettier = {
             enable = true;
@@ -151,6 +166,10 @@
             ];
             priority = 1;
           };
+          zizmor.includes = lib.mkForce [
+            ".forgejo/workflows/*.yml"
+            ".forgejo/workflows/*.yaml"
+          ];
         };
       };
     };

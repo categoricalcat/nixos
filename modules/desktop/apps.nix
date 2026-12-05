@@ -63,10 +63,10 @@ in
     })
     scrcpy
     (wrapOBS {
-      plugins = with obs-studio-plugins; [
-        obs-vkcapture
-        obs-vaapi
-        obs-gstreamer
+      plugins = [
+        obs-studio-plugins.obs-vkcapture
+        obs-studio-plugins.obs-vaapi
+        obs-studio-plugins.obs-gstreamer
       ];
     })
     obs-studio-plugins.obs-vkcapture

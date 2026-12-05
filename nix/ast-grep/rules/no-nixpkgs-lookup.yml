@@ -1,0 +1,7 @@
+id: no-nixpkgs-lookup
+language: Nix
+severity: error
+message: <nixpkgs> lookup paths are forbidden; use the flake input
+rule:
+  kind: apply_expression
+  regex: <nixpkgs>

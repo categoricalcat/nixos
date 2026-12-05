@@ -60,6 +60,72 @@ def determine_chunk_type(chunk_name: str) -> str:
     return "other"
 
 
+def card_props(m_card_data: dict, ref_map: dict) -> dict:
+    """Resolve a card's key/value rids against the chunk ref map."""
+    keys = m_card_data.get("m_keys", [])
+    values = m_card_data.get("m_values", [])
+    props = {}
+    # Unity sometimes emits unequal arrays; keep the old truncate behavior.
+    for key, value in zip(keys, values, strict=False):
+        rid = value.get("rid") if isinstance(value, dict) else None
+        if rid is not None and rid in ref_map:
+            target_data = ref_map[rid].get("data", {})
+            props[key] = target_data.get("m_value")
+    return props
+
+
+def card_alternatives(props: dict) -> list[str]:
+    alternatives = []
+    for alt_idx in range(1, 10):
+        alt_val = props.get(f"alternative{alt_idx}")
+        if isinstance(alt_val, str) and alt_val.strip():
+            alternatives.append(alt_val.strip())
+    return alternatives
+
+
+def dialogue_card(
+    ref: dict, chunk_name: str, chunk_type: str, ref_map: dict
+) -> dict | None:
+    type_info = ref.get("type", {})
+    cls_name = type_info.get("class", "")
+    cdata = ref.get("data", {})
+    if not isinstance(cdata, dict):
+        return None
+
+    is_card = "Card" in cls_name or "m_cardId" in cdata
+    if not is_card:
+        return None
+
+    m_card_data = cdata.get("m_cardData", {})
+    if not isinstance(m_card_data, dict):
+        return None
+
+    props = card_props(m_card_data, ref_map)
+    dialog_lines = props.get("dialog_lines")
+    if not isinstance(dialog_lines, str):
+        return None
+    text = dialog_lines.strip()
+    if not text:
+        return None
+
+    threshold = cdata.get("m_threshold")
+    if threshold is None or threshold < 0:
+        threshold = ""
+
+    return {
+        "chunk_name": chunk_name,
+        "chunk_type": chunk_type,
+        "flow_id": cdata.get("m_flowId") or "",
+        "card_id": cdata.get("m_cardId") or "",
+        "card_type": cdata.get("m_cardType") or cls_name,
+        "card_class": cls_name,
+        "speaker": props.get("character_short_name") or "narrator",
+        "text": text,
+        "threshold": threshold,
+        "alternatives": card_alternatives(props),
+    }
+
+
 def extract_cards_from_chunk(
     chunk_name: str, chunk_type: str, typetree: dict
 ) -> list[dict]:
@@ -69,73 +135,11 @@ def extract_cards_from_chunk(
         return []
 
     ref_map = {r["rid"]: r for r in ref_ids if isinstance(r, dict) and "rid" in r}
-
     results = []
-
-    for r in ref_ids:
-        type_info = r.get("type", {})
-        cls_name = type_info.get("class", "")
-        cdata = r.get("data", {})
-        if not isinstance(cdata, dict):
-            continue
-
-        is_card = "Card" in cls_name or "m_cardId" in cdata
-        if not is_card:
-            continue
-
-        m_card_data = cdata.get("m_cardData", {})
-        if not isinstance(m_card_data, dict):
-            continue
-
-        keys = m_card_data.get("m_keys", [])
-        values = m_card_data.get("m_values", [])
-
-        props = {}
-        for k, v in zip(keys, values):
-            rid = v.get("rid") if isinstance(v, dict) else None
-            if rid is not None and rid in ref_map:
-                target_data = ref_map[rid].get("data", {})
-                props[k] = target_data.get("m_value")
-
-        dialog_lines = props.get("dialog_lines")
-        if not dialog_lines or not isinstance(dialog_lines, str):
-            continue
-
-        text = dialog_lines.strip()
-        if not text:
-            continue
-
-        speaker = props.get("character_short_name") or "narrator"
-        card_id = cdata.get("m_cardId") or ""
-        flow_id = cdata.get("m_flowId") or ""
-        card_type = cdata.get("m_cardType") or cls_name
-
-        threshold = cdata.get("m_threshold")
-        if threshold is None or threshold < 0:
-            threshold = ""
-
-        alternatives = []
-        for alt_idx in range(1, 10):
-            alt_key = f"alternative{alt_idx}"
-            alt_val = props.get(alt_key)
-            if alt_val and isinstance(alt_val, str) and alt_val.strip():
-                alternatives.append(alt_val.strip())
-
-        results.append(
-            {
-                "chunk_name": chunk_name,
-                "chunk_type": chunk_type,
-                "flow_id": flow_id,
-                "card_id": card_id,
-                "card_type": card_type,
-                "card_class": cls_name,
-                "speaker": speaker,
-                "text": text,
-                "threshold": threshold,
-                "alternatives": alternatives,
-            }
-        )
-
+    for ref in ref_ids:
+        card = dialogue_card(ref, chunk_name, chunk_type, ref_map)
+        if card is not None:
+            results.append(card)
     return results
 
 

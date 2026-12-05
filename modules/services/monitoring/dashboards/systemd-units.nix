@@ -1,6 +1,4 @@
-{
-  pkgs ? import <nixpkgs> { },
-}:
+{ pkgs }:
 let
   inherit (pkgs) lib;
   dashLib = import ./lib.nix;

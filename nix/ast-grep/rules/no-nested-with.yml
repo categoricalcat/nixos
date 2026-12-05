@@ -1,0 +1,9 @@
+id: no-nested-with
+language: Nix
+severity: error
+message: nested with is forbidden
+rule:
+  kind: with_expression
+  inside:
+    kind: with_expression
+    stopBy: end

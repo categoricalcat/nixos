@@ -1,0 +1,6 @@
+id: no-rec
+language: Nix
+severity: error
+message: rec sets are forbidden; bind the names in a let
+rule:
+  kind: rec_attrset_expression

@@ -6,8 +6,6 @@
   ...
 }:
 
-with lib;
-
 let
   cfg = config.hardware.fanatec;
   fanatecDir = "/home/yi/.config/fanatec";
@@ -18,9 +16,9 @@ let
       { };
 in
 {
-  options.hardware.fanatec.enable = mkEnableOption "Fanatec CSL DD profiles";
+  options.hardware.fanatec.enable = lib.mkEnableOption "Fanatec CSL DD profiles";
 
-  config = mkIf cfg.enable {
+  config = lib.mkIf cfg.enable {
 
     boot.extraModulePackages = [ hid-fanatecff ];
     services.udev.packages = [ hid-fanatecff ];
@@ -41,7 +39,7 @@ in
       description = "Apply Fanatec CSL DD tuning";
       serviceConfig = {
         Type = "oneshot";
-        ExecStart = getExe (
+        ExecStart = lib.getExe (
           pkgs.writeShellApplication {
             name = "fanatec-tuning";
             runtimeInputs = [ pkgs.coreutils ];

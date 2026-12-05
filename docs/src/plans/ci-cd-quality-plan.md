@@ -1,6 +1,6 @@
 # CI/CD Quality & Static Analysis Expansion
 
-## Status: IN PROGRESS — Phase 2
+## Status: IN PROGRESS — Phase 5
 
 ## Objective
 
@@ -8,15 +8,12 @@ Expand static analysis, test coverage, and workflow/supply-chain gating across N
 
 ## Current State
 
-- Formatting and linting in `nix/treefmt.nix` runs `deadnix`, `nixf-diagnose`, `statix`, `nixfmt`, `shfmt`, `shellcheck`, `shellharden`, `ruff-check`, `ruff-format`, `actionlint`, `yamlfmt`, `jsonfmt`, `taplo`, `mdformat`, `typstyle`, `prettier`, and `eslint`.
-- Verified gaps in the repository:
-  - Closed: `*.mjs` is in the prettier and eslint includes, `checks.dsh-auto-continue` runs the max-token test, and ESLint lives in `packages/eslint` with `eslint-plugin-sonarjs` and `eslint.config.ts`.
-  - Nix linters (`statix`, `deadnix`, `nixf-diagnose`) still miss unchecked `pkgs.writeShellScript*` calls (`modules/services/firecrawl.nix`, `packages/wrappers.nix`, `modules/services/tailscale.nix`, etc.). The previous top-level `with pkgs;` and `rec {` sites are already gone.
-  - Pure Nix helpers (`modules/addresses.nix`, `modules/virtualisation/container-identity.nix`, `modules/services/ai/models.nix`) have no dedicated unit tests.
-  - Python files (`packages/zero-parades/src/extract_dialogue.py`, `packages/zero-parades/src/player_server.py`, `packages/seenix/serve.py`) only run `ruff` default syntax rules (`E4`, `E7`, `E9`, `F`), with no type checking (`ty`) or security/complexity rules.
-  - `packages/zero-parades/src/web/style.css` is formatted by Prettier with no CSS linter.
-  - `.forgejo/workflows/ci.yml` keeps an unused `pull_request:` trigger, `.forgejo/workflows/cd.yml` interpolates `${{ ... }}` directly inside `run:` blocks, and neither `zizmor` nor `yamllint` runs on workflows or YAML configs.
-  - Repo lockfiles (`nix/eslint/package-lock.json`) are not scanned for CVEs in CI (`modules/services/monitoring/security-monitor` scans `/run/current-system` with `vulnix` and container images with `trivy image`, not repo lockfiles on push).
+- Formatting and linting in `nix/treefmt.nix` runs `deadnix`, `nixf-diagnose`, `statix`, `nixfmt`, `shfmt`, `shellcheck`, `shellharden`, `ruff-check` (`S`, `B`, `C90`, `SIM`, `UP`), `ruff-format`, `actionlint`, `yamlfmt`, `yamllint`, `zizmor`, `jsonfmt`, `taplo`, `mdformat`, `typstyle`, `prettier`, and `eslint`.
+- ESLint lives in `packages/eslint` (`eslint.config.ts`, `eslint-plugin-sonarjs`). `*.mjs` is in the prettier and eslint includes, and `checks.dsh-auto-continue` runs the max-token test.
+- `packages/zero-parades` and `packages/seenix` run `ty check` against their own Python closures. `checks.stylelint` covers `packages/zero-parades/src/web/style.css`.
+- `checks.ast-grep` scans `*.nix` for `rec`, top-level `with`, nested `with`, `<nixpkgs>`, and `writeShellScript*`. Audited `writeShellScript*` callers stay on the rule ignore list.
+- `checks.nix-unit-tests` covers `modules/addresses.nix`, `modules/virtualisation/container-identity.nix`, and `modules/services/ai/models.nix`.
+- `.forgejo/workflows/ci.yml` has no `pull_request:` trigger. `.forgejo/workflows/cd.yml` passes `${{ }}` values through `env:`. The `audit` job runs `flake-checker` and `trivy fs` with its cache under `$STATE_BASE/trivy-cache`. `pkgs.flake-checker` and `pkgs.trivy` are on the Forgejo runner `hostPackages`, which takes effect only after `yifuwuqi` is activated.
 
 ## Decisions
 
@@ -37,21 +34,21 @@ Expand static analysis, test coverage, and workflow/supply-chain gating across N
 
 ### Phase 2: Python (`ruff` Rules + `ty`) and CSS (`stylelint`)
 
-- [ ] `(AI)` Enable `S` (bandit), `B` (bugbear), `C90` (mccabe complexity), `SIM`, and `UP` on `programs.ruff-check` in `nix/treefmt.nix` (and `ruff.toml` if per-rule tuning is needed), fixing or annotating findings in `packages/zero-parades/src/{extract_dialogue,player_server}.py` and `packages/seenix/serve.py` (including guarded `int()` query parsing on `/api/lines`).
-- [ ] `(AI)` Add `pkgs.ty` type checks inside `checkPhase` of `packages/zero-parades/default.nix` (against `pythonEnv`) and `packages/seenix/default.nix` (against `python3`), adding type annotations where required.
-- [ ] `(AI)` Add a `stylelint` check in `nix/checks.nix` (or `packages/zero-parades/default.nix`) using `pkgs.stylelint` with explicit built-in rules covering `packages/zero-parades/src/web/style.css`, verifying `nix build .#package-zero-parades .#package-seenix` and `nix fmt -- --fail-on-change` pass.
+- [x] `(AI)` Enable `S` (bandit), `B` (bugbear), `C90` (mccabe complexity), `SIM`, and `UP` on `programs.ruff-check` in `nix/treefmt.nix` (and `ruff.toml` if per-rule tuning is needed), fixing or annotating findings in `packages/zero-parades/src/{extract_dialogue,player_server}.py` and `packages/seenix/serve.py` (including guarded `int()` query parsing on `/api/lines`).
+- [x] `(AI)` Add `pkgs.ty` type checks inside `checkPhase` of `packages/zero-parades/default.nix` (against `pythonEnv`) and `packages/seenix/default.nix` (against `python3`), adding type annotations where required.
+- [x] `(AI)` Add a `stylelint` check in `nix/checks.nix` (or `packages/zero-parades/default.nix`) using `pkgs.stylelint` with explicit built-in rules covering `packages/zero-parades/src/web/style.css`, verifying `nix build .#package-zero-parades .#package-seenix` and `nix fmt -- --fail-on-change` pass.
 
 ### Phase 3: Nix Structural Rules (`ast-grep`) and Pure-Eval Unit Tests
 
-- [ ] `(AI)` Add an `ast-grep` ruleset (`nix/ast-grep/sgconfig.yml` and rules) scanning `*.nix` for `rec { ... }`, top-level `with`, nested `with`, `pkgs.writeShellScript*`, and `<nixpkgs>` lookup paths, wired as `checks.ast-grep` in `nix/checks.nix`.
-- [ ] `(AI)` Fix existing repo violations surfaced by `ast-grep`: remove top-level `with pkgs;` in `modules/desktop/gnome/extensions.nix`, replace `rec {` in `secrets/keys.nix`, `modules/maintenance.nix`, and `modules/theme-assets.nix`, and migrate or explicitly exclude audited `writeShellScript*` callers.
-- [ ] `(AI)` Add `checks.nix-unit-tests` in `nix/checks.nix` using `lib.debug.runTests` over pure helpers in `modules/virtualisation/container-identity.nix`, `modules/addresses.nix`, and `modules/services/ai/models.nix`, verifying `ast-grep`, `nix-unit-tests`, `contracts`, and NixOS host evals (`yifuwuqi`, `yirukou`, `yitaishi`, `yixiaoqing`) pass.
+- [x] `(AI)` Add an `ast-grep` ruleset (`nix/ast-grep/sgconfig.yml` and rules) scanning `*.nix` for `rec { ... }`, top-level `with`, nested `with`, `pkgs.writeShellScript*`, and `<nixpkgs>` lookup paths, wired as `checks.ast-grep` in `nix/checks.nix`.
+- [x] `(AI)` Fix existing repo violations surfaced by `ast-grep`: remove top-level `with pkgs;` in `modules/desktop/gnome/extensions.nix`, replace `rec {` in `secrets/keys.nix`, `modules/maintenance.nix`, and `modules/theme-assets.nix`, and migrate or explicitly exclude audited `writeShellScript*` callers.
+- [x] `(AI)` Add `checks.nix-unit-tests` in `nix/checks.nix` using `lib.debug.runTests` over pure helpers in `modules/virtualisation/container-identity.nix`, `modules/addresses.nix`, and `modules/services/ai/models.nix`, verifying `ast-grep`, `nix-unit-tests`, `contracts`, and NixOS host evals (`yifuwuqi`, `yirukou`, `yitaishi`, `yixiaoqing`) pass.
 
 ### Phase 4: Workflows (`zizmor`, `yamllint`), `flake-checker`, and `trivy fs` CI Gates
 
-- [ ] `(AI)` Enable `programs.yamllint` (aligned with `yamlfmt`) and `programs.zizmor` (with `includes` overridden to `.forgejo/workflows/*.yml` and `.forgejo/workflows/*.yaml`) in `nix/treefmt.nix`.
-- [ ] `(AI)` Remove the unused `pull_request:` trigger from `.forgejo/workflows/ci.yml` and refactor `.forgejo/workflows/cd.yml` so `${{ ... }}` values pass via `env:` instead of direct interpolation into `run:`, clearing all `zizmor` findings.
-- [ ] `(AI)` Add a lightweight `audit` job in `.forgejo/workflows/ci.yml` running `flake-checker` on `flake.lock` and `trivy fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH` on repo lockfiles (DB cached under `$STATE_BASE/trivy-cache`), adding `pkgs.flake-checker` and `pkgs.trivy` to `modules/services/forgejo-runner.nix` `hostPackages` if not resolved via `nix`, then verifying `nix flake check --no-build`, `checks.treefmt`, `checks.docs`, `checks.docs-links`, and `yifuwuqi` toplevel eval pass.
+- [x] `(AI)` Enable `programs.yamllint` (aligned with `yamlfmt`) and `programs.zizmor` (with `includes` overridden to `.forgejo/workflows/*.yml` and `.forgejo/workflows/*.yaml`) in `nix/treefmt.nix`.
+- [x] `(AI)` Remove the unused `pull_request:` trigger from `.forgejo/workflows/ci.yml` and refactor `.forgejo/workflows/cd.yml` so `${{ ... }}` values pass via `env:` instead of direct interpolation into `run:`, clearing all `zizmor` findings.
+- [x] `(AI)` Add a lightweight `audit` job in `.forgejo/workflows/ci.yml` running `flake-checker` on `flake.lock` and `trivy fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH` on repo lockfiles (DB cached under `$STATE_BASE/trivy-cache`), adding `pkgs.flake-checker` and `pkgs.trivy` to `modules/services/forgejo-runner.nix` `hostPackages` if not resolved via `nix`, then verifying `nix flake check --no-build`, `checks.treefmt`, `checks.docs`, `checks.docs-links`, and `yifuwuqi` toplevel eval pass.
 
 ### Phase 5: Rollout & Verification
 

@@ -5,17 +5,15 @@
   ...
 }:
 
-with lib;
-
 let
   cfg = config.security.fido2;
 in
 {
   options.security.fido2 = {
-    enable = mkEnableOption "FIDO2/U2F authentication";
+    enable = lib.mkEnableOption "FIDO2/U2F authentication";
   };
 
-  config = mkIf cfg.enable {
+  config = lib.mkIf cfg.enable {
     users.groups.plugdev = { };
     security = {
       pam = {
