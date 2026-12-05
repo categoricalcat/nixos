@@ -371,7 +371,7 @@ let
 
   # --- edge-no-tcp -----------------------------------------------------------
   # yirukou keeps filterForward on, opens no global TCP or port ranges (only
-  # Tailscale's UDP port globally), and keeps WAN interfaces UDP-51820-only.
+  # Tailscale's UDP port globally), and opens no ports on the WAN interfaces.
   edgeNoTcp =
     let
       cfg = self.nixosConfigurations.yirukou.config;
@@ -399,7 +399,7 @@ let
                   f.allowedTCPPorts != [ ]
                   || f.allowedTCPPortRanges != [ ]
                   || f.allowedUDPPortRanges != [ ]
-                  || lib.any (p: p != 51820) f.allowedUDPPorts
+                  || f.allowedUDPPorts != [ ]
                 ) i
             )
             [
@@ -605,7 +605,6 @@ let
         "53" = "AdGuard Home";
         "67" = "Kea DHCPv4 server";
         "853" = "AdGuard DoQ: DDR advertises it";
-        "51820" = "WireGuard on the WAN interfaces, transport (Decision 6)";
       };
     };
     yitaishi = { };

@@ -187,12 +187,15 @@ ______________________________________________________________________
   - `Loki` (uid: `loki`, url: `http://127.0.0.1:24100`; Loki binds loopback and is otherwise reachable only through the mTLS ingress)
 - **Provisioned Dashboards**:
   - **Vendored JSON Dashboards**: `adguard.json` (grafana.com 23579 rev 3) and `unbound.json` (grafana.com 21006), sanitized during Nix build with `jq` to remove stale IDs and remap datasources.
-  - **Nix Declarative Dashboards**: `systemd-units.json`, `services-overview.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `workloads.json`.
+  - **Nix Declarative Dashboards**: `systemd-units.json`, `services-overview.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `containers.json`, `workloads.json`.
 
-The **Workloads** dashboard shows top containers, executable groups, and
-systemd units by resource use. Prometheus evaluates
-`WorkloadExporterDown` and `PodmanServiceRestartLoop`; without Alertmanager,
-firing alerts are visible in Prometheus/Grafana but do not send notifications.
+The **Workloads** dashboard shows top programs and systemd units by resource
+use on every scrape host. The **Containers** dashboard shows Podman CPU,
+memory, network, and block I/O on hosts that run cAdvisor (`yifuwuqi`).
+**Node Exporter Full** is host CPU, memory, disk, and network. Prometheus
+evaluates `WorkloadExporterDown` and `PodmanServiceRestartLoop`; without
+Alertmanager, firing alerts are visible in Prometheus/Grafana but do not send
+notifications.
 
 ______________________________________________________________________
 

@@ -36,6 +36,7 @@ let
   mountCommonOptions = [
     "credentials=${credentialsFile}"
     "vers=3.11"
+    "seal"
     "uid=yi"
     "gid=yi"
     "file_mode=0664"

@@ -123,12 +123,11 @@ in
           allowedTCPPorts = lanTcpPorts ++ [ addresses.ssh.listenPort ];
           allowedUDPPorts = internalUdpPorts;
         };
-        ${wan.primary.interface} = {
-          allowedUDPPorts = [ 51820 ];
-        };
-        ${wan.fallback.interface} = {
-          allowedUDPPorts = [ 51820 ];
-        };
+        # No interface-specific ports. Tailscale is UDP 41641 via the global
+        # allowedUDPPorts rule; nothing listens on 51820 (measured 2026-12-05:
+        # no wg interface, /proc/net/udp has no 0xCA6C).
+        ${wan.primary.interface} = { };
+        ${wan.fallback.interface} = { };
       };
       extraInputRules = ''
         iifname @internal_ifaces ip protocol icmp accept comment "internal icmp"

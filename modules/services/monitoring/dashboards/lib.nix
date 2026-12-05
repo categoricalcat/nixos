@@ -47,6 +47,70 @@ let
     };
 
   defaultLokiLinks = [ (mkLokiDataLink { }) ];
+
+  mkHostVariable = hostVarQuery: {
+    name = "host";
+    label = "Host";
+    type = "query";
+    datasource = {
+      type = "prometheus";
+      uid = "prometheus";
+    };
+    definition = hostVarQuery;
+    query = {
+      qryType = 1;
+      query = hostVarQuery;
+      refId = "PrometheusVariableQueryEditor-VariableQuery";
+    };
+    refresh = 1;
+    sort = 1;
+    hide = 0;
+    includeAll = true;
+    multi = false;
+    current = {
+      selected = true;
+      text = "All";
+      value = "$__all";
+    };
+    options = [ ];
+    regex = "";
+    skipUrlSync = false;
+  };
+
+  # 24 divides the stat counts both boards pass (2 and 3). A fixed width of 6
+  # left a hole once the combined 4-stat row was split.
+  mkStatRow =
+    items:
+    let
+      count = builtins.length items;
+      width = 24 / count;
+    in
+    builtins.genList (
+      index:
+      panels.mkStat (
+        builtins.elemAt items index
+        // {
+          gridPos = mkGridPos (index * width) 0 width 4;
+        }
+      )
+    ) count;
+
+  mkTopRow =
+    {
+      y,
+      groupLabel,
+      items,
+    }:
+    builtins.genList (
+      index:
+      panels.mkTimeseries (
+        builtins.elemAt items index
+        // {
+          gridPos = mkGridPos (index * 8) y 8 8;
+          legendFormat = "{{host}} {{${groupLabel}}}";
+        }
+      )
+    ) (builtins.length items);
 in
 panels
 // {
@@ -54,6 +118,9 @@ panels
     defaultLokiLinks
     mkDashboard
     mkGridPos
+    mkHostVariable
     mkLokiDataLink
+    mkStatRow
+    mkTopRow
     ;
 }

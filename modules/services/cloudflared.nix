@@ -35,6 +35,9 @@ in
     ];
     environment = {
       NO_AUTOUPDATE = "true";
+      # Hybrid X25519MLKEM768 for the tunnel session. cloudflared reads this
+      # itself; the token stays in the sops env file.
+      TUNNEL_POST_QUANTUM = "true";
     };
     networks = [ network.name ];
     extraOptions = [ "--ip=${network.ipv4.host}" ];

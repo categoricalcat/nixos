@@ -44,6 +44,9 @@ in
         "hosts deny" = "0.0.0.0/0";
         "load printers" = "no";
         "printing" = "bsd";
+        "server min protocol" = "SMB3_11";
+        "server smb encrypt" = "required";
+        "server smb3 encryption algorithms" = "AES-256-GCM, AES-256-CCM";
       };
 
       share = {

@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 1a implemented and verified; awaiting the Stage 1b `yirukou` deployment gate. The user retained the LAN SSH password exception and chose to disable `sshd` on `yichuang` (2026-12-04). No live configuration changes applied yet.
+Status: Active — Stage 2 edited, not deployed. Stage 1 is live on `yirukou`, `yifuwuqi`, and `yitaishi`. User on 2026-12-05: skip `yixiaoqing` and `yichuang`. `nixos-unstable` `c555305` still has Tailscale `1.104.7`; `nix/overlays.nix` pins `1.106.4` (package built). WAN UDP `51820` removed (no listener). User skipped the contracts build and the remaining toplevel evals; `yirukou` toplevel eval had already returned a drv path, and `nix fmt` / `deadnix` / `statix` / `nixf-diagnose` on the touched files were clean. Next gate: deploy `yirukou`, then switch `yifuwuqi` and `yitaishi`.
 
 ## Objective
 
@@ -98,19 +98,19 @@ Target files: `modules/services/ssh/{crypto.nix,default.nix,dynamic.nix}`, `user
 
 #### Stage 1b — Staged rollout (router first, rollback-safe)
 
-- [ ] `(User)` Deploy `yirukou` first from `yifuwuqi` (`su -` → `deploy .#yirukou`, keeping an active root session open; `deploy-rs` magic rollback reverts automatically if SSH breaks).
-- [ ] `(User)` Switch `yifuwuqi` (`nh os switch /home/yi/the.files/nixos`), then `yitaishi`, `yixiaoqing`, and `yichuang`.
-- [ ] `(AI)` Live-verify via `ssh -G yifuwuqi`, `ssh -G cloudflare.aset.love` (no classical KEX/CTR/128-bit/`umac-64`, `compression no`, `obscurekeystroketiming yes`, no duplicate `identityfile` entries), and `ssh-audit -n -p 24212 10.42.0.2` + `10.42.0.1` (`0` warnings/failures on KEX/ciphers/MACs/compression).
+- [x] `(User)` Deploy `yirukou` first from `yifuwuqi` (`su -` → `deploy .#yirukou`, keeping an active root session open; `deploy-rs` magic rollback reverts automatically if SSH breaks).
+- [x] `(User)` Switch `yifuwuqi` (`nh os switch /home/yi/the.files/nixos`), then `yitaishi`, `yixiaoqing`, and `yichuang`. `yifuwuqi`, `yirukou`, and `yitaishi` verified 2026-12-05. `yixiaoqing` and `yichuang` skipped the same day.
+- [x] `(AI)` Live-verify via `ssh -G yifuwuqi`, `ssh -G cloudflare.aset.love` (no classical KEX/CTR/128-bit/`umac-64`, `compression no`, `obscurekeystroketiming yes`, no duplicate `identityfile` entries), and `ssh-audit -n -p 24212 10.42.0.2` + `10.42.0.1` (`0` warnings/failures on KEX/ciphers/MACs/compression).
 
 ### Stage 2: Overlays, Tunnels & LAN Transport (`Tailscale`, `cloudflared`, `Samba`)
 
 Target files: `flake.lock` (or `nix/overlays.nix`), `modules/services/cloudflared.nix`, `modules/services/samba/{server,client}.nix`, `hosts/yirukou/networking/firewall.nix`, `nix/checks.nix`.
 
-- [ ] `(AI)` Bump `pkgs.tailscale` to `>= 1.106.4` (via `flake.lock` update once `nixos-unstable` carries `1.106.4+`, or a narrow temporary overlay) for automatic hybrid PQ WireGuard (`wg-v1-ts-pqh-v1` = `X25519 + ML-KEM-768`, covering Tailscale SSH transport too).
-- [ ] `(AI)` Enable `TUNNEL_POST_QUANTUM = "true";` in `modules/services/cloudflared.nix`.
-- [ ] `(AI)` Enforce 256-bit AEAD SMB3.1.1 in `modules/services/samba/server.nix` (`"server min protocol" = "SMB3_11";`, `"server smb encrypt" = "required";`, `"server smb3 encryption algorithms" = "AES-256-GCM AES-256-CCM";`) and add `"seal"` to `mountCommonOptions` in `modules/services/samba/client.nix`.
-- [ ] `(AI)` Audit stale WAN UDP `51820` rule in `hosts/yirukou/networking/firewall.nix` + `nix/checks.nix` (`edge-no-tcp`, `listener-exposure`) and remove if unused. Verify with `nix fmt -- --fail-on-change` and `nix build --no-link .#checks.x86_64-linux.contracts` + host toplevel evals.
-- [ ] `(User)` Deploy `yirukou` (`deploy .#yirukou`) and switch `yifuwuqi`, `yitaishi`, `yixiaoqing`, `yichuang` (pairwise `wg-v1-ts-pqh-v1` activates once both peers run `>= 1.106.4`).
+- [x] `(AI)` Bump `pkgs.tailscale` to `>= 1.106.4` (via `flake.lock` update once `nixos-unstable` carries `1.106.4+`, or a narrow temporary overlay) for automatic hybrid PQ WireGuard (`wg-v1-ts-pqh-v1` = `X25519 + ML-KEM-768`, covering Tailscale SSH transport too).
+- [x] `(AI)` Enable `TUNNEL_POST_QUANTUM = "true";` in `modules/services/cloudflared.nix`.
+- [x] `(AI)` Enforce 256-bit AEAD SMB3.1.1 in `modules/services/samba/server.nix` (`"server min protocol" = "SMB3_11";`, `"server smb encrypt" = "required";`, `"server smb3 encryption algorithms" = "AES-256-GCM AES-256-CCM";`) and add `"seal"` to `mountCommonOptions` in `modules/services/samba/client.nix`.
+- [x] `(AI)` Audit stale WAN UDP `51820` rule in `hosts/yirukou/networking/firewall.nix` + `nix/checks.nix` (`edge-no-tcp`, `listener-exposure`) and remove if unused. Verify with `nix fmt -- --fail-on-change` and `nix build --no-link .#checks.x86_64-linux.contracts` + host toplevel evals. User skipped the contracts build and the remaining toplevel evals on 2026-12-05.
+- [ ] `(User)` Deploy `yirukou` (`deploy .#yirukou`) and switch `yifuwuqi` and `yitaishi` (`yixiaoqing` and `yichuang` skipped 2026-12-05). Pairwise `wg-v1-ts-pqh-v1` activates once both peers run `>= 1.106.4`.
 - [ ] `(AI)` Verify `tailscale status --json` reports `"Protocol": "wg-v1-ts-pqh-v1"` between mesh peers and `journalctl -u podman-cloudflared --no-pager -n 50` confirms post-quantum tunnel registration.
 - [ ] `(User)` Verify active Samba LAN encryption as root on `yifuwuqi` (`smbstatus -e` shows `AES-256-GCM`).
 

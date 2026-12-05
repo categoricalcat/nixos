@@ -24,6 +24,7 @@ let
     "internet"
     "security"
     "workloads"
+    "containers"
   ];
 
   mkDashboardLink =
