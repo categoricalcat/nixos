@@ -40,7 +40,7 @@ buildNpmPackage {
         ./package-lock.json
       ];
     };
-    hash = "sha256-yIEOpUM1/9Vrn+7t+f9K1uuc0e1zEIQwF5RodhFG+h8=";
+    hash = "sha256-njn0mzksos8rwI8h7WIxoCVlzRq2/FLday60FwSy0Jo=";
   };
 
   # No build script; node_modules is produced by npmConfigHook.
