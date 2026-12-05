@@ -55,8 +55,6 @@ let
   ];
 in
 ''
-  IdentityFile ${keys.paths.userGitSshKey "~"}
-
   Match localuser root User root
       IdentityFile ${keys.paths.sshHostKey}
 

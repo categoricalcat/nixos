@@ -272,7 +272,11 @@ deploy_action() {
   echo "::group::Deploy $label $target"
   new_system=$(target_field "$target" toplevel)
   new_drv=$(target_field "$target" drvPath)
-  deploy --skip-checks --no-progress ".#$target" "${flags[@]}"
+  local -a deploy_ssh_opts=()
+  if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
+    deploy_ssh_opts=(--ssh-opts "${SSH_ROOT_OPTS[*]} ${SSH_KEY_ARGS[*]}")
+  fi
+  deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" ".#$target" "${flags[@]}"
   ci_ok "$ok" "for ${target}${note} ($new_system)"
   echo "::endgroup::"
   push_derivers "$target" "$new_drv"
