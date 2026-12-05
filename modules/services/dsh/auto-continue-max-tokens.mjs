@@ -6,10 +6,10 @@ export const continuationText =
   "Do not restart, repeat, or summarize completed work. Finish the pending task, " +
   "using tools when needed. If a tool call was cut off, issue it again in full.";
 
-export function apply(ctx) {
+export function apply(context) {
   const continuations = new WeakMap();
 
-  ctx.on("agent/turn-stopping", async ({ agent, turn, signal }) => {
+  context.on("agent/turn-stopping", async ({ agent, signal, turn }) => {
     if (signal.aborted || agent.inbox.nextStep.length > 0) return;
     const event = agent.session
       .snapshotEvents()
@@ -27,33 +27,35 @@ export function apply(ctx) {
     const count = previous?.turn === turn ? previous.count : 0;
     if (count >= 2) return;
 
-    continuations.set(agent, { turn, count: count + 1 });
+    continuations.set(agent, { count: count + 1, turn });
 
     try {
       await agent.ctx
         .get("compaction")
         ?.compactIfNeeded(agent, "context-overflow", signal);
     } catch (error) {
-      ctx.logger.warn(
+      context.logger.warn(
         "forced compaction before output-limit continuation failed: %s",
         error instanceof Error ? error.message : String(error),
       );
     }
 
-    if (!signal.aborted) {
-      agent.steer(
-        Object.freeze({
-          id: randomUUID(),
-          role: "user",
-          content: Object.freeze([
-            Object.freeze({
-              type: "text",
-              text: continuationText,
-            }),
-          ]),
-          source: Object.freeze({ kind: "max-token-continuation" }),
-        }),
-      );
-    }
+    if (signal.aborted) return;
+
+    const content = Object.freeze([
+      Object.freeze({
+        text: continuationText,
+        type: "text",
+      }),
+    ]);
+    const source = Object.freeze({ kind: "max-token-continuation" });
+    agent.steer(
+      Object.freeze({
+        content,
+        id: randomUUID(),
+        role: "user",
+        source,
+      }),
+    );
   });
 }

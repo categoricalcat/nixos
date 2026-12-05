@@ -243,11 +243,14 @@ test("scrape names an unresolvable host instead of Firecrawl's private-address b
   }
 
   // A resolvable host (a real private address) keeps the SSRF reason.
+  // The fixture is HTTP to a ULA on purpose: that is the rejected target.
   await expectToolError(
     "scrape",
+    // eslint-disable-next-line sonarjs/no-clear-text-protocols
     { url: "http://[fd00::1]/" },
     /private\/internal address/,
   );
+  // eslint-disable-next-line sonarjs/no-hardcoded-ip
   assert.equal(dnsState.lookups.at(-1), "fd00::1");
 });
 

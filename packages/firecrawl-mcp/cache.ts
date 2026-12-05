@@ -100,12 +100,19 @@ const openDatabase = (): DatabaseSync | null => {
 // that alters body semantics bumps it instead of colliding with old rows.
 // The sort is code-unit, not localeCompare: the hash must not depend on the
 // process's ICU locale, or a locale/env change silently re-keys every entry.
+const compareCodeUnit = (left: string, right: string): number => {
+  if (left < right) return -1;
+  if (left > right) return 1;
+
+  return 0;
+};
+
 const canonicalJson = (value: unknown): string =>
   JSON.stringify(value, (_key, entry: unknown) =>
     isRecord(entry)
       ? Object.fromEntries(
-          Object.entries(entry).toSorted(([a], [b]) =>
-            a < b ? -1 : a > b ? 1 : 0,
+          Object.entries(entry).toSorted(([left], [right]) =>
+            compareCodeUnit(left, right),
           ),
         )
       : entry,

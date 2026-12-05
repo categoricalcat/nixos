@@ -144,14 +144,14 @@ function mapRequest(arguments_: Record<string, unknown>) {
 }
 
 const haystack = (link: unknown): string => {
-  const raw =
-    typeof link === "string"
-      ? link
-      : isRecord(link)
-        ? [link["url"], link["title"], link["description"]]
-            .filter(isNonEmptyString)
-            .join(" ")
-        : "";
+  let raw = "";
+
+  if (typeof link === "string") raw = link;
+  else if (isRecord(link)) {
+    raw = [link["url"], link["title"], link["description"]]
+      .filter(isNonEmptyString)
+      .join(" ");
+  }
 
   try {
     return decodeURIComponent(raw).toLowerCase();

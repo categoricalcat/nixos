@@ -117,6 +117,19 @@ function navigateDelta(delta) {
   if (row) row.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+function playButtonFor(hasVo, isProtagonist) {
+  if (hasVo) return { icon: "▶", title: "Play voiceover" };
+
+  if (isProtagonist) {
+    return {
+      icon: "👤",
+      title: "Silent protagonist dialogue choice (text only)",
+    };
+  }
+
+  return { icon: "💬", title: "Unvoiced line (text only)" };
+}
+
 async function playLine(item) {
   state.activeCardId = item.card_id;
   state.activeItem = item;
@@ -188,27 +201,14 @@ function renderDialogueTable(items) {
     }
 
     const speakerLower = (item.speaker || "").toLowerCase();
-    let speakerClass = "td-speaker-name";
-    if (speakerLower === "herschel") speakerClass += " speaker-herschel";
-    else if (speakerLower === "narrator") speakerClass += " speaker-narrator";
-    else speakerClass += " speaker-faculty";
-
+    const speakerClass = speakerClassFor(speakerLower);
     const hasVo = Boolean(item.has_vo ?? item.has_bank);
     const isProtagonist = speakerLower === "herschel";
-    let voBadge = `<span class="td-check-badge badge-vo" title="Recorded voiceover available">VO</span>`;
-
-    if (!hasVo) {
-      voBadge = isProtagonist
-        ? `<span class="td-check-badge badge-text-only" title="Silent protagonist player choice">PLAYER CHOICE</span>`
-        : `<span class="td-check-badge badge-text-only" title="Unvoiced in game">TEXT ONLY</span>`;
-    }
-
-    const buttonIcon = hasVo ? "▶" : isProtagonist ? "👤" : "💬";
-    const buttonTitle = hasVo
-      ? "Play voiceover"
-      : isProtagonist
-        ? "Silent protagonist dialogue choice (text only)"
-        : "Unvoiced line (text only)";
+    const voBadge = voBadgeFor(hasVo, isProtagonist);
+    const { icon: buttonIcon, title: buttonTitle } = playButtonFor(
+      hasVo,
+      isProtagonist,
+    );
 
     const checkBadge = item.threshold
       ? `<span class="td-check-badge check-passive">DC ${item.threshold}</span> `
@@ -316,7 +316,7 @@ function setupEventListeners() {
 
   // Pagination buttons
   buttonPrevious.addEventListener("click", () => {
-    if (!(state.page > 0)) {
+    if (state.page <= 0) {
       return;
     }
 
@@ -325,7 +325,7 @@ function setupEventListeners() {
   });
 
   buttonNext.addEventListener("click", () => {
-    if (!(state.page < state.totalPages - 1)) {
+    if (state.page >= state.totalPages - 1) {
       return;
     }
 
@@ -382,4 +382,23 @@ function setupEventListeners() {
       }
     }
   });
+}
+
+function speakerClassFor(speakerLower) {
+  if (speakerLower === "herschel") return "td-speaker-name speaker-herschel";
+  if (speakerLower === "narrator") return "td-speaker-name speaker-narrator";
+
+  return "td-speaker-name speaker-faculty";
+}
+
+function voBadgeFor(hasVo, isProtagonist) {
+  if (hasVo) {
+    return `<span class="td-check-badge badge-vo" title="Recorded voiceover available">VO</span>`;
+  }
+
+  if (isProtagonist) {
+    return `<span class="td-check-badge badge-text-only" title="Silent protagonist player choice">PLAYER CHOICE</span>`;
+  }
+
+  return `<span class="td-check-badge badge-text-only" title="Unvoiced in game">TEXT ONLY</span>`;
 }

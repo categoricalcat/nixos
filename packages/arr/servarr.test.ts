@@ -27,7 +27,9 @@ class DownClient implements Client {
 }
 
 test("waitReady tolerates a transient 401 inside the auth grace window", async () => {
-  await waitReady({ prowlarr: new AuthFlakyClient(1) }, 5, 5);
+  await assert.doesNotReject(
+    waitReady({ prowlarr: new AuthFlakyClient(1) }, 5, 5),
+  );
 });
 
 test("waitReady fails on a 401 after the auth grace window", async () => {

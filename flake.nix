@@ -123,7 +123,7 @@
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
               fluxer = pkgs.callPackage ./packages/fluxer { };
               firecrawl-mcp = pkgs.callPackage ./packages/firecrawl-mcp { };
-              eslint-env = pkgs.callPackage ./nix/eslint { };
+              eslint-env = pkgs.callPackage ./packages/eslint { };
               secrets = pkgs.callPackage ./secrets { };
               default = config.packages.zero-parades;
             };

@@ -14,8 +14,13 @@ export const ENABLE_FLAGS = [
 export const capitalize = (name: string): string =>
   `${name.charAt(0).toUpperCase()}${name.slice(1).toLowerCase()}`;
 
-export const stripTrailingSlashes = (value: string): string =>
-  value.replace(/\/+$/, "");
+export const stripTrailingSlashes = (value: string): string => {
+  let end = value.length;
+
+  while (end > 0 && value.charAt(end - 1) === "/") end -= 1;
+
+  return value.slice(0, end);
+};
 
 export const isApiKeyField = (field: Record<string, unknown>): boolean =>
   field["privacy"] === "apiKey" || field["name"] === "apiKey";
@@ -72,11 +77,12 @@ export const stripMasked = (
 ): Record<string, unknown> => {
   const out = structuredClone(item);
   const fields = out["fields"];
-  if (!Array.isArray(fields)) return out;
 
-  for (const field of fields) {
-    if (isRecord(field) && isApiKeyField(field)) {
-      delete field["value"];
+  if (Array.isArray(fields)) {
+    for (const field of fields) {
+      if (isRecord(field) && isApiKeyField(field)) {
+        delete field["value"];
+      }
     }
   }
 

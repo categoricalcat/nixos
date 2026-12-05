@@ -1,6 +1,6 @@
 # CI/CD Quality & Static Analysis Expansion
 
-## Status: PLANNED — awaiting implementation
+## Status: IN PROGRESS — Phase 2
 
 ## Objective
 
@@ -10,9 +10,8 @@ Expand static analysis, test coverage, and workflow/supply-chain gating across N
 
 - Formatting and linting in `nix/treefmt.nix` runs `deadnix`, `nixf-diagnose`, `statix`, `nixfmt`, `shfmt`, `shellcheck`, `shellharden`, `ruff-check`, `ruff-format`, `actionlint`, `yamlfmt`, `jsonfmt`, `taplo`, `mdformat`, `typstyle`, `prettier`, and `eslint`.
 - Verified gaps in the repository:
-  - `modules/services/dsh/auto-continue-max-tokens.test.mjs` is not executed in `nix/checks.nix`, and `*.mjs` is omitted from `eslint` and `prettier` includes in `nix/treefmt.nix`.
-  - `nix/eslint/package.json` lacks `eslint-plugin-sonarjs`.
-  - Nix linters (`statix`, `deadnix`, `nixf-diagnose`) miss repo-policy violations already present in the tree: top-level `with pkgs;` (`modules/desktop/gnome/extensions.nix`), `rec {` (`secrets/keys.nix`, `modules/maintenance.nix`, `modules/theme-assets.nix`), and unchecked `pkgs.writeShellScript*` calls (`modules/services/firecrawl.nix`, `packages/wrappers.nix`, `modules/services/tailscale.nix`, etc.).
+  - Closed: `*.mjs` is in the prettier and eslint includes, `checks.dsh-auto-continue` runs the max-token test, and ESLint lives in `packages/eslint` with `eslint-plugin-sonarjs` and `eslint.config.ts`.
+  - Nix linters (`statix`, `deadnix`, `nixf-diagnose`) still miss unchecked `pkgs.writeShellScript*` calls (`modules/services/firecrawl.nix`, `packages/wrappers.nix`, `modules/services/tailscale.nix`, etc.). The previous top-level `with pkgs;` and `rec {` sites are already gone.
   - Pure Nix helpers (`modules/addresses.nix`, `modules/virtualisation/container-identity.nix`, `modules/services/ai/models.nix`) have no dedicated unit tests.
   - Python files (`packages/zero-parades/src/extract_dialogue.py`, `packages/zero-parades/src/player_server.py`, `packages/seenix/serve.py`) only run `ruff` default syntax rules (`E4`, `E7`, `E9`, `F`), with no type checking (`ty`) or security/complexity rules.
   - `packages/zero-parades/src/web/style.css` is formatted by Prettier with no CSS linter.
@@ -32,9 +31,9 @@ Expand static analysis, test coverage, and workflow/supply-chain gating across N
 
 ### Phase 1: JS/TS, `.mjs` Coverage, SonarJS, and Existing Test Wiring
 
-- [ ] `(AI)` Update `nix/treefmt.nix` so `prettier` and `eslint` include `*.mjs`, and format/lint `modules/services/dsh/auto-continue-max-tokens.mjs` and `modules/services/dsh/auto-continue-max-tokens.test.mjs`.
-- [ ] `(AI)` Add `eslint-plugin-sonarjs` to `nix/eslint/package.json`, regenerate `nix/eslint/package-lock.json`, update `npmDeps.hash` in `nix/eslint/default.nix`, enable `sonarjs.configs.recommended` in `nix/eslint/eslint.config.js`, and resolve high-signal findings in `packages/arr`, `packages/firecrawl-mcp`, `packages/zero-parades/src/web/app.js`, and `modules/services/dsh/*.mjs`.
-- [ ] `(AI)` Wire `node --test` on `modules/services/dsh/auto-continue-max-tokens.test.mjs` into `nix/checks.nix` (`dsh-auto-continue`), verifying `nix build .#package-eslint-env .#checks.x86_64-linux.dsh-auto-continue` and `nix fmt -- --fail-on-change` pass.
+- [x] `(AI)` Update `nix/treefmt.nix` so `prettier` and `eslint` include `*.mjs`, and format/lint `modules/services/dsh/auto-continue-max-tokens.mjs` and `modules/services/dsh/auto-continue-max-tokens.test.mjs`.
+- [x] `(AI)` Add `eslint-plugin-sonarjs` to `packages/eslint/package.json`, regenerate `packages/eslint/package-lock.json`, update `npmDeps.hash` in `packages/eslint/default.nix`, enable `sonarjs.configs.recommended` in `packages/eslint/eslint.config.ts`, and resolve high-signal findings in `packages/arr`, `packages/firecrawl-mcp`, `packages/zero-parades/src/web/app.js`, and `modules/services/dsh/*.mjs`.
+- [x] `(AI)` Wire `node --test` on `modules/services/dsh/auto-continue-max-tokens.test.mjs` into `nix/checks.nix` (`dsh-auto-continue`), verifying `nix build .#package-eslint-env .#checks.x86_64-linux.dsh-auto-continue` and `nix fmt -- --fail-on-change` pass.
 
 ### Phase 2: Python (`ruff` Rules + `ty`) and CSS (`stylelint`)
 

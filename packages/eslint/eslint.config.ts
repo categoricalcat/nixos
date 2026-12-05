@@ -1,21 +1,24 @@
 // Repo-wide flat config, shipped inside the eslint-env derivation (the
-// wrapper passes --config). Plugin imports resolve against this derivation's
-// node_modules — the repo root never needs a node_modules.
-// treefmt runs Prettier, then `eslint --fix`. eslint-config-prettier (last
-// entry) keeps the rulesets above out of Prettier's way; what eslint still
-// fixes (block padding, import order) is applied by `nix fmt`.
+// wrapper passes --config). jiti loads this TypeScript file; plugin imports
+// resolve against the derivation's node_modules — the repo root never needs
+// a node_modules. treefmt runs Prettier, then `eslint --fix`.
+// eslint-config-prettier (last entry) keeps the rulesets above out of
+// Prettier's way; what eslint still fixes (block padding, import order) is
+// applied by `nix fmt`.
 import js from "@eslint/js";
 import stylistic from "@stylistic/eslint-plugin";
 import prettierConfig from "eslint-config-prettier";
 import perfectionist from "eslint-plugin-perfectionist";
+import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-export default [
+export default tseslint.config(
   js.configs.recommended,
-  ...tseslint.configs.recommended,
+  tseslint.configs.recommended,
   unicorn.configs.recommended,
+  sonarjs.configs.recommended,
   {
     files: ["**/*.js"],
     languageOptions: {
@@ -52,5 +55,14 @@ export default [
     },
   },
   perfectionist.configs["recommended-natural"],
+  {
+    files: ["**/*.test.ts"],
+    rules: {
+      // expectToolError, expectToolErrors, and assertNoFailures are the
+      // assertions. Untyped lint does not follow those imports, so this rule
+      // reports every helper-based node:test as empty.
+      "sonarjs/assertions-in-tests": "off",
+    },
+  },
   prettierConfig,
-];
+);

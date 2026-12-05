@@ -200,25 +200,36 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
 // re-serialization round-trip.
 export const PER_ENGINE_TOP = 10;
 
+const engineOf = (item: unknown): string => {
+  return isRecord(item) &&
+    typeof item["engine"] === "string" &&
+    item["engine"] !== ""
+    ? item["engine"]
+    : "";
+};
+
+const engineBuckets = (results: unknown[]): Map<string, unknown[]> => {
+  const buckets = new Map<string, unknown[]>();
+
+  for (const item of results) {
+    const engine = engineOf(item);
+    const bucket = buckets.get(engine) ?? [];
+
+    if (bucket.length < PER_ENGINE_TOP) bucket.push(item);
+
+    buckets.set(engine, bucket);
+  }
+
+  return buckets;
+};
+
 const spreadEngineResults = (body: string): string => {
   // search() validates the envelope with parseSearxEnvelopeBody before this.
   const json: unknown = JSON.parse(body);
   if (!isRecord(json) || !Array.isArray(json["results"])) return body;
 
-  const results: unknown[] = json["results"];
-  const buckets = new Map<string, unknown[]>();
-
-  for (const item of results) {
-    const engine =
-      isRecord(item) &&
-      typeof item["engine"] === "string" &&
-      item["engine"] !== ""
-        ? item["engine"]
-        : "";
-    const bucket = buckets.get(engine) ?? [];
-    if (bucket.length < PER_ENGINE_TOP) bucket.push(item);
-    buckets.set(engine, bucket);
-  }
+  const results = json["results"];
+  const buckets = engineBuckets(results);
 
   const kept: unknown[] = [];
 

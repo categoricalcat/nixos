@@ -58,6 +58,27 @@ export const asRecords = (value: unknown): Record<string, unknown>[] =>
 export const implementationOf = (item: Record<string, unknown>): string =>
   String(item["implementation"] ?? "").toLowerCase();
 
+const readyFailure = async (
+  name: string,
+  client: Client,
+  authGrace: number,
+): Promise<string | undefined> => {
+  try {
+    await client.req("GET", "system/status", undefined, 3);
+    return undefined;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    // Servarr daemons reject keys for a while after SOPS rotation; only
+    // a 401/403 surviving the grace period is fatal.
+    if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
+      throw error;
+    }
+
+    return `${name}: ${message}`;
+  }
+};
+
 export const waitReady = async (
   clients: Record<string, Client>,
   deadlineSec = 180,
@@ -71,20 +92,10 @@ export const waitReady = async (
 
   while (Object.keys(pending).length > 0 && performance.now() < deadline) {
     for (const [name, client] of Object.entries(pending)) {
-      try {
-        await client.req("GET", "system/status", undefined, 3);
-        delete pending[name];
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+      const failure = await readyFailure(name, client, authGrace);
 
-        // Servarr daemons reject keys for a while after SOPS rotation; only
-        // a 401/403 surviving the grace period is fatal.
-        if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
-          throw error;
-        }
-
-        lastError = `${name}: ${message}`;
-      }
+      if (failure === undefined) delete pending[name];
+      else lastError = failure;
     }
 
     if (Object.keys(pending).length > 0) {

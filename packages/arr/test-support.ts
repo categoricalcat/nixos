@@ -1,3 +1,6 @@
+// Servarr fixtures speak the LAN HTTP listeners; https would not be those URLs.
+/* eslint-disable sonarjs/no-clear-text-protocols */
+
 // Shared node:test support for the arr suite: typed targets fixtures, the
 // FakeClient Servarr transport, and stdout capture.
 //

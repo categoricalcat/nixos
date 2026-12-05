@@ -111,26 +111,27 @@ const SCALAR_TYPES = new Set([
   "string",
 ]);
 
-const flatSchemaIssues = (schema: unknown, path: string): string[] => {
-  if (!isRecord(schema)) return [`${path}: not an object`];
+const nestedSchemaIssues = (value: unknown, path: string): string[] => {
+  if (isRecord(value)) return flatSchemaIssues(value, path);
+
+  if (!Array.isArray(value)) return [];
+
   const issues: string[] = [];
 
-  for (const [key, value] of Object.entries(schema)) {
-    if (FORBIDDEN_COMBINATORS.has(key))
-      issues.push(`${path}: ${key} combinator`);
-
-    if (isRecord(value))
-      issues.push(...flatSchemaIssues(value, `${path}.${key}`));
-    else if (Array.isArray(value)) {
-      for (const [index, entry] of value.entries()) {
-        if (isRecord(entry))
-          issues.push(...flatSchemaIssues(entry, `${path}.${key}[${index}]`));
-      }
+  for (const [index, entry] of value.entries()) {
+    if (isRecord(entry)) {
+      issues.push(...flatSchemaIssues(entry, `${path}[${index}]`));
     }
   }
 
-  const properties = schema["properties"];
-  if (!isRecord(properties)) return issues;
+  return issues;
+};
+
+const propertyIssues = (
+  properties: Record<string, unknown>,
+  path: string,
+): string[] => {
+  const issues: string[] = [];
 
   for (const [name, property] of Object.entries(properties)) {
     if (!isRecord(property)) {
@@ -150,6 +151,26 @@ const flatSchemaIssues = (schema: unknown, path: string): string[] => {
       issues.push(`${path}.${name}: not a scalar or scalar-array`);
     }
   }
+
+  return issues;
+};
+
+const flatSchemaIssues = (schema: unknown, path: string): string[] => {
+  if (!isRecord(schema)) return [`${path}: not an object`];
+
+  const issues: string[] = [];
+
+  for (const [key, value] of Object.entries(schema)) {
+    if (FORBIDDEN_COMBINATORS.has(key)) {
+      issues.push(`${path}: ${key} combinator`);
+    }
+
+    issues.push(...nestedSchemaIssues(value, `${path}.${key}`));
+  }
+
+  const properties = schema["properties"];
+
+  if (isRecord(properties)) issues.push(...propertyIssues(properties, path));
 
   return issues;
 };

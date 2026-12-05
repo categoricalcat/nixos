@@ -94,6 +94,7 @@
               "*.css"
               "*.html"
               "*.js"
+              "*.mjs"
               "*.ts"
             ];
           };
@@ -145,6 +146,7 @@
             options = [ "--fix" ];
             includes = [
               "*.js"
+              "*.mjs"
               "*.ts"
             ];
             priority = 1;

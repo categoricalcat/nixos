@@ -14,21 +14,22 @@ buildNpmPackage {
   # Update dependencies (from the devshell; commit first so the flake's git
   # filter sees the files):
   #   nix-update --flake --version=skip --generate-lockfile eslint-env
-  # Lint stays untyped: typescript exists solely for @typescript-eslint's
-  # parser, whose peer range is >=4.8.4 <6.1.0 — hence ~6.0.0 in package.json,
-  # capped below 6.1 until typescript-eslint widens it. TS 7 is unusable for
-  # linting; the repo's type gate remains the pin's typescript_7 at build.
+  # typescript-eslint's peer range is >=4.8.4 <6.1.0, so the parser stays on
+  # TypeScript 6.0 (TS 7 does not parse for this linter). jiti loads
+  # eslint.config.ts. The repo's type gate remains nixpkgs' typescript at
+  # each package's build; this derivation typechecks only its own config.
 
   src = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
       ./package.json
       ./package-lock.json
-      ./eslint.config.js
+      ./eslint.config.ts
+      ./tsconfig.json
     ];
   };
 
-  # npmDeps sees only the manifest and the lockfile, so editing eslint.config.js
+  # npmDeps sees only the manifest and the lockfile, so editing the config
   # never invalidates the dependency hash.
   npmDeps = fetchNpmDeps {
     name = "eslint-env-npm-deps";
@@ -39,7 +40,7 @@ buildNpmPackage {
         ./package-lock.json
       ];
     };
-    hash = "sha256-lHxvlA4Zxtz0kD1cWNi2MqbX03jOOmQF4AgSLizS0Bo=";
+    hash = "sha256-yIEOpUM1/9Vrn+7t+f9K1uuc0e1zEIQwF5RodhFG+h8=";
   };
 
   # No build script; node_modules is produced by npmConfigHook.
@@ -47,23 +48,33 @@ buildNpmPackage {
   # All dependencies are the shipped tool — nothing to prune away.
   dontNpmPrune = true;
 
+  doCheck = true;
+
   nativeBuildInputs = [ makeWrapper ];
+
+  checkPhase = ''
+    runHook preCheck
+    node_modules/.bin/tsc -p tsconfig.json --noEmit
+    runHook postCheck
+  '';
 
   installPhase = ''
     runHook preInstall
     mkdir -p $out/lib/eslint-env
     cp -a node_modules $out/lib/eslint-env/
     # The config must sit at the package root next to node_modules: its
-    # plugin imports resolve relative to its own directory.
-    install -Dm644 eslint.config.js $out/lib/eslint-env/eslint.config.js
+    # plugin imports resolve relative to its own directory. ESLint loads the
+    # TypeScript config through jiti (eslint's peer).
+    install -Dm644 eslint.config.ts $out/lib/eslint-env/eslint.config.ts
+    install -Dm644 tsconfig.json $out/lib/eslint-env/tsconfig.json
     makeWrapper ${lib.getExe nodejs_26} $out/bin/eslint \
       --add-flags "$out/lib/eslint-env/node_modules/eslint/bin/eslint.js" \
-      --add-flags "--config $out/lib/eslint-env/eslint.config.js"
+      --add-flags "--config $out/lib/eslint-env/eslint.config.ts"
     runHook postInstall
   '';
 
   meta = {
-    description = "Repo-wide ESLint for JavaScript and TypeScript (perfectionist, stylistic, unicorn, typescript-eslint)";
+    description = "Repo-wide ESLint for JavaScript and TypeScript (perfectionist, sonarjs, stylistic, unicorn, typescript-eslint)";
     platforms = lib.platforms.linux;
     mainProgram = "eslint";
   };

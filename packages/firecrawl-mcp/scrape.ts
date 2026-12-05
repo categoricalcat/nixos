@@ -85,6 +85,52 @@ export const scrapeDefinition = {
 
 const EMPTY_HTML_SHELL = /^<html><body><\/body><\/html>$/i;
 
+interface ScrapeFacts {
+  errorStatus: null | number;
+  hasError: boolean;
+  hasNonMarkdown: boolean;
+  isClean: boolean;
+  metaError: unknown;
+  requestedFormats: string[];
+  warning: unknown;
+}
+
+function scrapeFacts(
+  data: Record<string, unknown>,
+  formats: string[] | undefined,
+): ScrapeFacts {
+  const metadata = data["metadata"];
+  const metaError = isRecord(metadata) ? metadata["error"] : undefined;
+  const statusCode = isRecord(metadata) ? metadata["statusCode"] : undefined;
+  const warning = data["warning"];
+  const requestedFormats = formats ?? ["markdown"];
+  const errorStatus =
+    typeof statusCode === "number" && statusCode >= 400 ? statusCode : null;
+  const hasError = isNonEmptyString(metaError) || errorStatus !== null;
+
+  return {
+    errorStatus,
+    hasError,
+    hasNonMarkdown: requestedFormats.some(
+      (format) => format !== "markdown" && Object.hasOwn(data, format),
+    ),
+    isClean: !hasError && !isNonEmptyString(warning),
+    metaError,
+    requestedFormats,
+    warning,
+  };
+}
+
+const storeIfClean = (
+  key: string,
+  payload: string,
+  isClean: boolean,
+): string => {
+  if (isClean) cacheWrite(key, "scrape", payload);
+
+  return payload;
+};
+
 export async function scrape(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
@@ -99,71 +145,55 @@ export async function scrape(
 
   const json = await callApi("/v2/scrape", request);
   const data = json.data;
+
   if (!isRecord(data))
     throw new Error(`scrape: ${request.url} returned no data`);
 
-  const metadata = data["metadata"];
-  const metaError = isRecord(metadata) ? metadata["error"] : undefined;
-  const statusCode = isRecord(metadata) ? metadata["statusCode"] : undefined;
-  const warning = data["warning"];
-  const requestedFormats = request.formats ?? ["markdown"];
-  const hasNonMarkdown = requestedFormats.some(
-    (format) => format !== "markdown" && Object.hasOwn(data, format),
+  const facts = scrapeFacts(data, request.formats);
+  const document = documentPayload(data, key, facts);
+
+  if (document !== null) return document;
+
+  const markdown = markdownPayload(data, key, facts);
+
+  return markdown === null ? emptyScrapeError(request.url, facts) : markdown;
+}
+
+// A returned format requested beyond markdown sends the whole document, so
+// no requested format hides behind the markdown text — unless Firecrawl only
+// synthesized an empty shell/list alongside metadata.error or HTTP >= 400.
+function documentPayload(
+  data: Record<string, unknown>,
+  key: string,
+  facts: ScrapeFacts,
+): null | string {
+  const hasContent = facts.requestedFormats.some((format) =>
+    hasFormatContent(format, data),
   );
-  const errorStatus =
-    typeof statusCode === "number" && statusCode >= 400 ? statusCode : null;
-  const hasError = isNonEmptyString(metaError) || errorStatus !== null;
-  const isClean = !hasError && !isNonEmptyString(warning);
+  const skip = !facts.hasNonMarkdown || (!hasContent && facts.hasError);
 
-  // A returned format requested beyond markdown sends the whole document, so
-  // no requested format hides behind the markdown text — unless Firecrawl only
-  // synthesized an empty shell/list alongside metadata.error or HTTP >= 400.
-  if (
-    hasNonMarkdown &&
-    (!hasError ||
-      requestedFormats.some((format) => hasFormatContent(format, data)))
-  ) {
-    const payload = JSON.stringify(data);
+  // Degraded/error documents re-scrape next time rather than stick.
+  return skip ? null : storeIfClean(key, JSON.stringify(data), facts.isClean);
+}
 
-    // Degraded/error documents re-scrape next time rather than stick.
-    if (isClean) cacheWrite(key, "scrape", payload);
-
-    return payload;
-  }
-
-  const markdown = data["markdown"];
-
-  if (isNonEmptyString(markdown)) {
-    // Degraded renders (e.g. stealthProxy fallback) and HTTP error pages
-    // must not silently pass as complete, intended content.
-    const notes = [
-      ...(isNonEmptyString(warning) ? [`[firecrawl warning] ${warning}`] : []),
-      ...(errorStatus === null
-        ? []
-        : [`[firecrawl status] HTTP ${errorStatus}`]),
-    ];
-    const payload = [markdown, ...notes].join("\n\n");
-
-    // Only a clean, unannotated render is worth storing.
-    if (isClean) cacheWrite(key, "scrape", payload);
-
-    return payload;
-  }
-
-  // Firecrawl answers 200/success:true with empty content when an engine fails
-  // to render; the reason hides in warning/metadata.error/statusCode. Surface
-  // it instead of handing the agent an empty result.
-  await assertResolves("scrape", request.url);
-  const reasons = [warning, metaError].filter((reason) =>
+// Firecrawl answers 200/success:true with empty content when an engine fails
+// to render; the reason hides in warning/metadata.error/statusCode. Surface
+// it instead of handing the agent an empty result.
+async function emptyScrapeError(
+  url: string,
+  facts: ScrapeFacts,
+): Promise<string> {
+  await assertResolves("scrape", url);
+  const reasons = [facts.warning, facts.metaError].filter((reason) =>
     isNonEmptyString(reason),
   );
 
-  if (errorStatus !== null && reasons.length === 0) {
-    reasons.push(`HTTP ${errorStatus}`);
+  if (facts.errorStatus !== null && reasons.length === 0) {
+    reasons.push(`HTTP ${facts.errorStatus}`);
   }
 
   throw new Error(
-    `scrape: ${request.url} returned no content` +
+    `scrape: ${url} returned no content` +
       (reasons.length > 0 ? ` (${reasons.join("; ")})` : ""),
   );
 }
@@ -183,6 +213,30 @@ function hasFormatContent(
   }
 
   return isNonEmptyString(value);
+}
+
+function markdownPayload(
+  data: Record<string, unknown>,
+  key: string,
+  facts: ScrapeFacts,
+): null | string {
+  const markdown = data["markdown"];
+
+  if (!isNonEmptyString(markdown)) return null;
+
+  // Degraded renders (e.g. stealthProxy fallback) and HTTP error pages
+  // must not silently pass as complete, intended content.
+  const notes = [
+    ...(isNonEmptyString(facts.warning)
+      ? [`[firecrawl warning] ${facts.warning}`]
+      : []),
+    ...(facts.errorStatus === null
+      ? []
+      : [`[firecrawl status] HTTP ${facts.errorStatus}`]),
+  ];
+
+  // Only a clean, unannotated render is worth storing.
+  return storeIfClean(key, [markdown, ...notes].join("\n\n"), facts.isClean);
 }
 
 // Mirrors upstream v2.11.0 zod: waitFor int 0..WAIT_FOR_MAX_MS, timeout int

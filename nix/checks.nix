@@ -832,6 +832,25 @@ in
           diff -r ${docsFragmentsDrv} ${../docs/src/generated}
           touch "$out"
         '';
+
+        dsh-auto-continue =
+          let
+            src = lib.fileset.toSource {
+              root = ../modules/services/dsh;
+              fileset = lib.fileset.unions [
+                ../modules/services/dsh/auto-continue-max-tokens.mjs
+                ../modules/services/dsh/auto-continue-max-tokens.test.mjs
+              ];
+            };
+          in
+          pkgs.runCommand "check-dsh-auto-continue"
+            {
+              nativeBuildInputs = [ pkgs.nodejs_26 ];
+            }
+            ''
+              node --test ${src}/auto-continue-max-tokens.test.mjs
+              touch "$out"
+            '';
       };
 
       packages = {

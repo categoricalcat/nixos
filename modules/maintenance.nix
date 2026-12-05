@@ -3,21 +3,25 @@
 let
   inherit (config.yi.maintenance) slots;
 
-  slot = calendar: jitter: rec {
-    inherit calendar jitter;
-    timerConfig = {
-      RandomizedDelaySec = lib.mkForce jitter;
-      FixedRandomDelay = true;
-      AccuracySec = "1m";
-    };
-    timer = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = timerConfig // {
-        OnCalendar = calendar;
-        Persistent = true;
+  slot =
+    calendar: jitter:
+    let
+      timerConfig = {
+        RandomizedDelaySec = lib.mkForce jitter;
+        FixedRandomDelay = true;
+        AccuracySec = "1m";
+      };
+    in
+    {
+      inherit calendar jitter timerConfig;
+      timer = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = timerConfig // {
+          OnCalendar = calendar;
+          Persistent = true;
+        };
       };
     };
-  };
 
   nhClean = config.programs.nh.clean.enable;
   podmanPrune = config.virtualisation.podman.autoPrune.enable;
