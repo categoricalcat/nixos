@@ -1,12 +1,176 @@
-_: {
-  perSystem = _: {
-    treefmt = {
-      projectRootFile = "flake.nix";
-      programs = {
-        nixfmt.enable = true;
-        statix.enable = true;
-        deadnix.enable = true;
+# Shared formatter policy. Options merge if a consumer imports this module.
+{ lib, ... }:
+{
+  perSystem =
+    {
+      config,
+      pkgs,
+      ...
+    }:
+    {
+      treefmt = {
+        projectRootFile = "flake.nix";
+        package = pkgs.treefmt;
+        # Registry-rendered fragments are machine-owned (docs/generate.nix);
+        # the docs-registry-sync check keeps them byte-identical to the
+        # renderer, so human formatters must not touch them.
+        settings.excludes = [ "docs/src/generated/*" ];
+        programs = {
+          deadnix = {
+            enable = true;
+            package = pkgs.deadnix;
+            priority = 1;
+          };
+          nixf-diagnose = {
+            enable = true;
+            package = pkgs.nixf-diagnose;
+            priority = 2;
+          };
+          statix = {
+            enable = true;
+            package = pkgs.statix;
+            priority = 4;
+          };
+          nixfmt = {
+            enable = true;
+            package = pkgs.nixfmt;
+            priority = 3;
+          };
+          # users/assets/dotfiles/zshrc stays deliberately unformatted:
+          # shfmt/shellcheck support bash/POSIX only, not zsh.
+          shfmt = {
+            enable = true;
+            indent_size = 2;
+            priority = 2;
+          };
+          shellcheck = {
+            enable = true;
+            external-sources = true;
+            source-path = ".";
+            priority = 3;
+          };
+          mdformat = {
+            enable = true;
+            plugins = ps: [
+              ps.mdformat-gfm
+              ps.mdformat-frontmatter
+              ps.mdformat-gfm-alerts
+            ];
+            settings.wrap = "keep";
+          };
+          yamlfmt = {
+            enable = true;
+            excludes = [ "secrets/secrets.yaml" ];
+            # Default formatter deletes blank lines.
+            settings.formatter.retain_line_breaks = true;
+          };
+          jsonfmt = {
+            enable = true;
+            # modules/keyboard/vial.vil is JSON; include alongside *.json.
+            includes = [
+              "*.json"
+              "*.vil"
+            ];
+            excludes = [ "modules/services/monitoring/dashboards/vendor/*" ];
+          };
+          taplo = {
+            enable = true;
+            settings.formatting.align_comments = false;
+          };
+          typstyle.enable = true;
+          actionlint.enable = true;
+          ruff-check = {
+            enable = true;
+            priority = 2;
+            extendSelect = [
+              "S"
+              "B"
+              "C90"
+              "SIM"
+              "UP"
+            ];
+          };
+          ruff-format = {
+            enable = true;
+            priority = 1;
+          };
+          yamllint = {
+            enable = true;
+            settings.rules = {
+              "document-start" = "disable";
+              "line-length" = "disable";
+            };
+          };
+          zizmor.enable = true;
+          # mdformat owns Markdown; yamlfmt owns YAML. Prettier's defaults include both.
+          prettier = {
+            enable = true;
+            includes = lib.mkForce [
+              "*.css"
+              "*.html"
+              "*.js"
+              "*.mjs"
+              "*.ts"
+            ];
+          };
+        };
+        settings.formatter = {
+          actionlint.options = [
+            "-config-file"
+            "${(pkgs.formats.yaml { }).generate "actionlint.yaml" {
+              self-hosted-runner.labels = [ "native" ];
+            }}"
+            # Forgejo Actions accepts full repository URLs in `uses:`.
+            "-ignore"
+            ''specifying action "https://github\.com/''
+          ];
+          # Upstream statix program only runs `statix check`; wrap `fix` + `check` for treefmt.
+          # Run after nixfmt (priority 3) so formatting completes even if statix check fails,
+          # and re-run nixfmt before checking in case statix fix rewrote syntax.
+          statix.command = lib.mkForce (
+            pkgs.writeShellApplication {
+              name = "statix-fix";
+              runtimeInputs = [
+                pkgs.nixfmt
+                pkgs.statix
+              ];
+              text = ''
+                for file in "$@"; do
+                  statix fix "$file"
+                done
+                nixfmt "$@"
+                rc=0
+                for file in "$@"; do
+                  statix check "$file" || rc=1
+                done
+                exit "$rc"
+              '';
+            }
+          );
+          shellharden = {
+            command = lib.getExe pkgs.shellharden;
+            options = [ "--replace" ];
+            includes = [ "*.sh" ];
+            excludes = [ ".envrc" ];
+            priority = 1;
+          };
+          # After Prettier (priority 0). `nix fmt` applies every auto-fix;
+          # a remaining eslint error fails the format, same as the check.
+          eslint = {
+            command = lib.getExe config.packages.eslint-env;
+            options = [ "--fix" ];
+            includes = [
+              "*.js"
+              "*.mjs"
+              "*.ts"
+            ];
+            priority = 1;
+          };
+          zizmor.includes = lib.mkForce [
+            ".forgejo/workflows/*.yml"
+            ".forgejo/workflows/*.yaml"
+          ];
+        };
       };
     };
-  };
 }

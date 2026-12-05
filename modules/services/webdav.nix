@@ -1,21 +1,16 @@
 {
+  allAddresses,
   pkgs,
-  config,
   ...
 }:
 
 {
-  sops.secrets."webdav/htpasswd" = {
-    owner = "nginx";
-    group = "nginx";
-    mode = "0440";
-  };
 
   services.nginx = {
     additionalModules = [ pkgs.nginxModules.dav ];
 
-    virtualHosts."webdav.fufu.land" = {
-      useACMEHost = "fufu.land";
+    virtualHosts."webdav.${allAddresses.baseDomain}" = {
+      useACMEHost = allAddresses.baseDomain;
       forceSSL = true;
       http2 = false;
 
@@ -33,8 +28,7 @@
 
           client_max_body_size 0;
 
-          auth_basic "WebDAV";
-          auth_basic_user_file ${config.sops.secrets."webdav/htpasswd".path};
+
 
           autoindex on;
         '';

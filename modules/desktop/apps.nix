@@ -1,28 +1,81 @@
-{ pkgs, inputs, ... }:
+{ pkgs, ... }:
 
 let
-  unstable = import ../nixpkgs-unstable.nix { inherit inputs pkgs; };
+  shot = import ../../packages/shot.nix { inherit pkgs; };
+  fluxer = pkgs.callPackage ../../packages/fluxer { };
+  nxd-cursor = pkgs.writeShellScriptBin "nxd-cursor" ''
+    exec nix run github:jacopone/code-cursor-nix#cursor -- "$@"
+  '';
 in
 {
   environment.systemPackages = with pkgs; [
-    floorp-bin # the good
-    google-chrome # the bad
-    emacs-gtk
+    shot
+    nxd-cursor
+    librewolf
 
-    unstable.vscode-fhs
-    unstable.code-cursor-fhs
-    unstable.antigravity
-    unstable.discord
+    vscode-fhs
+    code-cursor-fhs
+    antigravity-ide-fhs
+    onlyoffice-desktopeditors
+    discord
+    vesktop
+    fluxer
+    osmium
+    stoat-desktop
+
+    kdePackages.kdenlive
+    kdePackages.dolphin
+    kdePackages.ffmpegthumbs
+    kdePackages.kdegraphics-thumbnailers
+    kdePackages.kimageformats
+    kdePackages.kio-extras
+    # davinci-resolve
+    high-tide
+    dbeaver-bin
+    github-desktop
 
     wl-clipboard
+    kooha
+    qbittorrent
 
-    unstable.bitwarden-desktop
+    # (bitwarden-desktop.override { electron_39 = electron; })
     prismlauncher
     gimp
-    nautilus
-    unstable.vial
-    unstable.obsidian
-    # unstable.nextcloud-client
+    file-roller
+    xarchiver
+    unar
+    zed-editor
+    gnome-calculator
+    libqalculate
+
+    vial
+    obsidian
+    mangohud
+    multiviewer-for-f1
+    (symlinkJoin {
+      name = "jellyfin-media-player";
+      paths = [ jellyfin-media-player ];
+      buildInputs = [ makeWrapper ];
+      postBuild = ''
+        wrapProgram $out/bin/jellyfin-desktop \
+          --set QT_QPA_PLATFORM xcb
+      '';
+    })
+    scrcpy
+    (wrapOBS {
+      plugins = [
+        obs-studio-plugins.obs-vkcapture
+        obs-studio-plugins.obs-vaapi
+        obs-studio-plugins.obs-gstreamer
+      ];
+    })
+    obs-studio-plugins.obs-vkcapture
+    feishin
+    jellyflix
+    # jellyfin-tui
+    jellytui
+    constrict
+    # nextcloud-client
   ];
 
   services.udev.packages = [
@@ -33,5 +86,11 @@ in
         KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{serial}=="*vial:f64c2b3c*", MODE="0660", GROUP="users", TAG+="uaccess", TAG+="udev-acl"
       '';
     })
+  ];
+
+  systemd.user.tmpfiles.rules = [
+    "d %h/.cache/high-tide 0755 - - -"
+    "d %h/.cache/high-tide/images 0755 - - -"
+    "d %h/.cache/high-tide/music 0755 - - -"
   ];
 }

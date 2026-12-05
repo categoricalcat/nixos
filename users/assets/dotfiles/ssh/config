@@ -1,0 +1,47 @@
+Host *
+
+    ControlMaster no
+    ControlPath none
+    ControlPersist no
+
+    IPQoS lowdelay throughput
+
+    RequestTTY yes
+
+    ServerAliveInterval 60
+    ServerAliveCountMax 5
+
+    Compression no
+    ObscureKeystrokeTiming yes
+
+    StrictHostKeyChecking yes
+    GlobalKnownHostsFile /etc/ssh/ssh_known_hosts /etc/static/ssh/ssh_known_hosts
+
+    ConnectTimeout 10
+
+    TCPKeepAlive yes
+
+    ForwardAgent no
+    ForwardX11 no
+
+    IdentitiesOnly yes
+    VerifyHostKeyDNS no
+    UpdateHostKeys yes
+    ExitOnForwardFailure yes
+
+# Out-of-band Cloudflare tunnel; its only permitted backend is yifuwuqi sshd.
+Host cloudflare.aset.love
+    HostName cloudflare.aset.love
+    User yi
+    ProxyCommand cloudflared access ssh --hostname %h
+    HostKeyAlias yifuwuqi
+    ServerAliveInterval 60
+    ServerAliveCountMax 3
+
+Host ssh.workd.land
+    HostName cloudflare.aset.love
+    User workd
+    ProxyCommand cloudflared access ssh --hostname %h
+    HostKeyAlias yifuwuqi
+    ServerAliveInterval 60
+    ServerAliveCountMax 3

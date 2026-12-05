@@ -1,43 +1,52 @@
 {
   addresses,
+  allAddresses,
   ...
 }:
 {
   imports = [
-    ../../modules/services/ai/llama-swap.nix
     ../../modules/services/tailscale.nix
-    # ../../modules/services/zerotier.nix
+    ../../modules/services/lan-mouse.nix
+    ../../modules/services/nordvpn.nix
+    ../../modules/services/ai/llama-cpp.nix
+    ../../modules/services/ai/sd-cpp.nix
   ];
 
-  services.llama-swap-amdgpu = {
-    enable = false;
-    rocmTargets = [ "gfx1100" ];
-    rocmOverrideGfx = null;
-    uma = false;
-    # Yifuwuqi's APU fix hard-coded card0/renderD128; allow the common dGPU
-    # numbering variants here so the RPC worker is not coupled to that host.
-    drmDevices = [
-      "/dev/dri/card0"
-      "/dev/dri/renderD128"
-      "/dev/dri/card1"
-      "/dev/dri/renderD129"
-    ];
-    rpcServer = {
+  services = {
+    llama-cpp-node = {
       enable = true;
-      # Bind to this host's actual tailscale IP from the address registry,
-      # not a hardcoded value, so a stale IP can't desync the rpc server
-      # from the tailnet again.
-      listenAddress = addresses.network.tailscale.ipv4.host;
-      port = 50052;
-      cacheDir = "/var/cache/llama-rpc-server";
-      # Expose ONLY the discrete RX 7900 XTX. The 7700X has a gfx1036 iGPU
-      # that ROCm enumerates alongside it, but llama-cpp here is built with
-      # rocmGpuTargets = [ "gfx1100" ] — dispatching a tensor onto the
-      # iGPU would hit a missing-kernel address and SEGV the worker, which
-      # is exactly what was observed during the first real client load.
-      devices = [ "ROCm0" ];
+      backend = "vulkan";
+      listenAddresses = [
+        "127.0.0.1"
+        addresses.network.vpn.ipv4.host
+      ];
+    };
+
+    # Clients are SillyTavern on yifuwuqi and `sd-cpp.aset.love` on yirukou, so
+    # the listener and the unit's own address filter both name those peers.
+    # `llama-cpp-node` above cannot be narrowed the same way: `llama-server`
+    # dials HuggingFace when it loads a preset model, so an address filter
+    # would break its fetch.
+    sd-cpp-node = {
+      enable = true;
+      backend = "vulkan";
+      listenAddress = addresses.network.vpn.ipv4.host;
+      allowedClients = [
+        allAddresses.hosts.yirukou.network.vpn.ipv4.host
+        allAddresses.hosts.yifuwuqi.network.vpn.ipv4.host
+      ];
+    };
+
+    lan-mouse.settings = {
+      release_bind = [
+        "KeyRightCtrl"
+        "KeyRightalt"
+      ];
+      right = {
+        hostname = "${allAddresses.hosts.yixiaoqing.hostName}.${allAddresses.hosts.yixiaoqing.network.vpn.domain}";
+        activate_on_startup = true;
+        ips = [ allAddresses.hosts.yixiaoqing.network.vpn.ipv4.host ];
+      };
     };
   };
-
-  networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ 50052 ];
 }

@@ -1,0 +1,51 @@
+--- a/packages/client/connection/src/browser-auth.ts
++++ b/packages/client/connection/src/browser-auth.ts
+@@ -1,6 +1,7 @@
+ /** Browser-session authentication for the Host Connection carrier. */
+ 
+ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
++import { readFileSync } from 'node:fs'
+ import type { PeerId } from '@deepseek-ai/dsh-typert-protocol'
+ import { CONNECT_PATH, type ConnectionInteractions } from './connect-protocol.ts'
+ import { credentialKey } from '@deepseek-ai/dsh-credentials'
+@@ -20,6 +21,18 @@
+ const STORED_SECRET_VERSION = 1
+ const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/
+ const PROCESS_LAUNCH_TOKENS = new WeakMap<object, string>()
++const INGRESS_TOKEN_HEADER = 'x-dsh-ingress-token'
++const INGRESS_TOKEN = (() => {
++  const credential = process.env['DSH_INGRESS_TOKEN_CREDENTIAL']
++  if (credential === undefined || credential.length === 0) return undefined
++  const credDir = process.env['CREDENTIALS_DIRECTORY']
++  if (credDir === undefined || credDir.length === 0) {
++    throw new Error('client-connection: CREDENTIALS_DIRECTORY is unset for DSH_INGRESS_TOKEN_CREDENTIAL')
++  }
++  const token = readFileSync(`${credDir}/${credential}`, 'utf8').trim()
++  if (token.length === 0) throw new Error('client-connection: ingress token credential is empty')
++  return token
++})()
+ 
+ interface StoredSecretPayload {
+   readonly version: typeof STORED_SECRET_VERSION
+@@ -348,12 +361,18 @@
+   }
+ 
+   /**
+-   * Verify the authority-bound browser cookie on a Host request.
+-   * @param request - request headers carrying Host and Cookie.
++   * Verify either the local-ingress credential header or the authority-bound browser cookie.
++   * @param request - request headers carrying Host and either X-DSH-Ingress-Token or Cookie.
+    * @param secure - whether the receiving listener uses TLS, including its default port.
+-   * @returns true only for an unexpired cookie signed by this activation's loaded secret.
++   * @returns true only when authenticated by the local ingress token or an unexpired signed cookie.
+    */
+   isAuthenticated(request: ConnectionTrustRequest, secure = false): boolean {
++    if (INGRESS_TOKEN !== undefined) {
++      const provided = header(request.headers, INGRESS_TOKEN_HEADER)
++      return requestAudience(request.headers, secure) !== undefined
++        && provided !== undefined
++        && tokenMatches(provided, INGRESS_TOKEN)
++    }
+     return this.authenticate(request, secure)?.version === COOKIE_PAYLOAD_VERSION
+   }
+ 

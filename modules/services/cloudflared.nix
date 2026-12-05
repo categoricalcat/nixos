@@ -1,10 +1,18 @@
-{ config, ... }:
-
 {
+  config,
+  addresses,
+  lib,
+  ...
+}:
 
-  users.groups.cloudflared = { };
+let
+  network = addresses.containers.cloudflared.network;
+in
+{
+  users.groups.cloudflared.gid = 332;
   users.users.cloudflared = {
     isSystemUser = true;
+    uid = 332;
     group = "cloudflared";
   };
 
@@ -14,12 +22,9 @@
 
   virtualisation.oci-containers.containers.cloudflared = {
     autoStart = true;
-    image = "cloudflare/cloudflared:latest";
+    image = "docker.io/cloudflare/cloudflared:latest";
     # Run as non-root; map container UID to host user `cloudflared` group
     user = "${toString config.users.users.cloudflared.uid}:${toString config.users.groups.cloudflared.gid}";
-    extraOptions = [
-      "--pull=newer"
-    ];
     environmentFiles = [
       config.sops.templates."cloudflared.env".path
     ];
@@ -31,9 +36,14 @@
     environment = {
       NO_AUTOUPDATE = "true";
     };
+    networks = [ network.name ];
+    extraOptions = [ "--ip=${network.ipv4.host}" ];
   };
 
   systemd.services."podman-cloudflared" = {
+    serviceConfig.ExecStartPre = lib.mkBefore [
+      "${config.virtualisation.podman.package}/bin/podman network create --ignore --driver bridge --interface-name ${network.interface} --subnet ${network.ipv4.cidr} --gateway ${network.ipv4.gateway} ${network.name}"
+    ];
     wants = [
       "network-online.target"
       "sops-nix.service"

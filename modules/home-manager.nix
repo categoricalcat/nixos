@@ -1,7 +1,10 @@
 {
-  desktopEnvironment ? null,
+  keyboardProfile ? "us",
   inputs,
+  monitors ? [ ],
+  animationRate ? null,
   stateVersion,
+  enableWorkd ? false,
 }:
 {
   useGlobalPkgs = true;
@@ -9,11 +12,75 @@
   overwriteBackup = true;
   backupFileExtension = "bkp";
   extraSpecialArgs = {
-    inherit desktopEnvironment inputs stateVersion;
+    inherit
+      inputs
+      stateVersion
+      ;
   };
 
-  users.yi = {
-    imports = [ ../users/home/yi.nix ];
-    home.stateVersion = stateVersion;
-  };
+  sharedModules = [
+    (
+      {
+        osConfig ? null,
+        lib,
+        ...
+      }:
+      {
+        home = {
+          backupFileExtension = "bkp";
+          overwriteBackup = true;
+        };
+
+        desktop = {
+          inherit monitors;
+          keyboard = keyboardProfile;
+        }
+        // lib.optionalAttrs (osConfig != null && osConfig ? desktop && osConfig.desktop ? mouse) {
+          inherit (osConfig.desktop) mouse;
+        }
+        // lib.optionalAttrs (osConfig != null && osConfig ? desktop && osConfig.desktop ? hdr) {
+          inherit (osConfig.desktop) hdr;
+        }
+        // lib.optionalAttrs (animationRate != null) {
+          inherit animationRate;
+        }
+        //
+          lib.optionalAttrs
+            (
+              animationRate == null && osConfig != null && osConfig ? desktop && osConfig.desktop ? animationRate
+            )
+            {
+              animationRate = osConfig.desktop.animationRate;
+            };
+      }
+      // lib.optionalAttrs (osConfig ? host) {
+        inherit (osConfig) host;
+      }
+      // lib.optionalAttrs (osConfig ? serverMode) {
+        inherit (osConfig) serverMode;
+      }
+    )
+  ];
+
+  users = {
+    yi = {
+      imports = [ ../users/home/yijia.nix ];
+      home.stateVersion = stateVersion;
+    };
+    root = {
+      imports = [ ../users/home/root.nix ];
+      home.stateVersion = stateVersion;
+    };
+  }
+  // (
+    if enableWorkd then
+      {
+        workd = {
+          imports = [ ../users/home/workd.nix ];
+          home.stateVersion = stateVersion;
+        };
+      }
+    else
+      { }
+  );
 }

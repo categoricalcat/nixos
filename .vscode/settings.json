@@ -1,3 +1,32 @@
 {
-    "nixEnvSelector.suggestion": false
+  "nix.enableLanguageServer": true,
+  "nix.serverPath": "nixd",
+  "nix.serverSettings": {
+    "nixd": {
+      "formatting": {
+        "command": [
+          "nixfmt"
+        ]
+      }
+    }
+  },
+  "[nix]": {
+    "editor.formatOnSave": true,
+    "editor.defaultFormatter": "jnoortheen.nix-ide"
+  },
+  "files.associations": {
+    "*.nix": "nix",
+    "flake.lock": "json"
+  },
+  "search.exclude": {
+    "**/result*": true,
+    "**/.direnv": true
+  },
+  "files.watcherExclude": {
+    "**/result*/**": true,
+    "**/.direnv/**": true
+  },
+  "nixEnvSelector.nixFile": "${workspaceFolder}/flake.nix",
+  "nixEnvSelector.useFlakes": true,
+  "nixEnvSelector.flakeShell": "default"
 }

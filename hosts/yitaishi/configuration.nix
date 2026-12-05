@@ -1,5 +1,4 @@
 {
-  config,
   pkgs,
   inputs,
   lib,
@@ -8,101 +7,130 @@
 }:
 
 let
-  desktopEnvironment = "gnome";
   greeter = "tuigreet";
+  monitors = [
+    {
+      name = "GSM-0x000083cb";
+      connector = "DP-3";
+      mode = "2560x1080@74.991";
+      position = {
+        x = 0;
+        y = 2160;
+      };
+      scale = 1.0;
+      vrr = true;
+    }
+    {
+      name = "AUS-S2LMQS085997";
+      connector = "DP-1";
+      mode = "1920x1080@239.760";
+      position = {
+        x = 2560;
+        y = 2160;
+      };
+      scale = 1.0;
+      vrr = true;
+      hdr = true;
+      hdrMaxLum = 400;
+      hdrMaxAvgLum = 400;
+      hdrMinLum = 0.0;
+    }
+    {
+      name = "GSM-0x01010101";
+      connector = "HDMI-A-1";
+      mode = "3840x2160@120.000";
+      position = {
+        x = 640;
+        y = 0;
+      };
+      scale = 1.0;
+      vrr = true;
+      hdr = true;
+      hdrMaxLum = 774;
+      hdrMaxAvgLum = 400;
+      hdrMinLum = 0.0;
+    }
+  ];
   mkHome = import ../../modules/home-manager.nix;
   inherit (global) version;
 in
 {
   imports = [
     ./boot.nix
-    ./hardware.nix
-    ./gaming.nix
-    ./networking.nix
     ./power.nix
-    ./addresses.nix
+    ./gaming.nix
+    ./hardware.nix
+    ./graphics.nix
     ./services.nix
-    ../../secrets/sops.nix
+    ./networking.nix
     ../../users/users.nix
+    ../../secrets/sops.nix
+    ../../modules/fonts.nix
+    ../../modules/fido2.nix
+    ../../packages/dev-certs/module.nix
+    ../../modules/audio
     ../../modules/common.nix
+    ../../modules/gaming.nix
+    ../../modules/locale.nix
+    ../../modules/packages
+    ../../modules/desktop.nix
+    ../../modules/boot-common.nix
     ../../modules/hardware/fanatec
     ../../modules/nix-settings.nix
-    ../../modules/distributed-builds.nix
-    ../../modules/boot-common.nix
     ../../modules/networking/ipv6.nix
+    ../../modules/networking/sysctl-base.nix
+    ../../modules/services/ssh
+    ../../modules/distributed-builds.nix
     ../../modules/services/samba/client.nix
-    ../../modules/packages.nix
-    ../../modules/locale.nix
-    ../../modules/fonts.nix
-    ../../modules/desktop.nix
-    ../../modules/services/openssh.nix
-    ../../modules/services/tailscale.nix
-    ../../modules/fido2.nix
-    ../../modules/audio.nix
   ];
 
   security.fido2.enable = true;
+  systemd.tpm2.enable = false;
 
   system.stateVersion = version;
 
-  home-manager =
-    lib.recursiveUpdate
-      (mkHome {
-        inherit inputs desktopEnvironment;
-        stateVersion = global.homeVersion;
-      })
-      {
-        users.yi.dconf.settings = {
-          "org/gnome/desktop/session" = {
-            idle-delay = inputs.home-manager.lib.hm.gvariant.mkUint32 0;
-          };
-
-          "org/gnome/settings-daemon/plugins/power" = {
-            idle-dim = false;
-            sleep-inactive-ac-timeout = 0;
-            sleep-inactive-ac-type = "nothing";
-            sleep-inactive-battery-timeout = 0;
-            sleep-inactive-battery-type = "nothing";
-          };
-        };
-
-        users.workd = {
-          imports = [ ../../users/home/workd.nix ];
-          home.stateVersion = global.homeVersion;
-        };
-      };
-
-  sops.secrets."tokens/deepseek" = {
-    owner = config.users.users.yi.name;
-    inherit (config.users.users.yi) group;
-    mode = "0400";
+  host = {
+    desktopEnvironment = "niri";
+    desktopShell = "dms";
+    barScreenPreferences = [ "DP-1" ];
+    vr = true;
+    workd = true;
   };
 
-  desktop.environment = desktopEnvironment;
-  desktop.greeter = greeter;
+  home-manager = mkHome {
+    inherit inputs monitors;
+    keyboardProfile = "us";
+    stateVersion = global.homeVersion;
+    enableWorkd = true;
+  };
 
-  console.keyMap = "us-acentos";
-  services.xserver.xkb = {
-    layout = "us";
-    variant = "intl";
+  desktop = {
+    inherit greeter monitors;
+    hdr = true;
+    keyboard = "us";
+
+    mouse = {
+      # Acceleration profile: "flat" (1:1 direct response) or "adaptive" (accelerates on fast movement)
+      accelProfile = "flat";
+
+      # Speed adjustment: -1.0 (slowest) to 1.0 (fastest), 0.0 is baseline
+      accelSpeed = -0.33;
+
+      # Scroll factor multiplier (0.1 to 10.0; 1.0 is default baseline)
+      scrollFactor = 0.67;
+
+      # Invert mouse wheel / trackball scroll direction
+      naturalScrolling = false;
+
+      # Emulate middle click by clicking left and right buttons simultaneously
+      middleEmulation = true;
+
+      # Left-handed mode (swap left and right buttons)
+      leftHanded = true;
+    };
   };
 
   environment.systemPackages = [ pkgs.xclip ];
-
-  # services.xserver.resolutions = [
-  #   {
-  #     x = 3840;
-  #     y = 2160;
-  #   }
-  #   {
-  #     x = 2560;
-  #     y = 1440;
-  #   }
-  #   {
-  #     x = 1920;
-  #     y = 1080;
-  #   }
-  # ];
 
   security.polkit.enable = true;
 
@@ -117,9 +145,27 @@ in
   };
 
   boot.kernel.sysctl = {
-    "vm.swappiness" = 100;
+    "vm.swappiness" = lib.mkForce 1;
+
+    # Avoid aggressive watermark boosting that can over-reclaim with zram.
     "vm.watermark_boost_factor" = 0;
+
+    # Keep the kernel's free-memory watermark scaling conservative.
     "vm.watermark_scale_factor" = 100;
+
+    # Swap individual pages instead of clustering reads around zram.
     "vm.page-cluster" = 0;
+
+    # Network tuning for better latency and throughput (streaming/gaming)
+    "net.core.default_qdisc" = "cake";
+    "net.ipv4.tcp_congestion_control" = "bbr";
   };
+
+  boot.kernelModules = [ "tcp_bbr" ];
+
+  virtualisation.docker = {
+    enable = true;
+  };
+
+  yi.tailscale.ssh = true;
 }

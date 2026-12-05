@@ -1,4 +1,205 @@
-_:
-
 {
+  allAddresses,
+  config,
+  pkgs,
+  ...
+}:
+
+let
+  inherit (allAddresses) monitoring;
+  monitoringLib = import ./lib.nix;
+  centralHost = monitoringLib.getCentralHost allAddresses;
+  inherit (centralHost) services;
+  inherit (services) grafana prometheus loki;
+  postgres = services.postgresql;
+
+  customDashboardNames = [
+    "systemd-units"
+    "fail2ban"
+    "prometheus"
+    "loki"
+    "grafana"
+    "postgres"
+    "valkey"
+    "internet"
+    "security"
+    "workloads"
+  ];
+
+  mkDashboardLink =
+    name:
+    let
+      dashboard = pkgs.writeText "${name}.json" (
+        builtins.toJSON (import (./dashboards + "/${name}.nix") { inherit pkgs; })
+      );
+    in
+    "ln -s ${dashboard} $out/${name}.json";
+
+  dashboardDir =
+    pkgs.runCommand "grafana-dashboards"
+      {
+        nativeBuildInputs = [ pkgs.jq ];
+      }
+      ''
+        mkdir -p $out
+
+        # Process vendored JSON dashboards (strip .id/__inputs, resolve
+        # the DS_PROMETHEUS datasource placeholders to the provisioned uid)
+        for f in ${./dashboards/vendor}/*.json; do
+          if [ -f "$f" ]; then
+            jq '
+              del(.id, .__inputs) |
+              del(.templating.list[]? | select(.name == "DS_PROMETHEUS")) |
+              walk(
+                if type == "object" then
+                  if .datasource? == "''${DS_PROMETHEUS}" then
+                    .datasource = { type: "prometheus", uid: "prometheus" }
+                  elif (.datasource? | type) == "object" and .datasource.uid == "''${DS_PROMETHEUS}" then
+                    .datasource.uid = "prometheus"
+                  else
+                    .
+                  end
+                else
+                  .
+                end
+              ) |
+              walk(
+                if type == "object" and has("type") and .type == "query" and has("name") then
+                  .includeAll = false | .multi = false
+                else
+                  .
+                end
+              ) |
+              walk(
+                if type == "object" and .legend?.placement? == "right" then
+                  .legend.placement = "bottom"
+                else
+                  .
+                end
+              )
+            ' "$f" > "$out/$(basename "$f")"
+          fi
+        done
+
+        # Custom Nix dashboards
+        ${builtins.concatStringsSep "\n" (map mkDashboardLink customDashboardNames)}
+      '';
+in
+{
+  sops.secrets."services/grafana/secret-key" = {
+    owner = "grafana";
+    group = "grafana";
+    mode = "0400";
+  };
+
+  users.users.grafana.extraGroups = [ config.services.nginx.group ];
+
+  services.grafana = {
+    enable = true;
+    dataDir = monitoring.dataDirs.grafana;
+
+    declarativePlugins = [
+      pkgs.grafanaPlugins.prometheus
+      pkgs.grafanaPlugins.loki
+      pkgs.grafanaPlugins.grafana-lokiexplore-app
+      pkgs.grafanaPlugins.grafana-metricsdrilldown-app
+      pkgs.grafanaPlugins.grafana-pyroscope-app
+      pkgs.grafanaPlugins.yesoreyeram-infinity-datasource
+      pkgs.grafanaPlugins.marcusolsson-dynamictext-panel
+      pkgs.grafanaPlugins.grafana-polystat-panel
+      pkgs.grafanaPlugins.volkovlabs-variable-panel
+      pkgs.grafanaPlugins.volkovlabs-echarts-panel
+      pkgs.grafanaPlugins.marcusolsson-calendar-panel
+      pkgs.grafanaPlugins.grafana-clock-panel
+    ];
+
+    settings = {
+      analytics.reporting_enabled = false;
+      log = {
+        mode = "console";
+        level = "debug";
+      };
+
+      server = {
+        protocol = "socket";
+        inherit (grafana) socket domain;
+        socket_gid = config.users.groups.${config.services.nginx.group}.gid;
+        socket_mode = "0660";
+        root_url = "https://${grafana.domain}/";
+      };
+
+      # The Authelia gate on yirukou is the only login; Unix socket permissions
+      # (0660 grafana:nginx) prevent local loopback processes from spoofing
+      # Remote-User, admitting only the mTLS-verified local ingress.
+      auth.disable_login_form = true;
+      "auth.proxy" = {
+        enabled = true;
+        header_name = "Remote-User";
+      };
+      users.auto_assign_org_role = "Admin";
+
+      security = {
+        disable_initial_admin_creation = true;
+        secret_key = "$__file{${config.sops.secrets."services/grafana/secret-key".path}}";
+        cookie_secure = true;
+        disable_gravatar = true;
+      };
+
+      database = {
+        type = "postgres";
+        host = postgres.socketDir;
+        name = postgres.databases.grafana;
+        user = postgres.databases.grafana;
+      };
+    };
+
+    provision = {
+      enable = true;
+      dashboards.settings.providers = [
+        {
+          name = "declarative";
+          options.path = dashboardDir;
+          disableDeletion = false;
+          foldersFromFilesStructure = false;
+        }
+      ];
+      datasources.settings = {
+        apiVersion = 1;
+        prune = false;
+        datasources = [
+          {
+            name = "Prometheus";
+            orgId = 1;
+            uid = "prometheus";
+            type = "prometheus";
+            access = "proxy";
+            url = "http://127.0.0.1:${toString prometheus.port}";
+            isDefault = true;
+          }
+          {
+            name = "Loki";
+            orgId = 1;
+            uid = "loki";
+            type = "loki";
+            access = "proxy";
+            url = "http://127.0.0.1:${toString loki.port}";
+          }
+          {
+            name = "Infinity";
+            orgId = 1;
+            uid = "infinity";
+            type = "yesoreyeram-infinity-datasource";
+            access = "proxy";
+            jsonData = { };
+          }
+        ];
+      };
+    };
+  };
+
+  systemd.services.grafana = monitoringLib.mkWantsAfter [
+    "sops-install-secrets.service"
+    "prometheus.service"
+    "loki.service"
+  ];
 }

@@ -7,13 +7,7 @@ let
   cfg = config.serverMode;
 in
 {
-  options.serverMode = {
-    headless = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Enable headless server mode (disables GUI)";
-    };
-  };
+  imports = [ ./options/server-mode.nix ];
 
   config = lib.mkIf cfg.headless {
     # Disable GUI services when in headless mode

@@ -1,109 +1,173 @@
 # Services configuration module
 
 {
-  pkgs,
+  addresses,
   allAddresses,
+  config,
+  pkgs,
+  systemdHardening,
   ...
 }:
 
-let
-  yitaishiTs = allAddresses.hosts.yitaishi.network.tailscale.ipv4.host;
-in
 {
   imports = [
     ../../modules/services/samba/server.nix
     ../../modules/services/avahi.nix
-    ../../modules/services/openssh.nix
-    ../../modules/services/adguardhome.nix
+    ../../modules/services/ssh
     ../../modules/services/cloudflared.nix
-    # ../../modules/services/zerotier.nix
-    ../../modules/services/ai/llama-swap.nix
+    ../../modules/services/tailscale.nix
+    ../../modules/services/ai/llama-cpp.nix
     # ../../modules/services/playit-agent.nix
     # ../../modules/services/localtonet.nix
-    ../../modules/services/tailscale.nix
     # ../../modules/services/omada-controller.nix
-    # ../../modules/services/github-runner.nix
+    ../../modules/services/github-runner.nix
+    ../../modules/services/nginx/local-ingress.nix
+    ../../modules/services/forgejo.nix
+    ../../modules/services/forgejo-runner.nix
     ../../modules/services/cockpit.nix
     # ../../modules/services/terraria.nix
     #../../modules/services/nextcloud
-    ../../modules/services/nginx-proxy.nix
-    ../../modules/services/shared-auth.nix
-    ../../modules/services/monitoring/netdata.nix
-    ../../modules/services/webdav.nix
-    ../../modules/services/searxng.nix
+    # ../../modules/services/monitoring/netdata.nix
+    ../../modules/services/monitoring/exporters.nix
+    ../../modules/services/monitoring/storage.nix
+    ../../modules/services/monitoring/prometheus.nix
+    ../../modules/services/monitoring/workload-metrics.nix
+    ../../modules/services/monitoring/loki.nix
+    ../../modules/services/monitoring/promtail.nix
+    ../../modules/services/monitoring/security-monitor
+    ../../modules/services/monitoring/grafana.nix
+    # ../../modules/services/webdav.nix
+    ../../modules/services/searxng
+    ../../modules/services/valkey.nix
+    ../../modules/services/firecrawl.nix
     ../../modules/services/opencode.nix
+    ../../modules/services/dsh
+    ../../modules/services/attic/server.nix
+    ../../modules/services/attic/closure-keeper.nix
+    ../../modules/services/jellyfin.nix
+    ../../modules/services/pinepods.nix
+    ../../modules/services/homepage.nix
+    ../../modules/services/ai/sillytavern.nix
+    ../../modules/services/authelia.nix
   ];
 
-  services.logrotate = {
-    enable = true;
-    checkConfig = false;
-  };
+  docs.enable = true;
 
-  services.tailscale = {
-    useRoutingFeatures = "server";
+  yi = {
+    tailscale = {
+      # Subnet router for the fallback uplink's router only: enp4s0 is the sole
+      # tailnet foothold in 192.168.0.0/24, so advertising that one address
+      # exposes its admin UI to tailnet devices. A /32 rather than the /24 keeps
+      # a roaming client that sits on its own 192.168.0.0/24 from routing that
+      # whole subnet here. tailscaled SNATs subnet-route traffic to the enp4s0
+      # address by default, so the router needs no route back. The route needs
+      # approval in the Tailscale admin console, and only peers with
+      # acceptRoutes use it - plain LAN clients have no path here.
+      routingMode = "server";
+      advertiseRoutes = [ addresses.network.secondary.ipv4.gatewayRoute ];
+      # Servers must NOT use an exit node. With one set, tailscaled installs
+      # `default dev tailscale0` (and, with --exit-node-allow-lan-access=false,
+      # captures RFC1918 subnets too) into route table 52. Replies to LAN
+      # traffic - both 192.168.0.0/24 via enp4s0 and 10.42.0.0/24 via eno1 -
+      # then leave through tailscale0 instead of the interface they arrived
+      # on, so on-LAN peers see 100% packet loss to this host.
+      exitNodeHost = null;
+      acceptRoutes = false;
+      # MagicDNS off: eno1 is the one resolver path this host is allowed, and a
+      # second `~.` link from tailscale0 would race it and survive a DoT cutover.
+      acceptDns = false;
+      ssh = true;
+    };
+
+    services = {
+      arr = {
+        enable = true;
+        inherit systemdHardening;
+        services = {
+          radarr.port = addresses.services.radarr.port;
+          sonarr.port = addresses.services.sonarr.port;
+          lidarr.port = addresses.services.lidarr.port;
+          readarr.port = addresses.services.readarr.port;
+          bazarr.port = addresses.services.bazarr.port;
+          prowlarr = {
+            inherit (addresses.services.prowlarr) port domain;
+          };
+          torrentIndexer.port = addresses.services.torrent-indexer.port;
+          seerr.port = addresses.services.jellyseerr.port;
+          jellyfin.port = addresses.services.jellyfin.port;
+          qbittorrent.port = addresses.services.qbittorrent.port;
+          flaresolverr = {
+            inherit (addresses.services.flaresolverr) port internalPort;
+          };
+          gluetun = {
+            inherit (addresses.services.gluetun) port internalPort;
+            inherit (addresses.containers.gluetun) network;
+            rotateCalendar = config.yi.maintenance.slots.gluetunRotate.calendar;
+            rotateTimerConfig = config.yi.maintenance.slots.gluetunRotate.timerConfig;
+          };
+          slskd = {
+            inherit (addresses.services.slskd) port listenPort;
+          };
+        };
+      };
+
+      sillytavern.enable = true;
+    };
   };
 
   security.pam = {
     services.sshd.googleAuthenticator.enable = true;
   };
 
-  programs.ssh = {
-    startAgent = true;
-    # enable = true;
-    agentTimeout = "15m";
-    # addKeysToAgent = "confirm";
-  };
-
-  services.fail2ban = {
-    enable = true;
-    jails = {
-      "sshd" = {
-        settings = {
-          mode = "aggressive";
-        };
-        enabled = true;
-      };
-      "nginx-http-auth".enabled = true;
-      "nginx-botsearch".enabled = true;
-      "nginx-badbots".enabled = true;
+  services = {
+    logrotate = {
+      enable = true;
+      checkConfig = true;
     };
+
+    fail2ban = {
+      enable = true;
+      jails = {
+        "sshd" = {
+          settings = {
+            mode = "aggressive";
+            # Gateway is key-only for sshd (modules/services/ssh), and a ban
+            # would cut every tailnet client at once. A jail-level ignoreip
+            # replaces the default, so loopback is repeated.
+            ignoreip = "127.0.0.1/8 ::1 ${allAddresses.hosts.yirukou.network.lan.ipv4.host}";
+          };
+          enabled = true;
+        };
+        "nginx-http-auth".enabled = true;
+        "nginx-botsearch".enabled = true;
+        "nginx-badbots".enabled = true;
+      };
+    };
+
+    llama-cpp-node = {
+      enable = true;
+      backend = "vulkan";
+    };
+
+    tor = {
+      enable = true;
+      client.enable = true;
+      settings = {
+        # Cap circuit build timeout so adaptive CBT cannot drift back to 60s
+        # after transient WAN/guard hiccups, rotate circuits every 3m instead of
+        # 10m, and fail stalled SOCKS streams faster than Tor's 120s default.
+        LearnCircuitBuildTimeout = false;
+        CircuitBuildTimeout = 10;
+        MaxCircuitDirtiness = 180;
+        SocksTimeout = 30;
+      };
+    };
+
+    fwupd.enable = true;
+    opencode.enable = true;
+    dsh.enable = true;
+    security-monitor.enable = true;
   };
-
-  services.llama-swap-amdgpu = {
-    enable = true;
-    rocmTargets = [ "gfx1035" ];
-    rocmOverrideGfx = "10.3.0";
-    # Pull yitaishi's tailscale IP from the address registry so we don't
-    # repeat the hardcoded-IP drift that put rpcPeers on the wrong host.
-    rpcPeers = [ "${yitaishiTs}:50052" ];
-    # Device order is [RPC0, ROCm0_local], so "1,0" sends 100% of weights
-    # and KV to the remote 7900 XTX and skips the local 680M entirely.
-    # auto-distribution by free VRAM still funnels ~28% to the local APU,
-    # which then bottlenecks the pipeline at 100% busy while the remote dGPU
-    # idles between hops. Measured benchmark on 7B-class models: 25 tok/s with
-    # auto-split vs 56 tok/s with "1,0" (2.27x). All RPC-tagged models in
-    # models.nix fit in the 7900 XTX's 24 GiB on their own.
-    tensorSplit = "1,0";
-  };
-
-  # Tor SOCKS proxy for SearXNG to route upstream engine requests through
-  # random exit nodes, bypassing IP-based rate limits and government blocks.
-  #
-  # `client.enable = true` is REQUIRED for SOCKS to actually listen.
-  # nixpkgs#445350: when `client.enable` is unset, the NixOS Tor module
-  # force-overrides `SOCKSPort = [ 0 ]` regardless of `settings.SOCKSPort`,
-  # so Tor starts but accepts no client connections. The default
-  # `client.socksListenAddress` is `127.0.0.1:9050`, matching what SearXNG
-  # targets -- declaring `settings.SOCKSPort` alongside would create a
-  # duplicate 9050 listener and Tor would refuse to start.
-  services.tor = {
-    enable = true;
-    client.enable = true;
-  };
-
-  services.fwupd.enable = true;
-
-  services.opencode.enable = true;
 
   environment.systemPackages = with pkgs; [
     google-authenticator

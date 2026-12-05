@@ -2,79 +2,49 @@
   pkgs,
   lib,
   config,
-  inputs,
   ...
 }:
 
-let
-  themeAssets = import ../theme-assets.nix { inherit inputs pkgs; };
-in
 {
-  # Stylix shared configuration for Niri and GNOME
-  config = lib.mkIf (config.desktop.environment == "niri" || config.desktop.environment == "gnome") {
-    stylix = {
-      enable = true;
-      image = ./wallpaper.jpg;
-      polarity = "dark";
-      autoEnable = true;
+  # Desktop-only stylix targets for Niri, Mango, and GNOME
+  config =
+    lib.mkIf
+      (lib.elem config.desktop.environment [
+        "niri"
+        "gnome"
+        "mango"
+      ])
+      {
+        stylix.targets = {
+          gtk.enable = true;
 
-      inherit (themeAssets) cursor;
+          gnome.enable = config.desktop.environment == "gnome";
+          qt = {
+            enable = true;
+            platform = lib.mkForce "qtct";
+          };
 
-      icons = themeAssets.icons // {
-        enable = true;
-      };
+          grub = {
+            enable = true;
+            useWallpaper = true;
+          };
 
-      fonts = {
-        inherit (themeAssets.fonts)
-          serif
-          sansSerif
-          monospace
-          emoji
-          sizes
-          ;
-      };
-
-      # Catppuccin Mocha (Base16 mapping)
-      # base16Scheme = "${pkgs.base16-schemes}/share/themes/catppuccin-mocha.yaml";
-      base16Scheme = import ../theme.nix;
-
-      targets = {
-        gtk = {
-          enable = true;
+          plymouth = {
+            enable = true;
+            logoAnimated = true;
+          };
         };
 
-        # Enable GNOME integration when GNOME is selected
-        gnome.enable = config.desktop.environment == "gnome";
-        qt = {
-          enable = true;
-          platform = lib.mkForce "qtct";
-        };
-
-        grub = {
-          enable = true;
-          useWallpaper = true;
-        };
-
-        plymouth = {
-          enable = true;
-          # logo = ./wallpaper.png;
-          logoAnimated = true;
+        environment = {
+          sessionVariables = {
+            NIXOS_OZONE_WL = "1";
+            ELECTRON_OZONE_PLATFORM_HINT = "wayland";
+            QT_QPA_PLATFORM = "wayland";
+          };
+          variables.QT_QPA_PLATFORMTHEME = lib.mkForce "qt6ct";
+          systemPackages = with pkgs; [
+            qt6Packages.qt6ct
+          ];
         };
       };
-    };
-
-    # Wayland/Electron ozone for Wayland sessions
-    environment.sessionVariables = {
-      NIXOS_OZONE_WL = "1";
-      ELECTRON_OZONE_PLATFORM_HINT = "wayland";
-      QT_QPA_PLATFORM = "wayland";
-      # Remove QT_QPA_PLATFORMTHEME here to avoid conflicting env.variables
-    };
-
-    environment.variables.QT_QPA_PLATFORMTHEME = lib.mkForce "qt6ct";
-
-    environment.systemPackages = with pkgs; [
-      qt6Packages.qt6ct
-    ];
-  };
 }

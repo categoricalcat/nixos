@@ -1,16 +1,37 @@
 # Minimal server-specific settings for home server
 # Focuses on preventing sleep/suspend and essential server optimizations
 
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  systemdHardening,
+  ...
+}:
 
 {
   # Disable sleep, hibernation, suspend, and other power management features
   # Essential for a server that should run 24/7
-  systemd.targets = {
-    sleep.enable = false;
-    suspend.enable = false;
-    hibernate.enable = false;
-    hybrid-sleep.enable = false;
+  systemd = {
+    targets = {
+      sleep.enable = false;
+      suspend.enable = false;
+      hibernate.enable = false;
+      hybrid-sleep.enable = false;
+      # Headless servers do not need the audio sound target either
+      sound.enable = false;
+    };
+
+    # /dev stays real (disk nodes, SG_IO ioctls) and capabilities stay unset:
+    # some SMART transports need CAP_SYS_RAWIO. No network beyond the journal
+    # socket, so the inet families of the shared set are dropped.
+    services.smartd.serviceConfig =
+      removeAttrs systemdHardening [
+        "PrivateDevices"
+        "CapabilityBoundingSet"
+      ]
+      // {
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+      };
   };
 
   # Power management settings
@@ -35,7 +56,6 @@
   # Automatic SSD maintenance
   services.fstrim = {
     enable = true; # Enable periodic SSD TRIM
-    interval = "weekly";
   };
 
   # Basic system monitoring
@@ -47,32 +67,36 @@
   };
 
   # Journal size limits to prevent disk filling
-  services.journald.extraConfig = ''
-    Storage=persistent
-    SystemMaxUse=800M
-    SystemMaxFileSize=50M
-    SystemKeepFree=1G
-    MaxRetentionSec=7day
-    RateLimitIntervalSec=30s
-    RateLimitBurst=500
-    Compress=yes
-    MaxLevelStore=notice
-  '';
-
-  # Override gc retention for servers (longer than default 9d)
-  nix.gc.options = lib.mkForce "--delete-older-than 30d";
-
-  # Time synchronization
-  services.chrony = {
-    enable = true;
-    servers = [
-      "0.nixos.pool.ntp.org"
-      "1.nixos.pool.ntp.org"
-      "2.nixos.pool.ntp.org"
-      "3.nixos.pool.ntp.org"
-    ];
+  services.journald.settings = {
+    Journal = {
+      Storage = "persistent";
+      SystemMaxUse = "800M";
+      SystemMaxFileSize = "50M";
+      SystemKeepFree = "1G";
+      MaxRetentionSec = "7day";
+      RateLimitIntervalSec = "100ms";
+      RateLimitBurst = 5000;
+      Compress = "yes";
+    };
   };
 
   # Disable GUI-related power management if present
-  services.upower.enable = false;
+  services.upower.enable = lib.mkForce false;
+
+  # Headless servers do not need audio hardware or daemons
+  xdg.sounds.enable = false;
+  services.pipewire.enable = lib.mkForce false;
+  services.pulseaudio.enable = lib.mkForce false;
+  hardware.alsa.enable = lib.mkForce false;
+
+  boot.blacklistedKernelModules = [
+    # Sound / ALSA core and controller modules
+    "snd"
+    "soundcore"
+    "snd_pcm"
+    "snd_timer"
+    "snd_hda_intel"
+    "snd_hda_codec"
+    "snd_soc_core"
+  ];
 }

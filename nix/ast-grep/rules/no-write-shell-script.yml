@@ -1,0 +1,19 @@
+id: no-write-shell-script
+language: Nix
+severity: error
+message: new scripts use writeShellApplication; the ignores list is the audited set
+ignores:
+  - modules/services/ssh/default.nix
+  - modules/services/firecrawl.nix
+  - nix/git-hooks.nix
+  - modules/services/tailscale.nix
+  - modules/services/github-runner.nix
+  - modules/services/monitoring/exporters.nix
+  - modules/desktop/apps.nix
+  - packages/wrappers.nix
+  - hosts/yitaishi/gaming.nix
+  - hosts/yitaishi/power.nix
+  - modules/services/power-profiles-daemon.nix
+rule:
+  kind: apply_expression
+  regex: writeShellScript(Bin)?\b

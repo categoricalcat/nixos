@@ -1,33 +1,133 @@
-{ pkgs, ... }:
+{
+  pkgs,
+  config,
+  lib,
+  ...
+}:
+let
+  systemctl = "${config.systemd.package}/bin/systemctl";
+
+  servicesToToggle = [
+    "coolercontrold.service"
+    "lactd.service"
+  ];
+
+  extensionsToToggle = [
+    pkgs.gnomeExtensions.vitals.extensionUuid
+  ];
+in
 {
   hardware.fanatec.enable = true;
 
-  # https://wiki.nixos.org/wiki/Category:Gaming
-  programs.gamemode.enable = true; # for performance mode
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+      if (action.id == "org.freedesktop.systemd1.manage-units" &&
+          subject.user == "yi") {
+        var unit = action.lookup("unit");
+        if (unit == "coolercontrold.service" || unit == "lactd.service") {
+          return polkit.Result.YES;
+        }
+      }
+    });
+  '';
 
-  programs.steam = {
-    enable = true; # install steam
-    gamescopeSession.enable = true; # Enable gamescope micro-compositor for better AMD performance
-    remotePlay.openFirewall = true; # Open ports in the firewall for Steam Remote Play
-    dedicatedServer.openFirewall = true; # Open ports in the firewall for Source Dedicated Server
+  programs = {
+
+    gamemode.settings = {
+      custom = {
+        start = "${pkgs.writeShellScript "gamemode-start" ''
+          ${lib.concatMapStringsSep "\n" (svc: "${systemctl} stop ${svc} || true") servicesToToggle}
+          ${lib.concatMapStringsSep "\n" (
+            ext: "/run/current-system/sw/bin/gnome-extensions disable ${ext} || true"
+          ) extensionsToToggle}
+        ''}";
+        end = "${pkgs.writeShellScript "gamemode-end" ''
+          ${lib.concatMapStringsSep "\n" (svc: "${systemctl} start ${svc} || true") servicesToToggle}
+          ${lib.concatMapStringsSep "\n" (
+            ext: "/run/current-system/sw/bin/gnome-extensions enable ${ext} || true"
+          ) extensionsToToggle}
+        ''}";
+      };
+    };
+
+    # VRR + HDR on the Steam gamescope session (240Hz VRR + HDR panels).
+    steam.gamescopeSession = {
+      enable = true;
+      args = [
+        "--adaptive-sync"
+        "--hdr-enabled"
+      ];
+      env = {
+        DXVK_HDR = "1";
+        ENABLE_GAMESCOPE_WSI = "1";
+      };
+    };
+
+    gamescope.enableWsi = true;
+
+    coolercontrol.enable = true;
+  };
+
+  # LACT owns /run/lactd.sock as root:wheel mode 0660. yi is not in wheel.
+  # admin_user grants the socket to yi and leaves /etc/lact/config.yaml writable.
+  # services.lact.settings would replace that file with a read-only symlink.
+  systemd.services.lactd.preStart = ''
+    cfg=/etc/lact/config.yaml
+    if [ -f "$cfg" ] && ! ${lib.getExe pkgs.gnugrep} -Eq '^[[:space:]]*admin_user:' "$cfg"; then
+      ${lib.getExe pkgs.gnused} -i '/^daemon:/a\  admin_user: yi' "$cfg"
+    fi
+  '';
+
+  services = {
+    lact.enable = true;
+
+    wivrn = {
+      enable = true;
+      openFirewall = true;
+
+      autoStart = false;
+
+      highPriority = true;
+
+      steam = {
+        enable = true;
+        importOXRRuntimes = true;
+      };
+    };
+
+    # Workaround for upstream nixpkgs: wivrn.nix still sets obsolete
+    # services.avahi.publish.{enable,userServices}. Force them to null to silence
+    # the warning, and configure via services.avahi.settings instead.
+    avahi = {
+      publish.enable = lib.mkForce null;
+      publish.userServices = lib.mkForce null;
+      settings.publish = {
+        disable-publishing = false;
+        disable-user-service-publishing = false;
+        publish-addresses = true;
+      };
+    };
   };
 
   environment.systemPackages = with pkgs; [
-    heroic # install heroic launcher
-    lutris # install lutris launcher
-    protonup-qt # GUI for installing custom Proton versions like GE_Proton
+    (makeDesktopItem {
+      name = "wivrn-server-toggle";
+      desktopName = "Toggle WiVRn Server";
+      exec = "${writeShellScript "toggle-wivrn" ''
+        if ${systemd}/bin/systemctl --user is-active --quiet wivrn.service; then
+          ${systemd}/bin/systemctl --user stop wivrn.service
+          ${libnotify}/bin/notify-send "WiVRn" "Server stopped"
+        else
+          ${systemd}/bin/systemctl --user start wivrn.service
+          ${libnotify}/bin/notify-send "WiVRn" "Server started"
+        fi
+      ''}";
+      icon = "io.github.wivrn.wivrn";
+      categories = [
+        "Utility"
+        "Network"
+      ];
+    })
+    android-tools
   ];
-
-  # CoolerControl
-  # A modern GUI daemon for viewing and controlling system temperatures and cooling devices.
-  programs.coolercontrol.enable = true;
-
-  # Linux AMDGPU Controller (LACT)
-  # A daemon and GUI for managing AMD Radeon GPUs on Linux.
-  services.lact.enable = true;
-
-  # Enable AMDGPU overdrive in the kernel to allow full control
-  # over voltage, clocks, and power limits via LACT.
-  # hardware.amdgpu.overdrive.enable = true; # Not available in standard NixOS module yet, usually handled by lact module or kernel params.
-  # We will rely on services.lact.enable and the boot.kernelParams.
 }

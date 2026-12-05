@@ -1,0 +1,182 @@
+{
+  pkgs,
+  lib,
+  ...
+}:
+let
+  policyRoot = ../../modules/services/ai/policies;
+
+  policies = {
+    etiquette = {
+      description = "Agent work etiquette — universally binding on ALL and ANY agents: evidence-grounded claims, deterministic spec compliance, non-destructive verification, where plans go, finding files with fd/rg, scratch scripts in /tmp/ai, diff-visible file moves (mv + git add -N), and what agents never do (git stage/commit/push/author, sudo, system activation/deploy, raw ssh, reading secrets). Always active.";
+      isRule = true;
+      isSkill = true;
+    };
+    code-quality = {
+      description = "Proactively detect and refactor duplicated code and cyclomatic complexity. Always active, language-agnostic.";
+      isRule = true;
+      isSkill = true;
+      ruleRefs = [ "etiquette" ];
+    };
+    nixos = {
+      description = "Authoring, refactoring, and reviewing Nix code, NixOS/Home Manager modules, packages, overlays, and flakes. Read /etc/nix/inputs (including nixpkgs/lib, pkgs/pkgs-lib/formats.nix, and trivial-builders) before writing custom helpers or searching online; follow nix.dev/Nixpkgs/RFC 166 conventions, verify with nix fmt/deadnix/statix and a narrow nix eval, never run nixos-rebuild switch, and verify which host you are on.";
+      isRule = false;
+      isSkill = true;
+      ruleRefs = [
+        "etiquette"
+        "code-quality"
+      ];
+    };
+    fp-check = {
+      description = "Category theory (explanations, exercises, categorical design), functional-programming abstractions (functors, monads, folds, natural transformations), formal specifications, property-based testing, dependent types, and proof assistants (Lean, Rocq, Agda, Idris). Separates generated, compiled, tested, and proven evidence. Not for routine coding outside these topics.";
+      isRule = false;
+      isSkill = true;
+      ruleRefs = [
+        "etiquette"
+        "code-quality"
+      ];
+    };
+  };
+
+  resolvedPolicies = lib.mapAttrs (
+    name: meta:
+    let
+      dir = policyRoot + "/${name}";
+      refsDir = dir + "/references";
+    in
+    {
+      ruleRefs = [ ];
+    }
+    // meta
+    // {
+      body = builtins.readFile (dir + "/body.md");
+      references = lib.optionalAttrs (builtins.pathExists refsDir) (
+        lib.mapAttrs (ref: _: refsDir + "/${ref}") (
+          lib.filterAttrs (_: type: type == "regular") (builtins.readDir refsDir)
+        )
+      );
+    }
+  ) policies;
+
+  skillPolicies = lib.filterAttrs (_: p: p.isSkill) resolvedPolicies;
+  rulePolicies = lib.filterAttrs (_: p: p.isRule) resolvedPolicies;
+
+  agentSkillDirs = [
+    ".gemini/config/skills"
+    ".cursor/skills"
+    ".agents/skills"
+    ".claude/skills"
+    ".opencode/skills"
+  ];
+
+  skillFiles = skill: file: map (target: "${target}/${skill}/${file}") agentSkillDirs;
+  skillPaths = name: skillFiles name "SKILL.md";
+  # OpenCode 2 has no per-rule directory: always-on rules reach it as
+  # ~/.config/opencode/AGENTS.md (below) and as skills.
+  rulePaths = name: [
+    ".cursor/rules/${name}.mdc"
+    ".claude/rules/${name}.md"
+    ".agents/rules/${name}.md"
+    ".gemini/config/rules/${name}.md"
+  ];
+
+  makePolicyFile =
+    kind: extraFrontmatter: name: policy:
+    pkgs.writeText "${name}-${kind}.md" ''
+      ---
+      ${extraFrontmatter}description: ${builtins.toJSON policy.description}
+      ---
+
+      ${policy.body}
+    '';
+
+  makeSkillFile =
+    name: policy:
+    let
+      inherit (policy) ruleRefs;
+      linkedRules = lib.optionalString (ruleRefs != [ ]) ''
+
+        ## Linked rules
+
+        ${lib.concatMapStringsSep "\n" (rule: "- Follow the [${rule}](../${rule}/SKILL.md) rule.") ruleRefs}
+      '';
+    in
+    assert lib.all (
+      rule:
+      lib.assertMsg (
+        rulePolicies ? ${rule} && skillPolicies ? ${rule}
+      ) "${name}: ruleRef ${rule} must be a rule and a skill"
+    ) ruleRefs;
+    assert lib.all (
+      ref:
+      lib.assertMsg (lib.hasInfix "](references/${ref})" policy.body) "${name}: references/${ref} is not linked from its body"
+    ) (lib.attrNames policy.references);
+    makePolicyFile "skill" "name: ${name}\n" name (policy // { body = policy.body + linkedRules; });
+  makeRuleFile = name: policy: makePolicyFile "rule" "alwaysApply: true\n" name policy;
+
+  distribute =
+    pathsFor: makeFile: policySet:
+    lib.concatMapAttrs (
+      name: policy:
+      let
+        file = makeFile name policy;
+      in
+      lib.genAttrs (pathsFor name) (_: file)
+    ) policySet;
+
+  referenceFiles = lib.concatMapAttrs (
+    skill: policy: distribute (ref: skillFiles skill "references/${ref}") (_: lib.id) policy.references
+  ) skillPolicies;
+
+  # One markdown document from the always-on rule policies, shared by every
+  # agent runner that takes a single global AGENTS.md (Zed, OpenCode 2, and
+  # DeepSeek Harness). OpenCode 2 (~/.config/opencode/AGENTS.md) and dsh
+  # (~/.dsh/AGENTS.md, via dsh-agent-instructions) load it into every session
+  # without a tool call, so always-on rules apply even when an agent has no
+  # `read` access; skills reach Zed and dsh via ~/.agents/skills (see
+  # agentSkillDirs).
+  globalAgentsFile = pkgs.writeText "AGENTS.md" (
+    lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (name: policy: "# ${name}\n\n${policy.body}") rulePolicies
+    )
+  );
+
+  agentFiles =
+    (distribute skillPaths makeSkillFile skillPolicies)
+    // (distribute rulePaths makeRuleFile rulePolicies)
+    // referenceFiles
+    // lib.optionalAttrs (rulePolicies != { }) (
+      lib.genAttrs [
+        ".config/zed/AGENTS.md"
+        ".config/opencode/AGENTS.md"
+        ".dsh/AGENTS.md"
+      ] (_: globalAgentsFile)
+    );
+in
+{
+  home = {
+    file = lib.mapAttrs (_path: src: {
+      source = src;
+      force = true;
+    }) agentFiles;
+
+    activation.realizeAgentPolicies = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      files=(
+      ${lib.concatMapStringsSep "\n" (f: "  ${lib.escapeShellArg f}") (builtins.attrNames agentFiles)}
+      )
+      for relPath in "''${files[@]}"; do
+        target="$HOME/$relPath"
+        if [ -e "$target.bkp" ]; then
+          run rm -f "$target.bkp"
+        fi
+        if [ -L "$target" ]; then
+          src="$(readlink -f "$target")"
+          dir="$(dirname "$target")"
+          run install -d -m 0755 "$dir"
+          run rm -f "$target"
+          run install -m 0444 "$src" "$target"
+        fi
+      done
+    '';
+  };
+}

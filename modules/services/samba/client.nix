@@ -1,16 +1,37 @@
 {
-  config,
+  allAddresses,
   lib,
-  pkgs,
   ...
 }:
 
 let
-  addresses = import ../../addresses.nix;
+  shares = [
+    "share"
+    "the.files"
+  ];
 
-  hasTailscale = config.services.tailscale.enable;
-  hasZerotier = config.services.zerotierone.enable;
+  mountPoints = map (name: "/mnt/smb/${name}") shares;
 
+  # Equivalent of `systemd-escape --path`: "/" becomes "-", "-" becomes \x2d.
+  escapeUnitPath =
+    path:
+    lib.concatStrings (
+      map (
+        c:
+        if c == "/" then
+          "-"
+        else if c == "-" then
+          "\\x2d"
+        else
+          c
+      ) (lib.stringToCharacters (lib.removePrefix "/" path))
+    );
+
+  automountUnitNames = map (mountPoint: "${escapeUnitPath mountPoint}.automount") mountPoints;
+
+  mountUnitNames = map (mountPoint: "${escapeUnitPath mountPoint}.mount") mountPoints;
+
+  serverIp = allAddresses.hosts.yifuwuqi.network.lan.ipv4.host;
   credentialsFile = "/etc/samba/credentials/yi";
   mountCommonOptions = [
     "credentials=${credentialsFile}"
@@ -19,10 +40,10 @@ let
     "gid=yi"
     "file_mode=0664"
     "dir_mode=0775"
+    "mfsymlinks"
     "x-systemd.after=sops-install-secrets.service"
     "x-systemd.requires=sops-install-secrets.service"
     "x-systemd.automount"
-    "x-systemd.idle-timeout=1min"
     "x-systemd.mount-timeout=10s"
     "noauto"
     "nofail"
@@ -37,63 +58,45 @@ in
 
   boot.supportedFilesystems = [ "cifs" ];
 
-  # Tailscale Samba mounts — only on hosts with Tailscale enabled
-  fileSystems."/mnt/smb/share" = lib.mkIf hasTailscale {
-    device = "//${addresses.hosts.yifuwuqi.network.tailscale.ipv4.host}/share";
-    fsType = "cifs";
-    options = mountCommonOptions ++ [
-      "x-systemd.after=tailscaled.service"
-      "x-systemd.requires=tailscaled.service"
-    ];
-  };
+  fileSystems = lib.listToAttrs (
+    map (name: {
+      name = "/mnt/smb/${name}";
+      value = {
+        device = "//${serverIp}/${name}";
+        fsType = "cifs";
+        options = mountCommonOptions;
+      };
+    }) shares
+  );
 
-  fileSystems."/mnt/smb/the.files" = lib.mkIf hasTailscale {
-    device = "//${addresses.hosts.yifuwuqi.network.tailscale.ipv4.host}/the.files";
-    fsType = "cifs";
-    options = mountCommonOptions ++ [
-      "x-systemd.after=tailscaled.service"
-      "x-systemd.requires=tailscaled.service"
-    ];
-  };
+  systemd = {
+    services."user@" = {
+      after = mountUnitNames ++ automountUnitNames;
+    };
 
-  # ZeroTier Samba mounts — only on hosts with ZeroTier enabled
-  fileSystems."/mnt/smb/zero/share" = lib.mkIf hasZerotier {
-    device = "//${addresses.hosts.yifuwuqi.network.zerotier.ipv4.host}/share";
-    fsType = "cifs";
-    options = mountCommonOptions ++ [
-      "x-systemd.after=zerotierone.service"
-      "x-systemd.requires=zerotierone.service"
-    ];
-  };
+    services.smb-mounts-recover = {
+      description = "Recover failed SMB automount units";
+      script = ''
+        for unit in ${lib.concatStringsSep " " automountUnitNames}; do
+          if systemctl is-failed "$unit" >/dev/null 2>&1; then
+            mount_unit="''${unit%.automount}.mount"
+            systemctl reset-failed "$unit" "$mount_unit"
+            systemctl restart "$unit"
+          fi
+        done
+      '';
+      serviceConfig = {
+        Type = "oneshot";
+      };
+    };
 
-  fileSystems."/mnt/smb/zero/the.files" = lib.mkIf hasZerotier {
-    device = "//${addresses.hosts.yifuwuqi.network.zerotier.ipv4.host}/the.files";
-    fsType = "cifs";
-    options = mountCommonOptions ++ [
-      "x-systemd.after=zerotierone.service"
-      "x-systemd.requires=zerotierone.service"
-    ];
-  };
-
-  systemd.services.cifs-lazy-umount = lib.mkIf (hasTailscale || hasZerotier) {
-    description = "Lazy-unmount CIFS shares before VPN/network shutdown";
-    wantedBy = [ "multi-user.target" ];
-    after =
-      lib.optionals hasTailscale [
-        "tailscaled.service"
-        "mnt-smb-share.mount"
-        "mnt-smb-the.files.mount"
-      ]
-      ++ lib.optionals hasZerotier [
-        "zerotierone.service"
-        "mnt-smb-zero-share.mount"
-        "mnt-smb-zero-the.files.mount"
-      ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${pkgs.coreutils}/bin/true";
-      ExecStop = "-${pkgs.util-linux}/bin/umount -a -l -t cifs";
+    timers.smb-mounts-recover = {
+      description = "Periodically recover failed SMB automount units";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "1min";
+        OnUnitActiveSec = "30s";
+      };
     };
   };
 }

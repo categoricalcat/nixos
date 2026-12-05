@@ -4,6 +4,7 @@
 {
   config,
   lib,
+  pkgs,
   modulesPath,
   ...
 }:
@@ -13,37 +14,18 @@
     (modulesPath + "/installer/scan/not-detected.nix")
   ];
 
-  boot.initrd.availableKernelModules = [
-    "xhci_pci"
-    "nvme"
-    "ahci"
-    "usbhid"
-    "usb_storage"
-    "sd_mod"
-  ];
-  boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [ "kvm-amd" ];
-  boot.extraModulePackages = [ ];
-
-  fileSystems."/" = {
-    device = "/dev/disk/by-uuid/2e6f5a45-d509-48fb-ac15-47788d92fd95";
-    fsType = "btrfs";
-    options = [ "subvol=@" ];
-  };
-
-  fileSystems."/home" = {
-    device = "/dev/disk/by-uuid/2e6f5a45-d509-48fb-ac15-47788d92fd95";
-    fsType = "btrfs";
-    options = [ "subvol=@home" ];
-  };
-
-  fileSystems."/boot" = {
-    device = "/dev/disk/by-uuid/AAEB-5303";
-    fsType = "vfat";
-    options = [
-      "fmask=0077"
-      "dmask=0077"
+  boot = {
+    initrd.availableKernelModules = [
+      "xhci_pci"
+      "nvme"
+      "ahci"
+      "usbhid"
+      "usb_storage"
+      "sd_mod"
     ];
+    initrd.kernelModules = [ ];
+    kernelModules = [ "kvm-amd" ];
+    extraModulePackages = [ ];
   };
 
   swapDevices = [
@@ -52,4 +34,76 @@
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.amd.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
+
+  fileSystems = {
+    "/" = {
+      device = "/dev/disk/by-uuid/2e6f5a45-d509-48fb-ac15-47788d92fd95";
+      fsType = "btrfs";
+      options = [ "subvol=@" ];
+    };
+
+    "/home" = {
+      device = "/dev/disk/by-uuid/2e6f5a45-d509-48fb-ac15-47788d92fd95";
+      fsType = "btrfs";
+      options = [ "subvol=@home" ];
+    };
+
+    "/boot" = {
+      device = "/dev/disk/by-uuid/AAEB-5303";
+      fsType = "vfat";
+      options = [
+        "fmask=0077"
+        "dmask=0077"
+      ];
+    };
+
+    "/mnt/slowass" = {
+      device = "/dev/disk/by-uuid/d299df65-38d5-4f53-9c10-4913453b4b26";
+      fsType = "xfs";
+      options = [
+        "rw"
+        "nofail"
+        "noauto"
+        "x-systemd.automount"
+        "x-systemd.device-timeout=5s"
+        "x-systemd.mount-timeout=10s"
+        "x-systemd.idle-timeout=600"
+      ];
+    };
+
+    "/mnt/jooj" = {
+      device = "/dev/disk/by-uuid/40e16750-ff60-4120-8a55-cc8faeb01210";
+      fsType = "xfs";
+      options = [
+        "rw"
+        "nofail"
+        "noauto"
+        "x-systemd.automount"
+        "x-systemd.device-timeout=5s"
+        "x-systemd.mount-timeout=10s"
+        "x-systemd.idle-timeout=600"
+      ];
+    };
+
+    "/mnt/windows" = {
+      device = "/dev/disk/by-uuid/8EBEC4C9BEC4AB53";
+      fsType = "ntfs3";
+      options = [
+        "rw"
+        "uid=${toString config.users.users.yi.uid}"
+        "gid=${toString config.users.groups.yi.gid}"
+        "dmask=007"
+        "fmask=007"
+        "exec"
+        "nofail"
+        "noauto"
+        "x-systemd.automount"
+        "x-systemd.device-timeout=5s"
+        "x-systemd.mount-timeout=10s"
+        "x-systemd.idle-timeout=600"
+      ];
+    };
+  };
+
+  environment.systemPackages = [ pkgs.amdgpu_top ];
 }

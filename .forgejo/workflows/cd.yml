@@ -1,0 +1,126 @@
+name: flake deploies
+permissions:
+  contents: read
+run-name: "CD: ${{ inputs.action }} (@${{ github.actor }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Deployment Action"
+        required: true
+        type: choice
+        default: "dry"
+        options:
+          - "dry"
+          - "switch"
+          - "boot"
+
+      all:
+        description: "Deploy all hosts"
+        type: boolean
+        default: false
+      yixiaoqing:
+        description: "Deploy yixiaoqing"
+        type: boolean
+        default: false
+      yitaishi:
+        description: "Deploy yitaishi"
+        type: boolean
+        default: false
+      yifuwuqi:
+        description: "Deploy yifuwuqi"
+        type: boolean
+        default: false
+      yirukou:
+        description: "Deploy yirukou"
+        type: boolean
+        default: false
+
+concurrency:
+  group: cd-deploy
+  cancel-in-progress: false
+
+env:
+  CLICOLOR_FORCE: "1"
+  FORCE_COLOR: "1"
+  NIX_CONFIG: "log-format = raw-with-logs"
+
+jobs:
+  deploy:
+    name: "Preflight & Activate (${{ inputs.action }})"
+    runs-on: native
+    timeout-minutes: 120
+    steps:
+      # Loopback: the public hostname sits behind the Authelia gate.
+      # fetch-depth: 2 gives lock-to-changelog.sh access to HEAD~1:flake.lock.
+      - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          github-server-url: http://127.0.0.1:24200
+          fetch-depth: 2
+
+      - name: Resolve target hosts
+        id: targets
+        env:
+          INPUT_ALL: ${{ inputs.all }}
+          INPUT_YIXIAOQING: ${{ inputs.yixiaoqing }}
+          INPUT_YITAISHI: ${{ inputs.yitaishi }}
+          INPUT_YIFUWUQI: ${{ inputs.yifuwuqi }}
+          INPUT_YIRUKOU: ${{ inputs.yirukou }}
+        run: |
+          TARGETS=()
+          [ "$INPUT_ALL" = "true" ] && TARGETS+=(all)
+          [ "$INPUT_YIXIAOQING" = "true" ] && TARGETS+=(yixiaoqing)
+          [ "$INPUT_YITAISHI" = "true" ] && TARGETS+=(yitaishi)
+          [ "$INPUT_YIFUWUQI" = "true" ] && TARGETS+=(yifuwuqi)
+          [ "$INPUT_YIRUKOU" = "true" ] && TARGETS+=(yirukou)
+
+          if [ "${#TARGETS[@]}" -eq 0 ]; then
+            echo "::error::No target hosts selected! Please check at least one host." >&2
+            exit 1
+          fi
+
+          printf 'Target hosts: %s\n' "${TARGETS[*]}"
+          echo "hosts=${TARGETS[*]}" >> "$GITHUB_OUTPUT"
+          echo "DEPLOY_STATE_FILE=${RUNNER_TEMP:-/tmp}/deploy-${GITHUB_RUN_ID:-$$}.json" >> "$GITHUB_ENV"
+
+      # Each step only gets the hosts that passed the previous one: a failing host fails
+      # the run without holding back the rest. Forgejo drops the outputs of failed jobs,
+      # so preflight and activation must share one job. DEPLOY_STATE_FILE passes resolved
+      # store paths across steps so preflight never re-evaluates the flake.
+      - id: gate
+        env:
+          HOSTS: ${{ steps.targets.outputs.hosts }}
+        run: |
+          read -r -a host_args <<< "$HOSTS"
+          ci/deploy.sh gate "${host_args[@]}"
+
+      - id: dry
+        if: ${{ !cancelled() && steps.gate.outputs.hosts != '' }}
+        env:
+          HOSTS: ${{ steps.gate.outputs.hosts }}
+        run: |
+          read -r -a host_args <<< "$HOSTS"
+          ci/deploy.sh dry-activate "${host_args[@]}"
+
+      - id: diff
+        if: ${{ !cancelled() && steps.dry.outputs.hosts != '' }}
+        env:
+          HOSTS: ${{ steps.dry.outputs.hosts }}
+        run: |
+          read -r -a host_args <<< "$HOSTS"
+          ci/deploy.sh diff "${host_args[@]}"
+
+      - if: ${{ !cancelled() }}
+        run: bash nix/scripts/lock-to-changelog.sh || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy configuration (${{ inputs.action }})
+        if: ${{ !cancelled() && steps.diff.outputs.hosts != '' && (inputs.action == 'switch' || inputs.action == 'boot') }}
+        env:
+          ACTION: ${{ inputs.action }}
+          HOSTS: ${{ steps.diff.outputs.hosts }}
+        run: |
+          read -r -a host_args <<< "$HOSTS"
+          ci/deploy.sh "$ACTION" "${host_args[@]}"

@@ -1,0 +1,177 @@
+// Servarr fixtures speak the LAN HTTP listeners; https would not be those URLs.
+/* eslint-disable sonarjs/no-clear-text-protocols */
+
+// Shared node:test support for the arr suite: typed targets fixtures, the
+// FakeClient Servarr transport, and stdout capture.
+//
+// Evidence label: the package is type-checked (tsc --noEmit at build),
+// example-tested and seeded-property-tested by *.test.ts (node --test at
+// check), wrapper-link-checked at installCheck, and integration-tested
+// against real Servarr daemons in packages/arr/test.nix (arr-vm). Not
+// formally verified.
+
+import { mock } from "node:test";
+
+import type { Targets } from "./reconcile.ts";
+import type { OverlayTargets } from "./seerr-overlay.ts";
+
+import { isApiKeyField } from "./fields.ts";
+import { isRecord } from "./guards.ts";
+import { asRecords, type Client } from "./servarr.ts";
+
+export const testTargets = {
+  apps: {
+    lidarr: {
+      apiVersion: "v1",
+      category: "music",
+      categoryField: "musicCategory",
+      rootFolder: "/persist/media/music",
+      url: "http://10.42.0.2:24686",
+    },
+    radarr: {
+      apiVersion: "v3",
+      rootFolder: "/persist/media/movies",
+      url: "http://127.0.0.1:24878",
+    },
+    readarr: {
+      apiVersion: "v1",
+      rootFolder: "/persist/media/books",
+      url: "http://127.0.0.1:24787",
+    },
+    sonarr: {
+      apiVersion: "v3",
+      rootFolder: "/persist/media/tv",
+      url: "http://127.0.0.1:24989",
+    },
+  },
+  flaresolverrUrl: "http://127.0.0.1:24191/",
+  prowlarrDomain: "prowlarr.example.invalid",
+  prowlarrUrl: "http://127.0.0.1:24696",
+  qbittorrent: {
+    host: "127.0.0.1",
+    port: 24_080,
+    urlBase: "",
+    useSsl: false,
+  },
+  torrentIndexer: {
+    definitionName: "torrent-indexer",
+    name: "Torrent-Indexer BR",
+  },
+} satisfies Targets;
+
+export const seerrTestTargets: OverlayTargets = {
+  jellyfin: {
+    ip: "127.0.0.1",
+    port: 24_096,
+    urlBase: "",
+    useSsl: false,
+  },
+  radarr: {
+    baseUrl: "",
+    hostname: "127.0.0.1",
+    port: 24_878,
+    useSsl: false,
+  },
+  sonarr: {
+    baseUrl: "",
+    hostname: "127.0.0.1",
+    port: 24_989,
+    useSsl: false,
+  },
+};
+
+// In-memory Servarr transport: GETs deep-copy the fixture store, writes are
+// journaled, and PUTs mask apiKey fields exactly like the live APIs.
+export class FakeClient implements Client {
+  seq = 100;
+  store: Map<string, Record<string, unknown>[]>;
+  writes: { method: string; path: string; payload: unknown }[] = [];
+
+  constructor(store: Record<string, Record<string, unknown>[]>) {
+    this.store = new Map(Object.entries(store));
+  }
+
+  async req(
+    method: string,
+    requestPath: string,
+    payload?: unknown,
+  ): Promise<unknown> {
+    const clean = requestPath.split("?", 1)[0] ?? requestPath;
+
+    if (method === "GET") {
+      return structuredClone(this.store.get(clean) ?? []);
+    }
+
+    this.writes.push({
+      method,
+      path: clean,
+      payload: structuredClone(payload),
+    });
+
+    if (method === "POST") {
+      this.seq += 1;
+      const record = structuredClone(payload);
+
+      if (!isRecord(record)) {
+        throw new TypeError("FakeClient POST payload must be an object");
+      }
+
+      const item: Record<string, unknown> = { ...record, id: this.seq };
+      const list = this.store.get(clean) ?? [];
+      list.push(item);
+      this.store.set(clean, list);
+      return structuredClone(item);
+    }
+
+    const separator = clean.indexOf("/");
+    const collection = clean.slice(0, separator);
+    const itemId = clean.slice(separator + 1);
+
+    if (method === "DELETE") {
+      this.store.set(
+        collection,
+        (this.store.get(collection) ?? []).filter(
+          (entry) => String(entry["id"]) !== itemId,
+        ),
+      );
+      return {};
+    }
+
+    const list = this.store.get(collection) ?? [];
+    const index = list.findIndex((entry) => String(entry["id"]) === itemId);
+
+    if (index === -1) {
+      throw new Error(`missing ${clean}`);
+    }
+
+    const masked = structuredClone(payload);
+
+    if (isRecord(masked)) {
+      const fields = asRecords(masked["fields"]);
+
+      for (const field of fields) {
+        if (isApiKeyField(field)) {
+          field["value"] = "********";
+        }
+      }
+    }
+
+    list[index] = masked as Record<string, unknown>;
+    return structuredClone(masked);
+  }
+}
+
+export const captureLogs = async <T>(
+  body: () => Promise<T>,
+): Promise<{ lines: string[]; result: T }> => {
+  const lines: string[] = [];
+  const log = mock.method(console, "log", (...arguments_: unknown[]) => {
+    lines.push(arguments_.map(String).join(" "));
+  });
+
+  try {
+    return { lines, result: await body() };
+  } finally {
+    log.mock.restore();
+  }
+};

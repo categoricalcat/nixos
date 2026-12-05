@@ -1,25 +1,26 @@
-_: {
+{ addresses, ... }:
+{
 
   services.avahi = {
     enable = true; # For zero-config service discovery
     nssmdns4 = true; # So apps can find .local hostnames
     nssmdns6 = true; # Same for IPv6
-    reflector = true; # Share services between VPN and LAN
     openFirewall = true; # "safe" up to LAN
 
-    publish = {
-      enable = true; # Let others discover our services
-      addresses = true; # Share our IP for direct connections
-      workstation = true; # Show up in network browsers
-      domain = true; # Advertise our .local domain
-      userServices = true; # Allow user-level service sharing
+    settings = {
+      server.allow-interfaces = [
+        # "tailscale0"
+        "eno1"
+      ];
+      reflector.enable-reflector = true; # Share services between VPN and LAN
+      publish = {
+        disable-publishing = false; # Let others discover our services
+        disable-user-service-publishing = false; # Allow user-level service sharing
+        publish-addresses = true; # Share our IP for direct connections
+        publish-workstation = true; # Show up in network browsers
+        publish-domain = true; # Advertise our .local domain
+      };
     };
-
-    allowInterfaces = [
-      "wg0"
-      "tailscale0"
-      "eno1"
-    ];
 
     extraServiceFiles = {
       # Services to advertise
@@ -51,18 +52,6 @@ _: {
         </service-group>
       '';
 
-      web_3000 = ''
-        <?xml version="1.0" standalone='no'?>
-        <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-        <service-group>
-          <name replace-wildcards="yes">%h 3000 Server</name>
-          <service>
-            <type>_http._tcp</type>
-            <port>3000</port>
-          </service>
-        </service-group>
-      '';
-
       cockpit = ''
         <?xml version="1.0" standalone='no'?>
         <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
@@ -70,7 +59,7 @@ _: {
           <name replace-wildcards="yes">%h Cockpit</name>
           <service>
             <type>_cockpit._tcp</type>
-            <port>9090</port>
+            <port>${toString addresses.services.cockpit.port}</port>
           </service>
         </service-group>
       '';
@@ -87,17 +76,6 @@ _: {
         </service-group>
       '';
 
-      wg_vpn = ''
-        <?xml version="1.0" standalone='no'?>
-        <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-        <service-group>
-          <name replace-wildcards="yes">%h WG UI</name>
-          <service>
-            <type>_http._tcp</type>
-            <port>51821</port>
-          </service>
-        </service-group>
-      '';
     };
   };
 }

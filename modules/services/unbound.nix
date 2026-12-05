@@ -1,0 +1,178 @@
+{
+  pkgs,
+  config,
+  lib,
+  allAddresses,
+  ...
+}:
+
+{
+  # The L2 cache is per-host and local: this module requires a valkey instance
+  # on the same machine (modules/services/valkey.nix). It is deliberately not
+  # shared between hosts -- see the cachedb comment below.
+  assertions = [
+    {
+      assertion = config.services.redis.servers ? "";
+      message = ''
+        modules/services/unbound.nix needs a host-local valkey for its cachedb
+        L2 cache. Import modules/services/valkey.nix on this host.
+      '';
+    }
+  ];
+
+  services.unbound = {
+    enable = true;
+
+    # nixpkgs builds the cachedb/redis module only when withRedis is set.
+    package = pkgs.unbound-with-systemd.override { withRedis = true; };
+
+    localControlSocketPath = "/run/unbound/unbound.ctl";
+    settings = {
+      server = {
+        interface = [
+          "127.0.0.1"
+          "::1"
+        ];
+        port = 5335;
+
+        # Enable the cachedb module (second-level cache in valkey). It sits
+        # between the in-memory cache and iterative resolution. Quoted: the
+        # freeform renderer doesn't quote string values, and unbound reads
+        # only the first token of an unquoted value.
+        module-config = ''"validator cachedb iterator"'';
+
+        access-control = [
+          "127.0.0.0/8 allow"
+          "::1/128 allow"
+        ];
+
+        # Performance & Threading (per-host, see addresses.nix dns.threads).
+        # Home QPS doesn't need a thread per core; caches are shared slabhashes,
+        # not per-thread, so fewer threads also mean fewer idle event loops.
+        num-threads = allAddresses.hosts.${config.networking.hostName}.dns.threads or 4;
+        # *-cache-slabs left unset: auto power-of-2 matching num-threads
+        so-reuseport = "yes";
+
+        # Cache Sizing (19 GiB RAM: config 900m -> ~2.2 GiB real usage)
+        msg-cache-size = "300m";
+        rrset-cache-size = "600m"; # 2x msg-cache-size (docs ratio)
+
+        # Stale-while-revalidate: hold popular records, refresh in background,
+        # serve stale instantly on expiry, keep stale entries alive on refresh failure.
+        # cache-min-ttl is 0 so dynamic CDN/video records (e.g. googlevideo.com) with
+        # short authoritative TTLs are not pinned to stale or drained cache nodes.
+        cache-min-ttl = 0;
+        cache-max-ttl = 86400; # 1 day max TTL cap
+        prefetch = "yes";
+        prefetch-key = "yes";
+        serve-expired = "yes";
+        serve-expired-ttl = 86400; # 1 day stale window (aligned with RFC 8767)
+        serve-expired-ttl-reset = "yes";
+        # failed refresh -> stale TTL resets to the
+        # serve-expired-ttl window (SWR resilience)
+        serve-expired-client-timeout = 0; # Serve stale immediately while revalidating
+        # serve-expired-reply-ttl stays default 30 (RFC 8767 recommendation)
+
+        # Concurrency (libevent build: no 1024 fd limit)
+        outgoing-range = 8192;
+        num-queries-per-thread = 4096;
+
+        # Socket buffers: survive spikes on the busy LAN
+        # (net.core.rmem_max/wmem_max are already >= 8 MiB on both hosts)
+        so-rcvbuf = "4m";
+        so-sndbuf = "4m";
+
+        # Prefer the fastest servers; num 3 keeps the three fastest in the
+        # candidate band so a hiccuping single server doesn't force retransmits.
+        fast-server-permil = 1000;
+        fast-server-num = 3;
+
+        # Security Hardening & Privacy
+        hide-identity = "yes";
+        hide-version = "yes";
+        qname-minimisation = "yes";
+        aggressive-nsec = "yes";
+        harden-glue = "yes";
+        harden-dnssec-stripped = "yes";
+        harden-below-nxdomain = "yes";
+
+        # Privacy Logging (silent in normal operation, log servfail only)
+        verbosity = 0;
+        log-queries = "no";
+        log-replies = "no";
+        log-servfail = "yes";
+
+        # DNS Rebinding Protection (RFC 1918 / RFC 3927 / RFC 4193 / RFC 4291)
+        # Note: 100.64.0.0/10 is intentionally excluded for Tailscale/CGNAT space.
+        private-address = [
+          "10.0.0.0/8"
+          "172.16.0.0/12"
+          "192.168.0.0/16"
+          "169.254.0.0/16"
+          "fd00::/8"
+          "fe80::/10"
+        ];
+
+        # Infrastructure Cache & Resilience
+        # Prevent temporary network hiccups/boot races from blacklisting upstreams for 15m.
+        infra-host-ttl = 60;
+        infra-keep-probing = "yes";
+
+        # Extended statistics (required by prometheus-unbound-exporter for
+        # per-query-type counters and recursion time percentiles)
+        extended-statistics = "yes";
+
+        # Network & Fragmentation
+        edns-buffer-size = 1232;
+        do-ip4 = "yes";
+        do-ip6 = "yes"; # keeps ::1 loopback listener active
+        prefer-ip4 = "yes";
+        # WAN has no IPv6 egress. Stop Unbound from querying internet authoritative
+        # servers over IPv6 to avoid packet drops, timeouts, and intermittent SERVFAIL.
+        do-not-query-address = [ "::/0" ];
+        do-udp = "yes";
+        do-tcp = "yes";
+      };
+
+      # Second-level cache: the host-local valkey, over its unix socket.
+      #
+      # This must never cross a network link. cachedb speaks to redis
+      # synchronously and the thread waiting on it cannot serve other DNS
+      # queries, so upstream states that frequent timeouts make unbound
+      # "effectively unusable with this backend" (unbound.conf(5), cachedb).
+      # Pointing this at another host's LAN address stalled the resolver
+      # whenever that link dropped.
+      #
+      # redis-expire-records: redis_store SETs with EX = clamped_ttl +
+      # serve-expired-ttl (cachedb/redis.c: ttl += cfg->serve_expired_ttl),
+      # i.e. TTL + 1d. Keys thus expire exactly when the read side
+      # (good_expiry_and_qinfo) would refuse them (older than expiry +
+      # serve-expired-ttl). Turning EX off would desync L2 from the 1d stale
+      # window and grow the db until the LRU cap.
+      cachedb = {
+        backend = "redis";
+        redis-server-path = config.services.redis.servers."".unixSocket;
+        redis-timeout = 100;
+        redis-expire-records = "yes";
+      };
+    };
+  };
+
+  # The socket is mode 0660 owned redis:redis, so unbound needs the group to
+  # open it (same reason searx joins it in modules/services/searxng/default.nix).
+  users.users.${config.services.unbound.user}.extraGroups = [ "redis" ];
+
+  # unbound's cachedb redis_init probes SET-with-EX only once at startup and
+  # never re-checks on reconnect (cachedb/redis.c). If it boots before valkey
+  # is up, every store falls back to plain SET for the process lifetime -- no
+  # key TTLs, LRU-only eviction. Wait for the local valkey so redis_init
+  # succeeds.
+  systemd.services.unbound = {
+    wants = [ "network-online.target" ];
+    after = [
+      "network-online.target"
+      "redis.service"
+    ];
+    before = lib.optional config.services.adguardhome.enable "adguardhome.service";
+  };
+}

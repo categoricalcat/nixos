@@ -3,12 +3,24 @@
   inputs,
   lib,
   global,
+  allAddresses,
   ...
 }:
 
 let
-  desktopEnvironment = "niri";
-  greeter = "ly";
+  greeter = "tuigreet";
+  monitors = [
+    {
+      name = "eDP-1";
+      mode = "2880x1800@60";
+      scale = 1.5;
+      transform = "normal";
+      position = {
+        x = 1280;
+        y = 0;
+      };
+    }
+  ];
   mkHome = import ../../modules/home-manager.nix;
 in
 {
@@ -16,57 +28,52 @@ in
     ./boot.nix
     ./hardware.nix
     ./power.nix
-    ./gaming.nix
     ./networking.nix
-    ./addresses.nix
     ../../secrets/sops.nix
     ../../users/users.nix
-    ../../modules/common.nix
-    ../../modules/nix-settings.nix
-    ../../modules/distributed-builds.nix
-    ../../modules/boot-common.nix
-    ../../modules/networking/ipv6.nix
-    ../../modules/services/samba/client.nix
-    ../../modules/packages.nix
-    ../../modules/locale.nix
+    ../../packages/dev-certs/module.nix
     ../../modules/fonts.nix
+    ../../modules/common.nix
+    ../../modules/gaming.nix
+    ../../modules/locale.nix
     ../../modules/desktop.nix
-    # ../../modules/services/zerotier.nix
-    ../../modules/services/tailscale.nix
-    # ../../modules/services/power-profiles-daemon.nix
+    ../../modules/packages
+    ../../modules/boot-common.nix
+    ../../modules/nix-settings.nix
     ../../modules/services/tlp.nix
-    ../../modules/services/openssh.nix
-
-    ../../modules/fido2.nix
+    ../../modules/networking/ipv6.nix
+    ../../modules/services/ssh
+    ../../modules/distributed-builds.nix
+    ../../modules/services/lan-mouse.nix
+    ../../modules/services/tailscale.nix
+    ../../modules/services/tpm-fido2.nix
+    ../../modules/services/samba/client.nix
+    # ../../modules/services/power-profiles-daemon.nix
   ];
-
-  security.fido2.enable = true;
 
   system.stateVersion = global.version;
 
-  home-manager =
-    lib.recursiveUpdate
-      (mkHome {
-        inherit inputs desktopEnvironment;
-        stateVersion = global.homeVersion;
-      })
-      {
-        users.workd = {
-          imports = [ ../../users/home/workd.nix ];
-          home.stateVersion = global.homeVersion;
-        };
-      };
-
-  desktop.environment = desktopEnvironment;
-  desktop.greeter = greeter;
-
-  console.keyMap = "br-abnt2";
-  services.xserver.xkb = {
-    layout = "br";
-    variant = "thinkpad";
+  host = {
+    desktopEnvironment = "niri";
+    desktopShell = "dms";
+    workd = true;
   };
 
-  security.polkit.enable = true;
+  home-manager = mkHome {
+    inherit
+      inputs
+      monitors
+      ;
+    keyboardProfile = "br";
+    stateVersion = global.homeVersion;
+    enableWorkd = true;
+  };
+
+  desktop = {
+    inherit greeter;
+    keyboard = "br";
+    inherit monitors;
+  };
 
   nixpkgs.config = {
     cudaSupport = false;
@@ -78,19 +85,19 @@ in
   #   role = "client";
   # };
 
-  nix = {
-    settings = {
-      trusted-users = [
-        "@wheel"
-      ];
+  services.fprintd.enable = true;
+  environment.systemPackages = [ pkgs.gnome-control-center ];
+  security = {
+    # Disabled so Chrome defaults to QR-code (caBLE/hybrid) passkeys: tpm-fido
+    # returns CTAP2_ERR_NO_CREDENTIALS without waiting for user presence, which
+    # aborts Chrome's WebAuthn dialog before the QR flow can be used.
+    tpm-fido2.enable = false;
+    polkit.enable = true;
+    pam.services = {
+      login.fprintAuth = lib.mkDefault true;
+      gdm-fingerprint.fprintAuth = true;
     };
   };
-
-  services.fprintd.enable = true;
-  security.pam.services.login.fprintAuth = lib.mkDefault true;
-  security.pam.services.gdm-fingerprint.fprintAuth = true;
-  security.pam.services.sudo.fprintAuth = true;
-  security.pam.services.polkit-1.u2fAuth = true;
 
   hardware = {
     enableRedistributableFirmware = true;
@@ -122,9 +129,36 @@ in
   };
 
   boot.kernel.sysctl = {
-    "vm.swappiness" = 100;
+    "vm.swappiness" = 180;
+
+    # Avoid aggressive watermark boosting that can over-reclaim with zram.
     "vm.watermark_boost_factor" = 0;
+
+    # Keep the kernel's free-memory watermark scaling conservative.
     "vm.watermark_scale_factor" = 100;
+
+    # Swap individual pages instead of clustering reads around zram.
     "vm.page-cluster" = 0;
+  };
+
+  services.lan-mouse.settings = {
+    left = {
+      hostname = "${allAddresses.hosts.yitaishi.hostName}.${allAddresses.hosts.yitaishi.network.vpn.domain}";
+      activate_on_startup = true;
+      ips = [ allAddresses.hosts.yitaishi.network.vpn.ipv4.host ];
+    };
+    authorized_fingerprints = {
+      # "yitaishi-fingerprint" = "yitaishi";
+    };
+  };
+
+  yi.tailscale = {
+    routingMode = "client";
+    exitNodeHost = allAddresses.hosts.yirukou.network.tailscale.ipv4.host;
+    ssh = true;
+  };
+
+  virtualisation.docker = {
+    enable = true;
   };
 }

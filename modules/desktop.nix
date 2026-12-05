@@ -5,100 +5,165 @@
   ...
 }:
 
+let
+  keyboard = import ./keyboard/profiles.nix;
+  kb = keyboard.profiles.${config.desktop.keyboard};
+  themeAssets = import ./theme-assets.nix { inherit pkgs; };
+in
 {
-  options = {
-    desktop.environment = lib.mkOption {
+  options.desktop = {
+    environment = lib.mkOption {
       type = lib.types.enum [
         "gnome"
         "hyprland"
         "niri"
         "cosmic"
+        "mango"
       ];
-      default = "gnome";
+      default =
+        if config.host.desktopEnvironment != null then config.host.desktopEnvironment else "gnome";
       description = "Desktop environment to use";
     };
 
-    desktop.greeter = lib.mkOption {
+    greeter = lib.mkOption {
       type = lib.types.enum [
         "tuigreet"
         "dms"
         "gdm"
-        "regreet"
         "ly"
         "none"
       ];
-      default =
-        if config.desktop.environment == "gnome" then
-          "gdm"
-        else if config.desktop.environment == "niri" then
-          "tuigreet"
-        else
-          "none";
+      default = if config.desktop.environment == "gnome" then "gdm" else "tuigreet";
       description = "Greeter to use";
     };
 
-    desktop.greeting = lib.mkOption {
+    shell = lib.mkOption {
+      type = lib.types.enum [
+        "dms"
+        "noctalia"
+        "none"
+      ];
+      default =
+        if config.host.desktopShell != null then
+          config.host.desktopShell
+        else if
+          lib.elem config.desktop.environment [
+            "niri"
+            "mango"
+          ]
+        then
+          "dms"
+        else
+          "none";
+      description = "Desktop shell to run on top of the compositor";
+    };
+
+    greeting = lib.mkOption {
       type = lib.types.str;
       default = "turmoil accompanies every great change";
       description = "Greeting text for greeters and display managers that support one.";
     };
+
   };
 
   imports = [
-    ./desktop/gnome.nix
-    ./desktop/hyprland.nix
+    ./options/desktop.nix
+    ./stylix.nix
+    ./desktop/gnome
+    #./desktop/hyprland.nix
     ./desktop/niri.nix
-    ./desktop/cosmic.nix
+    # ./desktop/mango.nix
+    #./desktop/cosmic.nix
     ./desktop/stylix.nix
     ./desktop/dms.nix
-    ./desktop/regreet.nix
+    ./desktop/noctalia.nix
     ./desktop/apps.nix
+    ./desktop/web-apps.nix
     ./desktop/greetd.nix
     ./desktop/ly.nix
+    ./desktop/valent.nix
   ];
 
   config = {
-    # Base audio — all desktop hosts get PipeWire
-    services.pulseaudio.enable = false;
-    security.rtkit.enable = true;
-    services.pipewire = {
-      enable = true;
-      alsa.enable = true;
-      alsa.support32Bit = true;
-      pulse.enable = true;
+    services = {
+      # Base audio — all desktop hosts get PipeWire
+      pulseaudio.enable = false;
+      gvfs.enable = true;
+      tumbler.enable = true;
+      pipewire = {
+        enable = true;
+        alsa.enable = true;
+        alsa.support32Bit = true;
+        pulse.enable = true;
+      };
+
+      xserver = {
+        xkb = {
+          inherit (kb) layout variant;
+        };
+        # Critical for window managers to autostart Fcitx5
+        desktopManager.runXdgAutostartIfNone = true;
+      };
+
+      libinput = {
+        enable = true;
+        mouse = {
+          accelProfile = config.desktop.mouse.accelProfile;
+          accelSpeed = toString config.desktop.mouse.accelSpeed;
+          naturalScrolling = config.desktop.mouse.naturalScrolling;
+          middleEmulation = config.desktop.mouse.middleEmulation;
+          leftHanded = config.desktop.mouse.leftHanded;
+        };
+      };
+      gnome.gnome-keyring.enable = true;
     };
+
+    security.rtkit.enable = true;
+
+    console.keyMap = kb.keyMap;
 
     programs = {
+      appimage = {
+        enable = true;
+        binfmt = true;
+      };
       xwayland.enable = true;
       dconf.enable = true;
-    };
-
-    i18n.inputMethod = {
-      enable = true;
-      type = "fcitx5";
-
-      fcitx5.waylandFrontend = true;
-      fcitx5.addons = with pkgs; [
-        qt6Packages.fcitx5-chinese-addons
-        fcitx5-gtk
-      ];
-    };
-
-    # Critical for window managers to autostart Fcitx5
-    services.xserver.desktopManager.runXdgAutostartIfNone = true;
-
-    services.libinput.enable = true;
-    services.gnome.gnome-keyring.enable = true;
-
-    xdg.mime = {
-      enable = true;
-      defaultApplications = {
-        "x-scheme-handler/http" = [ "floorp.desktop" ];
-        "x-scheme-handler/https" = [ "floorp.desktop" ];
-        "text/html" = [ "floorp.desktop" ];
-        "application/pdf" = [
-          "floorp.desktop"
+      thunar = {
+        enable = true;
+        plugins = with pkgs; [
+          thunar-archive-plugin
+          thunar-volman
         ];
+      };
+    };
+
+    xdg = {
+      mime.defaultApplications = {
+        "inode/directory" = lib.mkDefault "org.kde.dolphin.desktop";
+        "text/html" = "google-chrome.desktop";
+        "x-scheme-handler/http" = "google-chrome.desktop";
+        "x-scheme-handler/https" = "google-chrome.desktop";
+      };
+
+      terminal-exec = {
+        enable = true;
+        settings.default = [
+          themeAssets.terminalDesktopId
+          "kitty.desktop"
+          # "com.mitchellh.ghostty.desktop"
+        ];
+      };
+
+      portal = {
+        enable = true;
+        extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+        config = {
+          common = {
+            default = [ "gtk" ];
+            "org.freedesktop.impl.portal.Access" = [ ];
+          };
+        };
       };
     };
 

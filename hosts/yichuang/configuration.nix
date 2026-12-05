@@ -15,8 +15,7 @@ in
     ../../secrets/sops.nix
     ../../modules/common.nix
     ../../modules/nix-settings.nix
-    ../../modules/packages.nix
-    ../../modules/server-mode.nix
+    ../../modules/packages
     ../../modules/locale.nix
     ../../modules/fonts.nix
     # ../modules/desktop.nix
@@ -26,10 +25,9 @@ in
   system.stateVersion = global.version;
   wsl.defaultUser = "yi";
   wsl.enable = true;
+  services.resolved.enable = false;
 
-  networking = {
-    hostName = "yichuang";
-  };
+  services.openssh.enable = false;
 
   nixpkgs.config = {
     cudaSupport = false;
@@ -39,11 +37,6 @@ in
   home-manager = mkHome {
     inherit inputs;
     stateVersion = global.homeVersion;
-  };
-
-  services.openssh = {
-    enable = true;
-    listenAddresses = [ ];
   };
 
   nixpkgs.hostPlatform = "x86_64-linux";

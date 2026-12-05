@@ -2,8 +2,6 @@
 
 {
   inputs,
-  config,
-  lib,
   global,
   ...
 }:
@@ -14,65 +12,42 @@ in
 {
   imports = [
     ./hardware.nix
-    ./addresses.nix
     ./boot.nix
     ./networking.nix
     ./services.nix
-    ./portainer.nix
     ../../users/users.nix
     ../../modules/common.nix
+    ../../modules/stylix.nix
     ../../modules/nix-settings.nix
     ../../modules/distributed-builds.nix
     ../../modules/boot-common.nix
     ../../modules/networking/ipv6.nix
     ../../modules/locale.nix
-    ../../modules/fonts.nix
-    ../../modules/packages.nix
-    ../../modules/services/mariadb.nix
+    ../../modules/packages
+    ../../modules/services/postgresql.nix
     ../../modules/server-settings.nix
-    ../../modules/server-mode.nix
     ../../modules/nix-access-tokens.nix
     ../../modules/virtualisation/podman.nix
     ../../secrets/sops.nix
     ../../modules/fido2.nix
+    ../../packages/dev-certs/module.nix
   ];
 
   security.fido2.enable = true;
 
   system.stateVersion = global.version;
 
-  home-manager =
-    lib.recursiveUpdate
-      (mkHome {
-        inherit inputs;
-        stateVersion = global.homeVersion;
-      })
-      {
-        users.workd = {
-          imports = [ ../../users/home/workd.nix ];
-          home.stateVersion = global.homeVersion;
-        };
-      };
-
-  serverMode.headless = true;
-
-  sops.secrets."tokens/deepseek" = {
-    owner = config.users.users.yi.name;
-    inherit (config.users.users.yi) group;
-    mode = "0400";
+  home-manager = mkHome {
+    inherit inputs;
+    stateVersion = global.homeVersion;
+    enableWorkd = true;
   };
 
-  nix.settings = {
-    trusted-users = [
-      "@wheel"
-    ];
-  };
+  host.workd = true;
 
-  nix.extraOptions = lib.optionalString config.services.nix-access-tokens.enable ''
-    include ${config.sops.templates."nix-access-tokens".path}
-  '';
+  services.nix-access-tokens.enable = true;
 
-  services.nix-access-tokens.enable = false;
+  yi.ssh.permitRootKeyLogin = true;
 
   hardware = {
     enableRedistributableFirmware = true;
@@ -82,6 +57,14 @@ in
       # amdvlk.enable = true;
     };
   };
+
+  # Mesa main (chaotic-nyx, binary-cached) as the default driver set: the
+  # llama.cpp Vulkan backend runs on its RADV ICD (gfx1035). The module's
+  # fallbackSpecialisation keeps a stable-mesa boot entry for recovery from
+  # upstream regressions.
+  chaotic.mesa-git.enable = true;
+
+  system.nixos.tags = [ "mesa-git" ];
 
   security.tpm2 = {
     enable = true;
@@ -94,15 +77,15 @@ in
     algorithm = "zstd";
   };
 
-  system.autoUpgrade = {
-    enable = true;
-    flake = inputs.self.outPath;
-    flags = [
-      "--update-input"
-      "nixpkgs"
-      "-L" # print build logs
-    ];
-    dates = "02:00";
-    randomizedDelaySec = "45min";
+  # Measured contention fixes (docs/src/hardware/new-compute-host-research.md):
+  # CI and build bursts starved interactive and media load, so they yield CPU
+  # and disk weight under contention, and per-build parallelism is capped to 4
+  # threads on this 8C/16T box so single derivations cannot saturate all cores.
+  nix.settings.cores = 4;
+
+  systemd.services.nix-daemon.serviceConfig = {
+    CPUWeight = 50;
+    IOWeight = 50;
   };
+
 }

@@ -1,0 +1,17 @@
+[book]
+title = "yi NixOS Infrastructure"
+authors = ["yi"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/categoricalcat/nixos"
+
+[output.html.fold]
+enable = true
+level = 0
+
+[preprocessor]
+
+[preprocessor.mermaid]
+command = "mdbook-mermaid"

@@ -66,7 +66,6 @@ in
             energy_perf_bias = "performance";
             min_perf_pct = 100;
           };
-          sysctl."vm.swappiness" = 100;
         };
         yitaishi-balanced.main.include = "yitaishi-performance";
         yitaishi-power-saver.main.include = "yitaishi-performance";
@@ -80,13 +79,9 @@ in
       HandleLidSwitchDocked = "ignore";
       HandleLidSwitchExternalPower = "ignore";
       HandleSuspendKey = "ignore";
+      HandleSuspendKeyLongPress = "ignore";
       HandleHibernateKey = "ignore";
     };
-
-    udev.extraRules = ''
-      ACTION=="add|change", SUBSYSTEM=="usb", TEST=="power/control", ATTR{power/control}="on"
-      ACTION=="add|change", SUBSYSTEM=="pci", TEST=="power/control", ATTR{power/control}="on"
-    '';
   };
 
   powerManagement = {
@@ -98,11 +93,19 @@ in
   networking.networkmanager.wifi.powersave = false;
 
   systemd = {
+    sleep.settings.Sleep = {
+      AllowSuspend = "no";
+      AllowHibernation = "no";
+      AllowHybridSleep = "no";
+      AllowSuspendThenHibernate = "no";
+    };
+
     targets = {
       sleep.enable = false;
       suspend.enable = false;
       hibernate.enable = false;
       hybrid-sleep.enable = false;
+      suspend-then-hibernate.enable = false;
     };
 
     services = {

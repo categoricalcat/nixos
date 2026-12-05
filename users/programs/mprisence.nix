@@ -1,4 +1,9 @@
-{ pkgs, ... }:
+{
+  pkgs,
+  config,
+  lib,
+  ...
+}:
 
 let
   tomlFormat = pkgs.formats.toml { };
@@ -56,8 +61,6 @@ let
       # Priority: user entries override bundled ones. Fields left unset in a higher-priority entry fall back to lower matches, then [player.default], then built-in defaults. If identity and bus-name differ, an exact user bus-name entry wins.
       default = {
         ignore = false;
-        app_id = "1121632048155742288";
-        icon = "https://nixos.wiki/images/thumb/2/20/Home-nixos-logo.png/207px-Home-nixos-logo.png";
         show_icon = false;
         allow_streaming = false;
         # status_display_type = "name"; # or details
@@ -66,13 +69,32 @@ let
 
       chromium = {
         ignore = false;
+        allow_streaming = true;
+      };
+
+      chrome = {
+        ignore = false;
+        allow_streaming = true;
+      };
+
+      "io.github.nokse22.high-tide" = {
+        ignore = false;
+        allow_streaming = true;
+      };
+
+      high-tide = {
+        ignore = false;
+        allow_streaming = true;
       };
     };
   };
 in
 {
-  home.packages = [ pkgs.mprisence ];
+  config = lib.mkIf (config.host.desktopEnvironment != null) {
+    home.packages = [ pkgs.mprisence ];
 
-  xdg.configFile."mprisence/config.toml".source =
-    tomlFormat.generate "mprisence-config" defaultConfig;
+    xdg.configFile."mprisence/config.toml".source =
+      tomlFormat.generate "mprisence-config" defaultConfig;
+
+  };
 }

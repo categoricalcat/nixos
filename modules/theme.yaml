@@ -1,0 +1,52 @@
+# inspired by Catppuccin Mocha https://github.com/catppuccin/base16
+scheme: "yimoka"
+slug: "yimoka"
+author: "Ísis"
+
+# default background
+base00: "09090b" # base
+
+# lighter background (status bars, line numbers, folding marks)
+base01: "17141f" # mantle
+
+# selection background
+base02: "24212c" # surface0
+
+# comments, invisibles, line highlighting
+base03: "2f2b3b" # surface1
+
+# dark foreground (status bars)
+base04: "3c3847" # surface2
+
+# default foreground, caret, delimiters, operators
+base05: "fcfcfc" # text
+
+# bright/emphasized foreground (bold terminal text, highlighted UI, boot/initrd splash)
+base06: "abd9ed" # sky blue / lavender
+
+# lightest background or bright white (high-contrast elements, terminal bright white)
+base07: "ffcce2" # pink
+
+# variables, xml tags, markup link text, markup lists, diff deleted
+base08: "e8557a" # red
+
+# integers, booleans, constants, xml attributes, markup link url
+base09: "e89d7d" # peach
+
+# classes, markup bold, search text background
+base0A: "faea99" # yellow
+
+# strings, inherited class, markup code, diff inserted
+base0B: "99e69d" # green
+
+# support, regex, escape characters, markup quotes
+base0C: "b3beff" # blue / indigo
+
+# functions, methods, attribute ids, headings
+base0D: "88ddd7" # miku-ish teal
+
+# keywords, storage, selector, markup italic, diff changed
+base0E: "c8a5f3" # mauve
+
+# deprecated, opening/closing embedded language tags
+base0F: "ffcce2" # pink
