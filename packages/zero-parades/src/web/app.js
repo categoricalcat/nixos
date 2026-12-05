@@ -211,7 +211,7 @@ function renderDialogueTable(items) {
     );
 
     const checkBadge = item.threshold
-      ? `<span class="td-check-badge check-passive">DC ${item.threshold}</span> `
+      ? `<span class="td-check-badge check-passive">DC ${escapeHtml(item.threshold)}</span> `
       : "";
     const cardTypeBadge = `<span class="td-check-badge" style="background: var(--bg-tertiary); color: var(--text-dim)">${escapeHtml(item.card_type || "line")}</span>`;
 

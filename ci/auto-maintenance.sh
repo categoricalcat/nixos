@@ -94,15 +94,19 @@ $(tail -n 200 <<<"$log")
 fi
 
 git --work-tree="$work" add --all
-changed="$(git diff --cached --name-only --no-renames)"
-if grep -E "$protected_paths" <<<"$changed"; then
-  echo "auto-maintenance: refusing to publish changes to the runner-executed paths above" >&2
-  exit 1
-fi
+# NUL-delimited: newline output C-quotes non-ASCII names, which would slip past
+# the anchored regex.
+mapfile -d '' -t changed < <(git diff --cached --name-only --no-renames -z)
+for path in "${changed[@]}"; do
+  if [[ $path =~ $protected_paths ]]; then
+    echo "auto-maintenance: refusing to publish change to runner-executed path: $path" >&2
+    exit 1
+  fi
+done
 git diff --cached --check
 
 commit_msg="chore(flake): update flake.lock"
-if [ "$changed" != "flake.lock" ]; then
+if [ "${changed[*]}" != "flake.lock" ]; then
   commit_msg="chore(flake): update flake.lock and repair build"
 fi
 git commit --quiet --message "$commit_msg"
