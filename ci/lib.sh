@@ -20,8 +20,10 @@ ci_ssh_key() {
       return 1
     fi
     printf '%s\n' "$SSH_KEY"
-  elif [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ] && [ -r /var/lib/nix-builder/.ssh/id_ed25519 ]; then
-    printf '%s\n' "/var/lib/nix-builder/.ssh/id_ed25519"
+  elif [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ] && [ -r /var/lib/nix-builder/.ssh/id_deploy ]; then
+    # The sops-rendered deploy key (keys.paths.ciDeployKey in
+    # secrets/keys.nix); any other filename here would be a stale file.
+    printf '%s\n' "/var/lib/nix-builder/.ssh/id_deploy"
   fi
 }
 
