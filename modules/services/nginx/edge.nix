@@ -47,6 +47,8 @@ in
       environmentFile = config.sops.secrets.cloudflare_api_token.path;
       extraLegoFlags = acmeResolvers;
       group = "nginx";
+      # Stage 5a: P-384 leaf (CNSA 2.0); renews on next ACME run after deploy.
+      keyType = "ec384";
     };
   };
 
@@ -89,8 +91,14 @@ in
     enable = true;
     recommendedGzipSettings = true;
     recommendedProxySettings = true;
-    recommendedTlsSettings = true;
+    # Off: yi.mtls.tls.edgeHttpConfig owns Groups/Ciphersuites/session so we
+    # do not emit a second ssl_conf_command Groups (nixpkgs default prefers
+    # X25519MLKEM768 over SecP384r1MLKEM1024). Open Question #6 still gates
+    # TLSv1.3-only — keep the module default (`TLSv1.2 TLSv1.3`) until
+    # LAN/IoT clients are inventoried.
+    recommendedTlsSettings = false;
     serverTokens = false;
+    appendHttpConfig = config.yi.mtls.tls.edgeHttpConfig;
 
     virtualHosts = {
       # One mTLS listener on the LAN address serves the machine-scrape paths;

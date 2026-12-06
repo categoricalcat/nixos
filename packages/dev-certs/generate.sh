@@ -23,15 +23,15 @@ sans=$(printf 'DNS:%s,' "${dns[@]}")
 
 # The CA key lives only inside these substitutions: it is never written to
 # disk, because the trust anchor it signs is worthless once the leaf exists.
-cakey=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)
-ca=$(openssl req -x509 -new -key <(printf '%s\n' "$cakey") -sha256 -days 3650 \
+cakey=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp384r1)
+ca=$(openssl req -x509 -new -key <(printf '%s\n' "$cakey") -sha384 -days 3650 \
   -subj "/CN=aset dev CA" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -addext "nameConstraints=critical,${permitted}permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:::1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
 
-key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)
-cert=$(openssl x509 -new -sha256 -days 397 -subj "/CN=dev" \
+key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:secp384r1)
+cert=$(openssl x509 -new -sha384 -days 397 -subj "/CN=dev" \
   -force_pubkey <(openssl pkey -pubout <<<"$key") \
   -CA <(printf '%s\n' "$ca") -CAkey <(printf '%s\n' "$cakey") \
   -extfile <(certs_leaf_ext serverAuth "subjectAltName=${sans}IP:127.0.0.1,IP:::1"))

@@ -643,11 +643,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794368463,
-        "narHash": "sha256-ncpk0eCCyhU7M7U/PGbtwb1PXqobksBBYbJJ13abV2g=",
+        "lastModified": 1796590199,
+        "narHash": "sha256-ruAaciVyDj9vNmOzihKx6EviQsgc8uMjhiYnMixkDEo=",
         "owner": "nix-community",
         "repo": "NixOS-WSL",
-        "rev": "05721a428830972f025a8575b1a19c418d422d1b",
+        "rev": "4c13ac49da1991abb97779d2697e8d40cc7df611",
         "type": "github"
       },
       "original": {

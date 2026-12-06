@@ -41,6 +41,22 @@ let
   dir = "/persist/keys/mtls";
   file = name: "${dir}/${name}";
 
+  # TLS 1.3 profile SSOT for edge + local-ingress + upstream proxy (Stage 5a).
+  # Internal hops stay PQ-hybrid-only; the public edge keeps classical group
+  # fallbacks for clients that cannot yet offer ML-KEM.
+  tlsProfile = {
+    groups = "SecP384r1MLKEM1024:X25519MLKEM768";
+    edgeGroups = "SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519";
+    ciphersuites = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";
+  };
+  httpTls = groups: ''
+    ssl_conf_command Groups "${groups}";
+    ssl_conf_command Ciphersuites "${tlsProfile.ciphersuites}";
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+  '';
+
   # `ssl_verify_client on` only proves the chain leads to the CA, and both hosts
   # hold leaves from it, so the subject pin is what makes the certificate name
   # the host.
@@ -156,6 +172,41 @@ in
       readOnly = true;
       description = "Location directives that verify and authenticate to the peer.";
     };
+
+    # Transport SSOT, always defined (pure data): edge and local-ingress import
+    # this module for the TLS profile even when mutual authentication is off.
+    tls = {
+      groups = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = tlsProfile.groups;
+        description = "TLS 1.3 Groups for internal mTLS listeners and upstream proxy.";
+      };
+      edgeGroups = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = tlsProfile.edgeGroups;
+        description = "TLS 1.3 Groups for the public edge (PQ hybrids first, classical fallbacks).";
+      };
+      ciphersuites = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = tlsProfile.ciphersuites;
+        description = "TLS 1.3 Ciphersuites (256-bit AEAD only).";
+      };
+      serverHttpConfig = lib.mkOption {
+        type = lib.types.lines;
+        readOnly = true;
+        default = httpTls tlsProfile.groups;
+        description = "http-context TLS directives for internal ingress (no recommendedTlsSettings).";
+      };
+      edgeHttpConfig = lib.mkOption {
+        type = lib.types.lines;
+        readOnly = true;
+        default = httpTls tlsProfile.edgeGroups;
+        description = "http-context TLS directives for the public edge (replaces recommendedTlsSettings Groups).";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -204,6 +255,9 @@ in
         proxy_ssl_verify_depth 2;
         proxy_ssl_name ${peer}.lan;
         proxy_ssl_server_name on;
+        proxy_ssl_protocols TLSv1.3;
+        proxy_ssl_conf_command Groups "${cfg.tls.groups}";
+        proxy_ssl_conf_command Ciphersuites "${cfg.tls.ciphersuites}";
       '';
     };
 
