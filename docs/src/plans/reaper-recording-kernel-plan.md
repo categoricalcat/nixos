@@ -8,18 +8,18 @@ Stop the small recording hitch in Reaper on `yitaishi` by booting a kernel whose
 
 ## Current state
 
-`yitaishi` used to boot zen: full `PREEMPT`, `PREEMPT_LAZY` off, 1000 Hz (`pkgs/os-specific/linux/kernel/zen-kernels.nix` in nixpkgs). Zen 7.3.4 panics before journald on this host, so [hosts/yitaishi/boot.nix](../../hosts/yitaishi/boot.nix) sets `musnix.kernel.packages = pkgs.linuxPackages_latest`.
+`yitaishi` used to boot zen: full `PREEMPT`, `PREEMPT_LAZY` off, 1000 Hz (`pkgs/os-specific/linux/kernel/zen-kernels.nix` in nixpkgs). Zen 7.3.4 panics before journald on this host, so [hosts/yitaishi/boot.nix](../../../hosts/yitaishi/boot.nix) sets `musnix.kernel.packages = pkgs.linuxPackages_latest`.
 
 Nixpkgs sets that kernel to lazy preempt (`common-config.nix`, `PREEMPT = no`, `PREEMPT_LAZY = yes` on 6.18+). Lazy preempt is the small stall while recording (UI and disk threads). A stock 7.3 kernel on this fleet prints `PREEMPT_DYNAMIC` in `/proc/version` (seen on `yifuwuqi`). Zen would print `PREEMPT`. Realtime would print `PREEMPT_RT`. The live `yitaishi` string has not been read yet.
 
-`musnix.kernel.realtime = true` in [modules/audio/default.nix](../../modules/audio/default.nix) is supposed to rebuild that kernel with `PREEMPT_RT`. It does not clear `PREEMPT_LAZY`. Both symbols end up `y`. nixpkgs `generate-config.pl` dies with `conflicting answers!` on that choice, and `ignoreConfigErrors` does not catch that die. A successful switch therefore stays on the vanilla lazy kernel. Zen stays out.
+`musnix.kernel.realtime = true` in [modules/audio/default.nix](../../../modules/audio/default.nix) is supposed to rebuild that kernel with `PREEMPT_RT`. It does not clear `PREEMPT_LAZY`. Both symbols end up `y`. nixpkgs `generate-config.pl` dies with `conflicting answers!` on that choice, and `ignoreConfigErrors` does not catch that die. A successful switch therefore stays on the vanilla lazy kernel. Zen stays out.
 
 The same audio module pins `default.clock.rate` 48000 and quantum 128 (min = max = 128). A Scarlett + Reaper measurement at that setting was 7 xruns / 60 s. That floor stays. This plan does not buy fewer xruns by raising the buffer.
 
 ## Decisions
 
 - The only code change is the kernel preempt choice on `yitaishi`. `services.pipewire` is untouched. Rate stays 48000. Quantum stays 128.
-- In [hosts/yitaishi/boot.nix](../../hosts/yitaishi/boot.nix), `lib.mkForce` `boot.kernelPackages` to `linuxPackagesFor` of `linuxPackages_latest.kernel.override` with one yes in the preempt choice: `EXPERT = yes`, `PREEMPT_RT = mkForce yes`, `PREEMPT` / `PREEMPT_LAZY` / `PREEMPT_VOLUNTARY` = `mkForce no`, `RT_GROUP_SCHED = no`.
+- In [hosts/yitaishi/boot.nix](../../../hosts/yitaishi/boot.nix), `lib.mkForce` `boot.kernelPackages` to `linuxPackagesFor` of `linuxPackages_latest.kernel.override` with one yes in the preempt choice: `EXPERT = yes`, `PREEMPT_RT = mkForce yes`, `PREEMPT` / `PREEMPT_LAZY` / `PREEMPT_VOLUNTARY` = `mkForce no`, `RT_GROUP_SCHED = no`.
 - `mkForce` on `boot.kernelPackages` is required. musnix also assigns that option, and its `kernel.override` replaces `structuredExtraConfig` wholesale, so a `PREEMPT_LAZY = no` placed on `musnix.kernel.packages` would be dropped. Keep `musnix.kernel.packages = pkgs.linuxPackages_latest` so the zen comment still names the base package.
 - One line in [docs/src/hosts/yitaishi.md](../hosts/yitaishi.md): the booted kernel is that package rebuilt with `PREEMPT_RT`.
 - If `/proc/version` on `yitaishi` already contains `PREEMPT_RT`, stop. Do not edit the kernel and do not touch clocks.
