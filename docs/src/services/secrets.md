@@ -338,14 +338,14 @@ the CA trust anchor stays host-wide.
 ## Internal Service mTLS Certificates
 
 `/persist/keys/mtls/` holds the PKI for the `yirukou` \<-> `yifuwuqi` hops,
-consumed by `modules/services/mtls.nix`. Like `/persist/keys/passwords/root`,
+consumed by `modules/services/mtls/default.nix`. Like `/persist/keys/passwords/root`,
 these files are **not** sops secrets and **not** in git or the Nix store: nix
 declares only the paths (`yi.mtls.*File`), and the material is placed on each
 host once. Missing files make nginx fail to start — the boot still completes,
 so it is recoverable over SSH.
 
 Each host needs five files, `0640 root:mtls` inside a `0750 root:mtls`
-directory (the tmpfiles rules in `mtls.nix` enforce both, and are a no-op when
+directory (the tmpfiles rules in `mtls/default.nix` enforce both, and are a no-op when
 a file is absent):
 
 | File                      | Hosts     | Used for                               |

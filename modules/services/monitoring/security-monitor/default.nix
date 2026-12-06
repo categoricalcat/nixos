@@ -14,6 +14,7 @@ let
     vulnix = "/var/cache/vulnix";
     trivy = "/var/cache/trivy";
   };
+
   oneshotServiceConfig = {
     Type = "oneshot";
     PrivateTmp = true;
@@ -96,6 +97,54 @@ let
     '';
   };
 
+  # Runtime wire-level PQ audit (plan Stage 7): probes what sshd and the TLS
+  # listeners actually negotiate, complementing the pure-eval crypto-*
+  # contracts. The edge probe runs on the gateway; both mtls hosts probe the
+  # :24120 ingress with their own client leaf (central self-scrapes, the
+  # gateway presents the same leaf it proxies with).
+  inherit (allAddresses) monitoring;
+  hostName = config.networking.hostName;
+  edgeTarget =
+    if hostName == monitoring.proxyHost then
+      "${allAddresses.hosts.yirukou.network.lan.ipv4.host}:443"
+    else
+      "";
+  mtlsIngress =
+    allAddresses.hosts.${monitoring.centralHost}.network.lan.ipv4.host
+    + ":${toString allAddresses.hosts.${monitoring.centralHost}.services.ingress.port}";
+  mtlsProbeArgs =
+    if config.yi.mtls.enable or false then
+      [
+        mtlsIngress
+        config.yi.mtls.caFile
+        config.yi.mtls.clientCert
+        config.yi.mtls.clientKey
+      ]
+    else
+      [
+        ""
+        ""
+        ""
+        ""
+      ];
+  cryptoAuditScript = pkgs.writeShellApplication {
+    name = "security-audit-crypto";
+    runtimeInputs = [
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.gawk
+      pkgs.gnugrep
+      pkgs.openssl
+    ];
+    text = ''
+      exec ${pkgs.bash}/bin/bash ${./scripts/crypto-audit.sh} \
+        "${nodeTextfileDir}" \
+        "${config.services.openssh.package}/bin/sshd" \
+        "${edgeTarget}" \
+        ${lib.concatStringsSep " " mtlsProbeArgs}
+    '';
+  };
+
 in
 {
   options.services.security-monitor = {
@@ -155,6 +204,19 @@ in
         description = "TOML allowlist file passed to vulnix -w (null disables it)";
       };
     };
+
+    cryptoAudit = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = "Enable the runtime wire-level PQ crypto audit (sshd -T, TLS PQ handshake probes)";
+      };
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "30m";
+        description = "Interval for the crypto audit timer";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -206,9 +268,30 @@ in
             };
           }
         );
+        security-audit-crypto = lib.mkIf cfg.cryptoAudit.enable {
+          description = "Runtime PQ Crypto Audit (sshd -T, TLS handshake probes)";
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          serviceConfig = oneshotServiceConfig // {
+            ExecStart = "${cryptoAuditScript}/bin/security-audit-crypto";
+            PrivateNetwork = false;
+            NoNewPrivileges = true;
+            ReadWritePaths = [ nodeTextfileDir ];
+            TimeoutStartSec = "60s";
+          };
+        };
       };
 
       timers = {
+        security-audit-crypto = lib.mkIf cfg.cryptoAudit.enable {
+          description = "Trigger runtime PQ crypto audit";
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnBootSec = "2m";
+            OnUnitActiveSec = cfg.cryptoAudit.interval;
+          };
+        };
+
         security-audit-fast = lib.mkIf cfg.fastAudit.enable {
           description = "Trigger fast security audit";
           wantedBy = [ "timers.target" ];

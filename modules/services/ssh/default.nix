@@ -106,6 +106,9 @@ in
         PubkeyAcceptedAlgorithms = lib.concatStringsSep "," crypto.signatureAlgorithms;
         Compression = "no";
         RekeyLimit = "512M 1h";
+        # Explicit for the crypto-ssh contract: the default is yes, drift is
+        # what the contract must catch.
+        ObscureKeystrokeTiming = "yes";
         # The gateway is key-only, so exempting it from sshd's penalty
         # throttle cannot help a guesser.
         PerSourcePenaltyExemptList = gateway;

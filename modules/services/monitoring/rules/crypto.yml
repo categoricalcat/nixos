@@ -1,0 +1,24 @@
+groups:
+  - name: crypto
+    rules:
+      - alert: CryptoSshdPqDown
+        expr: security_crypto_sshd_pq == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "sshd on {{ $labels.instance }} stopped offering PQ-hybrid KEX and 256-bit ciphers"
+      - alert: CryptoTlsPqDown
+        expr: security_crypto_tls_pq == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS listener {{ $labels.target }} on {{ $labels.instance }} stopped negotiating TLS 1.3 with PQ groups"
+      - alert: MtlsLeafExpiringSoon
+        expr: 0 <= security_crypto_mtls_leaf_expiry_days < 45
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "mTLS server leaf on {{ $labels.instance }} expires in {{ $value }} days — mint and push new leaves (runbook secrets.md)"

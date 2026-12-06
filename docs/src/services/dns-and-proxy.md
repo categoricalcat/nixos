@@ -178,7 +178,7 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 
 ### 2.3 Inter-Host mTLS
 
-Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress port, using `service-ca` and per-host leaves (`modules/services/mtls.nix`). The material — CA cert plus each host's own server and client pair — lives in `/persist/keys/mtls/` as `0640 root:mtls` in a `0750 root:mtls` directory: not in git, not in the Nix store, not a sops secret. Nix names the paths; nginx, Prometheus and Vector join the `mtls` group to read them.
+Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress port, using `service-ca` and per-host leaves (`modules/services/mtls/default.nix`). The material — CA cert plus each host's own server and client pair — lives in `/persist/keys/mtls/` as `0640 root:mtls` in a `0750 root:mtls` directory: not in git, not in the Nix store, not a sops secret. Nix names the paths; nginx, Prometheus and Vector join the `mtls` group to read them.
 
 - `yirukou` proxies each application domain to `https://10.42.0.2:24120` with `proxy_ssl_verify on`, presenting `yirukou-client`.
 - The `yifuwuqi` vhosts require a client certificate **and** pin the subject: `if ($ssl_client_s_dn != "CN=yirukou-client") { return 403; }`. Chain validation alone would admit either host's certificate.
@@ -192,7 +192,7 @@ Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress por
 
 #### Egress allowlist, log-only
 
-`modules/services/mtls.nix` also emits an `mtls-peer` nftables table on both hosts. It matches locally generated packets destined to a peer address and, for a new connection outside the allowlist, logs `mtls-peer:` at warn and accepts. It never rejects: admission is already enforced by the peer certificates, the per-location nginx allowlists and the per-interface firewall, and the output hook cannot tell a Tailnet client's forwarded traffic from the host's own. The allowlist is derived from the same registry as the ingress port, so a new flow shows up in `journalctl -k --grep mtls-peer` instead of failing silently. SSH, ICMP and WireGuard are the enumerated exceptions; see [sysctl-firewall.md](../networking/sysctl-firewall.md#inter-host-egress-allowlist).
+`modules/services/mtls/default.nix` also emits an `mtls-peer` nftables table on both hosts. It matches locally generated packets destined to a peer address and, for a new connection outside the allowlist, logs `mtls-peer:` at warn and accepts. It never rejects: admission is already enforced by the peer certificates, the per-location nginx allowlists and the per-interface firewall, and the output hook cannot tell a Tailnet client's forwarded traffic from the host's own. The allowlist is derived from the same registry as the ingress port, so a new flow shows up in `journalctl -k --grep mtls-peer` instead of failing silently. SSH, ICMP and WireGuard are the enumerated exceptions; see [sysctl-firewall.md](../networking/sysctl-firewall.md#inter-host-egress-allowlist).
 
 ______________________________________________________________________
 

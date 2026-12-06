@@ -18,7 +18,7 @@ let
   endpoint = "${scheme}://${monitoringLib.ingressAddress centralHost}/loki";
 in
 {
-  imports = [ ../mtls.nix ];
+  imports = [ ../mtls ];
 
   services.vector = {
     enable = true;

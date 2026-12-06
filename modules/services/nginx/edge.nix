@@ -30,7 +30,7 @@ in
 {
   # `config.yi.mtls` is read while the vhosts are built, so the module that
   # declares it must be in scope here rather than only via another import.
-  imports = [ ../mtls.nix ];
+  imports = [ ../mtls ];
 
   sops.secrets = {
     cloudflare_api_token = { };

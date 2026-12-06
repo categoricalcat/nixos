@@ -122,7 +122,7 @@ let
   // ingressTls;
 in
 {
-  imports = [ ../mtls.nix ];
+  imports = [ ../mtls ];
 
   assertions = [
     (monitoringLib.mkCentralHostAssertion {
@@ -147,6 +147,8 @@ in
       scrape_interval = "15s";
       evaluation_interval = "15s";
     };
+
+    ruleFiles = [ ./rules/crypto.yml ];
 
     scrapeConfigs = [
       (mkCentralScrapeJob "prometheus" "127.0.0.1:${toString prometheus.port}" { })

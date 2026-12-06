@@ -67,6 +67,36 @@ The disaster-recovery drill (`secrets/test.nix`, flake check `dr-recovery`)
 runs this exact command on a clean VM disk, so runbook and rehearsal cannot
 drift.
 
+#### 2.1.1 Optional LUKS2 encryption (`--encrypt`, plan Stage 6b)
+
+```bash
+nix shell .#secrets -c bootstrap-disk --encrypt /dev/nvme0n1
+```
+
+`--encrypt` wraps SWAP and ROOT in LUKS2 — `aes-xts-plain64`, 512-bit keys,
+`sha512`, `argon2id` with 1 GiB memory and 4 lanes — prompting for one
+passphrase (min 8 chars) that opens both containers. The ESP stays
+unencrypted (`systemd-boot` reads kernels from it); encrypted swap rules out
+hibernation. After the first boot, enroll the TPM2 as an unlocker so only a
+PIN is asked (TPM2 machines, e.g. `yixiaoqing`):
+
+```bash
+systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes /dev/nvme0n1p3
+systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes /dev/nvme0n1p2   # swap
+```
+
+The FIDO2 security key is the hardware fallback (recovery when the TPM is
+cleared or the disk moves hosts):
+
+```bash
+systemd-cryptenroll --fido2-device=auto /dev/nvme0n1p3
+systemd-cryptenroll --fido2-device=auto /dev/nvme0n1p2
+```
+
+The passphrase slot stays enrolled as the last resort; `luksDump` lists slots.
+The DR drill exercises only the plain positional command, so `--encrypt`
+never affects rehearsal.
+
 ### 2.2 Workstation Layout (Btrfs with Subvolumes on `yitaishi`)
 
 ```bash

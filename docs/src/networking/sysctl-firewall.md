@@ -178,7 +178,7 @@ configures least-privilege rules for container traffic to the host:
 
 ## Inter-Host Egress Allowlist
 
-`modules/services/mtls.nix` installs an `mtls-peer` table on `yifuwuqi` and
+`modules/services/mtls/default.nix` installs an `mtls-peer` table on `yifuwuqi` and
 `yirukou` only (the module's `peer` is a two-host relation and throws
 elsewhere). It hooks `output` at `priority filter`, jumps on `ip daddr` /
 `ip6 daddr` sets built from the peer's registry addresses, and in the jumped

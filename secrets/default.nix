@@ -4,6 +4,7 @@
   writeShellApplication,
   age,
   coreutils,
+  cryptsetup,
   diffutils,
   dosfstools,
   e2fsprogs,
@@ -155,6 +156,7 @@ symlinkJoin {
     ))
     (app "bootstrap-disk" [
       coreutils
+      cryptsetup
       dosfstools
       e2fsprogs
       gnugrep

@@ -3,8 +3,10 @@
 #
 # Pre-deploy: add services/authelia/{storage-encryption-key,session-secret,users/yi}
 # to sops (docs/src/services/secrets.md).
-# Post-deploy: the first login asks for a TOTP device; the one-time code that
-# confirms it lands in /var/lib/authelia/notification.txt (read it as root).
+# Post-deploy: the first login enrolls the FIDO2 security key (WebAuthn is the
+# default 2FA method); TOTP stays available in the portal as the recovery
+# method. The one-time enrollment/TOTP confirmations land in
+# /var/lib/authelia/notification.txt (read it as root).
 {
   config,
   allAddresses,
@@ -67,10 +69,25 @@ in
     settings = {
       server.address = "tcp://127.0.0.1:${toString authelia.port}/";
       log.level = "info";
-      default_2fa_method = "totp";
+      default_2fa_method = "webauthn";
+      # Browser prompt shows this name when asking for the security key.
+      webauthn.display_name = allAddresses.baseDomain;
       access_control.default_policy = "two_factor";
       authentication_backend = {
-        file.path = config.sops.templates."authelia-users.yml".path;
+        file = {
+          path = config.sops.templates."authelia-users.yml".path;
+          # Hashes arrive pre-hashed from sops (password_change is disabled
+          # below, so Authelia never hashes itself); this pins the fleet's
+          # canonical Argon2id policy — m=64 MiB, t=3, p=4 — so any future
+          # hashing path and the runbook agree. Schema-checked against
+          # authelia 4.39.28 via validate-config (plan Stage 6a).
+          password = {
+            algorithm = "argon2";
+            memory = 65536;
+            iterations = 3;
+            parallelism = 4;
+          };
+        };
         password_reset.disable = true;
         password_change.disable = true;
       };
