@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 3b closed on `yifuwuqi`, `yirukou`, and `yitaishi` (2026-12-05). `yixiaoqing` and `yichuang` are `host.agePq = null` placeholders. `sops.age.keyFile` is set only for hosts with a real `agePq`. Next: attic HS256 docs and the `dr-recovery` exercise.
+Status: Active — Stage 3c verified (2026-12-05). `dr-recovery` passed, including `ensure-age-pq-key`, an `age1pq1` rekey, and attic `HS256`. `sops.age.keyFile` is set on `yifuwuqi`, `yirukou`, and `yitaishi`. `yixiaoqing` and `yichuang` stay `null`. Next gate: deploy those three hosts.
 
 ## Objective
 
@@ -151,9 +151,9 @@ age1pq103426u6xhucstgjv9grzzfnxtk55kgemzg3kz2z0l99sntrj40pzdxcpcxa8w09z9x83qwq56
 
 #### Stage 3c — Enable dual-key decryption (`age.keyFile` + `age.sshKeyPaths`) & VM test
 
-- [ ] `(AI)` Register the 4 `host.agePq` recipients in `secrets/keys.nix`, update `sopsYaml` / `sopsYamlFor` to emit `age1pq1...`, set `sops.age.keyFile = keys.paths.sopsAgePqKey` in `secrets/sops.nix` (retaining `sops.age.sshKeyPaths` during rekey), update `modules/services/attic/server.nix` docs for `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64`, and update `secrets/test.nix` (`dr-recovery`) to exercise `ensure-age-pq-key`, `age1pq1` rekeying, and `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` inside the VM.
-- [ ] `(AI)` Verify `nix build --no-link .#checks.x86_64-linux.dr-recovery` passes end-to-end and evaluate all host toplevels.
-- [ ] `(User)` Deploy all 4 keyed hosts so every host's `sops-install-secrets` loads `/persist/keys/sops/age-pq.key` alongside the legacy key.
+- [x] `(AI)` Register the 4 `host.agePq` recipients in `secrets/keys.nix`, update `sopsYaml` / `sopsYamlFor` to emit `age1pq1...`, set `sops.age.keyFile = keys.paths.sopsAgePqKey` in `secrets/sops.nix` (retaining `sops.age.sshKeyPaths` during rekey), update `modules/services/attic/server.nix` docs for `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64`, and update `secrets/test.nix` (`dr-recovery`) to exercise `ensure-age-pq-key`, `age1pq1` rekeying, and `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` inside the VM. `yixiaoqing` and `yichuang` are `null` placeholders, so `keyFile` stays unset there.
+- [x] `(AI)` Verify `nix build --no-link .#checks.x86_64-linux.dr-recovery` passes end-to-end and evaluate all host toplevels. Passed 2026-12-05. All five toplevel drv paths evaluated.
+- [ ] `(User)` Deploy `yirukou`, `yifuwuqi`, and `yitaishi` so each `sops-install-secrets` loads `/persist/keys/sops/age-pq.key` alongside the legacy key. `yixiaoqing` and `yichuang` stay out of this deploy.
 
 #### Stage 3d — Rekey `secrets/secrets.yaml` to `age1pq1` & rotate exposed secrets
 

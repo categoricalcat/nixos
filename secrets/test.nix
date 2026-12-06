@@ -34,6 +34,8 @@ let
   rulesTemplate = (import ./keys.nix).sopsYamlFor [
     "@SURVIVOR_R@"
     "@REBUILT_R@"
+    "@SURVIVOR_PQ@"
+    "@REBUILT_PQ@"
   ];
 in
 {
@@ -129,6 +131,7 @@ in
     enroll = (
         f"ensure-host-key {host_key} yifuwuqi"
         f" && derive-age-key {host_key} /root/.config/sops/age/keys.txt root:root"
+        f" && ensure-age-pq-key > /tmp/age-pq.pub"
     )
 
     start_all()
@@ -149,9 +152,13 @@ in
         survivor_pub = survivor.succeed(f"cat {host_key}.pub").strip()
         assert etc_pub == survivor_pub, "host key was regenerated instead of migrated"
         sr = survivor.succeed(f"ssh-pub-to-age '{survivor_pub}'").strip()
+        survivor.succeed("test \"$(stat -c '%a:%U:%G' /persist/keys/sops/age-pq.key)\" = 600:root:root")
+        spq = survivor.succeed("cat /tmp/age-pq.pub").strip()
+        assert spq.startswith("age1pq1"), "age-pq recipient missing"
 
-        jwt_b64 = survivor.succeed("openssl genrsa -traditional 2048 | base64 -w0").strip()
-        jwt_env = f"ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64={jwt_b64}"
+        # 48 raw bytes, standard base64. atticd's HS256 decoder rejects PEM.
+        jwt_b64 = survivor.succeed("openssl rand -base64 48 | tr -d '\\n'").strip()
+        jwt_env = f"ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64={jwt_b64}"
         survivor.succeed(
             "printf 'tokens:\\n  attic-server-jwt-env: |\\n    %s\\n' "
             f"'{jwt_env}' >/tmp/secrets-plain.yaml"
@@ -200,12 +207,21 @@ in
         # the mounted disk in one sweep.
         rebuilt.succeed("systemd-tmpfiles --create")
         rebuilt.succeed(enroll)
+        rebuilt.succeed("cp /tmp/age-pq.pub /tmp/shared/rebuilt-age-pq.pub")
         rebuilt_pub = rebuilt.succeed(f"cat {host_key}.pub").strip()
         rr = rebuilt.succeed(f"ssh-pub-to-age '{rebuilt_pub}'").strip()
         assert sr != rr, "rebuilt regenerated the survivor's identity"
 
     with subtest("survivor rekeys the secrets for the new identity"):
-        rules = """${rulesTemplate}""".replace("@SURVIVOR_R@", sr).replace("@REBUILT_R@", rr)
+        rpq = survivor.succeed("cat /tmp/shared/rebuilt-age-pq.pub").strip()
+        assert rpq.startswith("age1pq1") and rpq != spq, "rebuilt age-pq recipient missing"
+        rules = (
+            """${rulesTemplate}"""
+            .replace("@SURVIVOR_R@", sr)
+            .replace("@REBUILT_R@", rr)
+            .replace("@SURVIVOR_PQ@", spq)
+            .replace("@REBUILT_PQ@", rpq)
+        )
         b64 = base64.b64encode(rules.encode()).decode()
         # The runbook's move, shape for shape: a "repo" copy of the secrets
         # file beside the rendered .sops.yaml, `sops updatekeys -y
@@ -221,6 +237,7 @@ in
             "cd /root/repo"
             ' && SOPS_AGE_KEY="$(cat /root/.config/sops/age/keys.txt)" sops updatekeys -y secrets/secrets.yaml'
         )
+        survivor.succeed("grep -q age1pq1 /root/repo/secrets/secrets.yaml")
         survivor.succeed(f"install -m 0600 -o root -g root /root/repo/secrets/secrets.yaml {sops_yaml}")
         survivor.succeed(f"cp {sops_yaml} /tmp/forgejo.sql /tmp/atticd.sql /tmp/shared/")
 

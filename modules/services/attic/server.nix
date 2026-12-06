@@ -1,7 +1,11 @@
 # Attic binary cache server on yifuwuqi.
 #
-# Pre-deploy: generate JWT secret and add to sops as tokens/attic-server-jwt-env:
+# JWT secret in sops as tokens/attic-server-jwt-env (an EnvironmentFile).
+# atticd keeps the first match, so an RS256 value wins over HS256.
+# Current payload, ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64:
 #   openssl genrsa -traditional 4096 | base64 -w0
+# Cutover payload, ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64 (raw HMAC key):
+#   openssl rand -base64 48 | tr -d '\n'
 #
 # Post-deploy bootstrap (on yifuwuqi):
 #   atticd-atticadm make-token --sub "*" --validity "10 years" --pull "*" --push "*" --create-cache "*" --configure-cache "*" --configure-cache-retention "*" --destroy-cache "*"
