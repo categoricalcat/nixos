@@ -109,6 +109,7 @@
         pkgs.deploy-rs # Multi-profile NixOS deployment tool
         pkgs.nh
         pkgs.sops
+        pkgs.age # age-keygen: mint/inspect SOPS PQ identities (age1pq1)
         pkgs.fzf # Command-line fuzzy finder
         pkgs.git # Version control (needed for flakes/hooks on minimal hosts)
         pkgs.dnsx # Fast and multi-purpose DNS toolkit
