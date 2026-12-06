@@ -22,6 +22,8 @@ in
         KexAlgorithms = crypto.kexAlgorithms;
         Ciphers = crypto.ciphers;
         MACs = crypto.macs;
+        HostKeyAlgorithms = crypto.signatureAlgorithms;
+        PubkeyAcceptedAlgorithms = crypto.signatureAlgorithms;
         AddKeysToAgent = if config.serverMode.headless then "15m" else "yes";
         IdentityFile = [
           "~/.ssh/id_ed25519"

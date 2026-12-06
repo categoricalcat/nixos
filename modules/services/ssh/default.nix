@@ -42,12 +42,16 @@ in
       startLimitIntervalSec = 0;
       serviceConfig.RestartSec = "2s";
 
+      # Fatal on any configured host key missing from /persist: generateHostKeys
+      # is false, so nothing can mint a replacement identity behind this guard.
       preStart = lib.mkBefore ''
-        if [ ! -s ${keys.paths.sshHostKey} ]; then
-          echo "Missing persisted SSH host key: ${keys.paths.sshHostKey}" >&2
-          echo "Refusing to generate a new host/SOPS identity automatically." >&2
-          exit 1
-        fi
+        ${lib.concatMapStrings (k: ''
+          if [ ! -s ${k.path} ]; then
+            echo "Missing persisted SSH host key: ${k.path}" >&2
+            echo "Refusing to generate a new host/SOPS identity automatically." >&2
+            exit 1
+          fi
+        '') config.services.openssh.hostKeys}
       '';
     };
 
@@ -58,11 +62,18 @@ in
       # Leaving openFirewall=true leaks TCP 24212 onto WAN, VLAN 42, and containers.
       openFirewall = false;
       ports = [ addresses.ssh.listenPort ];
+      # Persisted keys are the only identity source; auto-minting would create
+      # identities no known_hosts or SOPS recipient has ever registered.
+      generateHostKeys = false;
 
       hostKeys = [
         {
           path = keys.paths.sshHostKey;
           type = "ed25519";
+        }
+        {
+          path = keys.paths.sshHostPqKey;
+          type = "mldsa44-ed25519";
         }
       ];
 
@@ -89,6 +100,10 @@ in
         KexAlgorithms = crypto.kexAlgorithms;
         Ciphers = crypto.ciphers;
         Macs = crypto.macs;
+        # sshd.nix's settings format joins lists only for Ciphers/Kex/Macs;
+        # anything else list-shaped throws, so these arrive pre-joined.
+        HostKeyAlgorithms = lib.concatStringsSep "," crypto.signatureAlgorithms;
+        PubkeyAcceptedAlgorithms = lib.concatStringsSep "," crypto.signatureAlgorithms;
         Compression = "no";
         RekeyLimit = "512M 1h";
         # The gateway is key-only, so exempting it from sshd's penalty
@@ -149,6 +164,8 @@ in
         KexAlgorithms ${lib.concatStringsSep "," crypto.kexAlgorithms}
         Ciphers ${lib.concatStringsSep "," crypto.ciphers}
         MACs ${lib.concatStringsSep "," crypto.macs}
+        HostKeyAlgorithms ${lib.concatStringsSep "," crypto.signatureAlgorithms}
+        PubkeyAcceptedAlgorithms ${lib.concatStringsSep "," crypto.signatureAlgorithms}
     '';
 
     programs.mosh.enable = false;

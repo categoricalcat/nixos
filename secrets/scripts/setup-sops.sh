@@ -43,17 +43,22 @@ fi
 
 USER_HOME="/home/yi"
 HOST_KEY="/persist/keys/ssh/ssh_host_ed25519_key"
+HOST_PQ_KEY="/persist/keys/ssh/ssh_host_mldsa44_ed25519_key"
 MESH_KEY="$USER_HOME/.ssh/id_ed25519"
 GIT_KEY="$USER_HOME/.ssh/id_git_ed25519"
 AI_KEY="$USER_HOME/.ssh/id_ai_ed25519"
+AI_PQ_KEY="/var/lib/ai-ssh/id_ai_mldsa44_ed25519"
 
 echo "=== setup for $HOSTNAME ==="
 
 ensure-host-key "$HOST_KEY" "$HOSTNAME"
+ensure-host-key "$HOST_PQ_KEY" "$HOSTNAME" mldsa44-ed25519
 
 ensure-user-key yi yi "$MESH_KEY" "yi@$HOSTNAME"
 ensure-user-key yi yi "$GIT_KEY" "yi@$HOSTNAME-git"
 ensure-user-key yi yi "$AI_KEY" "ai@$HOSTNAME"
+install -d -o yi -g yi -m 0700 /var/lib/ai-ssh
+ensure-user-key yi yi "$AI_PQ_KEY" "ai@$HOSTNAME" mldsa44-ed25519
 
 chown yi:yi "$USER_HOME/.ssh"
 chmod 0700 "$USER_HOME/.ssh"
@@ -65,8 +70,10 @@ derive-age-key "$HOST_KEY" "/root/.config/sops/age/keys.txt" "root:root"
 HOST_AGE_PQ=$(ensure-age-pq-key)
 
 HOST_PUB=$(cat "$HOST_KEY.pub")
+HOST_PQ_PUB=$(cat "$HOST_PQ_KEY.pub")
 MESH_PUB=$(cat "$MESH_KEY.pub")
 AI_PUB=$(cat "$AI_KEY.pub")
+AI_PQ_PUB=$(cat "$AI_PQ_KEY.pub")
 HOST_AGE=$(ssh-pub-to-age "$HOST_PUB")
 
 NEEDS_INSTRUCTIONS=false
@@ -102,11 +109,13 @@ GIT_PUB=$(cat "$GIT_KEY.pub")
 echo "-> host age:    $HOST_AGE"
 echo "-> host agePq:  $HOST_AGE_PQ"
 echo "-> host pkey:   $HOST_PUB"
+echo "-> host sshPq:  $HOST_PQ_PUB"
 echo "-> mesh pkey:   $MESH_PUB"
 echo "-> git pkey:    $GIT_PUB"
 echo "-> ai pkey:     $AI_PUB"
-if [ -f "/run/ci-deploy-key/keys/deploy_ed25519.pub" ]; then
-  CI_PUB=$(cat "/run/ci-deploy-key/keys/deploy_ed25519.pub")
+echo "-> ai sshPq:   $AI_PQ_PUB"
+if [ -f "/run/ci-deploy-key/keys/deploy.pub" ]; then
+  CI_PUB=$(cat "/run/ci-deploy-key/keys/deploy.pub")
 else
   CI_PUB=$(grep -oE 'deployPublicKey\s*=\s*"[^"]+' secrets/keys.nix 2>/dev/null | sed 's/.*"//' || true)
 fi

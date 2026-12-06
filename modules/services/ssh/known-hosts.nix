@@ -14,7 +14,7 @@ let
   # For non-standard ports (e.g. 24212), OpenSSH requires '[name]:port' in
   # known_hosts to match.
   knownHostFor =
-    name:
+    name: publicKey:
     let
       host = allAddresses.hosts.${name};
       resolvedAliases = lib.filter (a: (ipFor host a) != null) allAddresses.aliases;
@@ -33,9 +33,18 @@ let
     in
     {
       hostNames = rawNames ++ portNames;
-      publicKey = keys.hosts.${name}.sshPublicKey;
+      inherit publicKey;
     };
+
+  # One pinned entry per registered host key: the classical pin always, the
+  # PQ pin once the host has minted and registered its sshPq identity.
+  pinEntries =
+    key: suffix:
+    lib.mapAttrs' (name: host: {
+      name = "${name}${suffix}";
+      value = knownHostFor name host.${key};
+    }) (lib.filterAttrs (_: host: host.${key} != null) keys.hosts);
 in
 {
-  programs.ssh.knownHosts = lib.genAttrs (lib.attrNames keys.hosts) knownHostFor;
+  programs.ssh.knownHosts = (pinEntries "sshPublicKey" "") // (pinEntries "sshPqPublicKey" "-pq");
 }

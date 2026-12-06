@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # User SSH Key Management
 # Generates and enforces permissions for persistent user SSH keys.
-# usage: ensure-user-key <user> <group> <key-path> <comment>
+# usage: ensure-user-key <user> <group> <key-path> <comment> [type]
 set -euo pipefail
 
 user="$1"
 group="$2"
 key_path="$3"
 comment="$4"
+key_type="${5:-ed25519}"
 key_dir="$(dirname "$key_path")"
 
 runuser -u "$user" -- mkdir -p "$key_dir"
 
 if [ ! -f "$key_path" ]; then
-  echo "-> Generating $(basename "$key_path")..."
-  runuser -u "$user" -- ssh-keygen -t ed25519 -N "" -f "$key_path" -C "$comment"
+  echo "-> Generating $key_type $(basename "$key_path")..."
+  runuser -u "$user" -- ssh-keygen -t "$key_type" -N "" -f "$key_path" -C "$comment"
 else
   echo "-> $(basename "$key_path") ok"
 fi

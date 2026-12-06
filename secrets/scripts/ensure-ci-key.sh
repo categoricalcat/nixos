@@ -10,11 +10,11 @@ rotate="$2"
 
 ci_dir="/run/ci-deploy-key"
 ci_keys_dir="$ci_dir/keys"
-ci_priv="$ci_keys_dir/deploy_ed25519"
+ci_priv="$ci_keys_dir/deploy"
 ci_pub="$ci_priv.pub"
 
 is_registered=false
-if grep -Eq 'deployPublicKey\s*=\s*"ssh-ed25519' secrets/keys.nix 2>/dev/null; then
+if grep -Eq 'deployPublicKey\s*=\s*"ssh-(ed25519|mldsa44-ed25519)' secrets/keys.nix 2>/dev/null; then
   is_registered=true
 fi
 
@@ -25,7 +25,7 @@ if [ "$is_registered" = "false" ] || [ "$rotate" = "true" ]; then
 
   echo "-> Generating CI deployment key in tmpfs ($ci_priv)..."
   rm -f "$ci_priv" "$ci_pub"
-  ssh-keygen -t ed25519 -N "" -f "$ci_priv" -C "nix-builder@$hostname"
+  ssh-keygen -t mldsa44-ed25519 -N "" -f "$ci_priv" -C "nix-builder@$hostname"
   chmod 0600 "$ci_priv"
   chmod 0644 "$ci_pub"
   chown -R root:root "$ci_dir"

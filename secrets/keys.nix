@@ -118,6 +118,7 @@ let
 
   hosts = builtins.mapAttrs (_: machine: {
     sshPublicKey = machine.host.ssh;
+    sshPqPublicKey = machine.host.sshPq or null;
     ageRecipient = machine.host.age;
     agePqRecipient = machine.host.agePq or null;
   }) keyed;
@@ -165,9 +166,15 @@ in
   paths = {
     inherit keysFolder;
     sshHostKey = "${keysFolder}/ssh/ssh_host_ed25519_key";
+    sshHostPqKey = "${keysFolder}/ssh/ssh_host_mldsa44_ed25519_key";
     sopsDir = "${keysFolder}/sops";
     sopsDefaultFile = "${keysFolder}/sops/secrets.yaml";
     sopsAgePqKey = "${keysFolder}/sops/age-pq.key";
+    # AI lane key, relocated out of /home/yi/.ssh (Stage 4d flips ai-ssh.sh to
+    # it and walls the dotfiles dir off from agent daemons).
+    aiSshKey = "/var/lib/ai-ssh/id_ai_mldsa44_ed25519";
+    # Runtime path where SOPS installs the CI deploy key (forgejo-runner, 4d).
+    ciDeployKey = "/var/lib/nix-builder/.ssh/id_deploy";
     userGitSshKey = homeDir: "${homeDir}/.ssh/id_git_ed25519";
     gitSigningKey = homeDir: "${homeDir}/.ssh/id_git_ed25519.pub";
   };
