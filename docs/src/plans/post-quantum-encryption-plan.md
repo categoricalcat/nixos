@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 3e drops the SSH age fallback on `yifuwuqi` only. `yirukou` deploy at 2026-12-05 22:23 −03 failed (`0 successful groups`), rolled back, and `sops-install-secrets` is `active` again with the host SSH key. Next gate: install the rekeyed file on `yirukou` and prove the pq key decrypts it.
+Status: Active — Stage 3e has no host exceptions: every host requires `/persist/keys/sops/age-pq.key` and a ciphertext encrypted to its `age1pq1` recipient; missing either fails activation. `yirukou` deploy at 2026-12-05 22:23 −03 failed (`0 successful groups`) and rolled back. Next gate: install the rekeyed file on each host that still lacks it, prove `decrypt-ok` with the pq key, then deploy.
 
 ## Objective
 
@@ -163,8 +163,8 @@ age1pq103426u6xhucstgjv9grzzfnxtk55kgemzg3kz2z0l99sntrj40pzdxcpcxa8w09z9x83qwq56
 
 #### Stage 3e — Drop classical `ssh-to-age` fallback
 
-- [x] `(AI)` Remove `sops.age.sshKeyPaths` and root zsh `ssh-to-age` export from `secrets/sops.nix` (export `SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}` for root zsh instead), update `docs/src/services/secrets.md`, and pass `nix build --no-link .#checks.x86_64-linux.dr-recovery`. Keep the SSH fallback on `yitaishi` (pre-rekey file) and `yixiaoqing` (no `agePq` key) until each has the rekeyed file and a pq identity. Done 2026-12-05 for `yifuwuqi`: empty `sshKeyPaths`, root zsh exports `SOPS_AGE_KEY_FILE`, `dr-recovery` passed. The VM encrypts its first ciphertext to the pq recipient because the test hostname is `yifuwuqi`. `yirukou` stays on the SSH fallback after the 22:23 rollback, together with `yitaishi`, `yixiaoqing`, and `yichuang`.
-- [ ] `(User)` On `yirukou`, install the rekeyed `secrets/secrets.yaml` and prove `env -u SOPS_AGE_KEY SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key sops -d /persist/keys/sops/secrets.yaml >/dev/null && echo decrypt-ok`. Then `yirukou` can leave the SSH fallback. `yifuwuqi` can switch with the fallback already removed.
+- [x] `(AI)` Remove `sops.age.sshKeyPaths` and root zsh `ssh-to-age` export from `secrets/sops.nix` (export `SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}` for root zsh instead), update `docs/src/services/secrets.md`, and pass `nix build --no-link .#checks.x86_64-linux.dr-recovery`. No host exceptions: `keyFile` is always set and `sshKeyPaths` is always empty; a missing key or unrekeyed ciphertext fails activation. Done 2026-12-05. `dr-recovery` encrypts its first ciphertext to the pq recipient.
+- [ ] `(User)` On every host that still lacks the rekeyed file or a live `age-pq.key` (`yirukou`, `yitaishi`, `yixiaoqing` as needed): mint if needed (`nix run .#secrets`), install the rekeyed `secrets/secrets.yaml`, prove `env -u SOPS_AGE_KEY SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key sops -d /persist/keys/sops/secrets.yaml >/dev/null && echo decrypt-ok`, then deploy/switch. Deploy `yirukou` first (`deploy .#yirukou`), then `yifuwuqi`. Skip only hosts that are out of this rollout entirely.
 
 ### Stage 4: SSH Hybrid PQ Authentication & Post-AI Key Isolation (Multi-Stage)
 

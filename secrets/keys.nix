@@ -123,12 +123,6 @@ let
     agePqRecipient = machine.host.agePq or null;
   }) keyed;
 
-  # null placeholders have no key file. sops-install-secrets fatals when
-  # keyFile is set and the file is missing, so only minted hosts are listed.
-  agePqHosts = builtins.filter (name: hosts.${name}.agePqRecipient != null) (
-    builtins.attrNames hosts
-  );
-
   users = {
     yi.meshKeys = builtins.mapAttrs (_: machine: {
       sshPublicKey = machine.yi.ssh;
@@ -184,7 +178,6 @@ in
     users
     ci
     access
-    agePqHosts
     sopsAgeRecipients
     sopsYamlFor
     ;
