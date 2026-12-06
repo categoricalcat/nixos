@@ -8,6 +8,7 @@
 
 let
   services = allAddresses.hosts.yifuwuqi.services;
+  keys = import ../../secrets/keys.nix;
   nftSet = values: lib.concatStringsSep ", " values;
   privateDestinationSubnets = nftSet allAddresses.privateDestinations.ipv4;
   privateDestinationSubnets6 = nftSet allAddresses.privateDestinations.ipv6;
@@ -63,7 +64,7 @@ in
   };
 
   sops.secrets."keys/deploy" = {
-    path = "/var/lib/nix-builder/.ssh/id_ed25519";
+    path = keys.paths.ciDeployKey;
     owner = "nix-builder";
     group = "nogroup";
     mode = "0400";

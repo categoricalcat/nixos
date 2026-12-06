@@ -116,6 +116,10 @@ in
         ]
         // {
           ProtectSystem = "full";
+          # Post-AI key boundary: no agent daemon may read yi's key material;
+          # ai-ssh carries its own key under /var/lib/ai-ssh.
+          InaccessiblePaths = [ "${opencodeHome}/.ssh" ];
+          UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
           EnvironmentFile = config.sops.templates."opencode.env".path;
           ExecStart = "${pkgs.opencode}/bin/opencode serve --port ${toString host.services.opencode.port} --hostname 127.0.0.1";
           Restart = "on-failure";

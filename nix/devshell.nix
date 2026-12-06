@@ -110,6 +110,8 @@
         pkgs.nh
         pkgs.sops
         pkgs.age # age-keygen: mint/inspect SOPS PQ identities (age1pq1)
+        pkgs.yubikey-manager # ykman: FIDO2 token diagnostics for ed25519-sk enrollment
+        pkgs.libfido2 # fido2-token -L: enumerate authenticators
         pkgs.fzf # Command-line fuzzy finder
         pkgs.git # Version control (needed for flakes/hooks on minimal hosts)
         pkgs.dnsx # Fast and multi-purpose DNS toolkit

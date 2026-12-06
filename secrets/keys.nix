@@ -107,8 +107,14 @@ let
     machines.yifuwuqi.host.ssh
     machines.yitaishi.host.ssh
     machines.yixiaoqing.host.ssh
+  ]
+  ++ yiFidoKeys;
+  # Dual-accept until Stage 4e: the ai-ssh wrapper presents the PQ key, the
+  # classical one stays authorized so an unswitched origin keeps its lane.
+  aiAgent = [
+    machines.yifuwuqi.ai.ssh
+    machines.yifuwuqi.ai.sshPq
   ];
-  aiAgent = [ machines.yifuwuqi.ai.ssh ];
 
   keyed = builtins.listToAttrs (
     map
@@ -140,11 +146,21 @@ let
     ai.meshKeys = builtins.mapAttrs (_: machine: { sshPublicKey = machine.ai.ssh; }) keyed;
   };
 
+  # Human hardware keys (FIDO2 ed25519-sk, non-extractable + touch per use):
+  # fleet-wide yi access. The key material never leaves the token; the stub
+  # file is copied between hosts by hand (no resident credentials on the
+  # Security Key C NFC firmware).
+  yiFidoKeys = [
+    "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIJa6n9U7Jf9ps/BwPVjZf1sfiI4/JVl99RcHLiOdq26MAAAABHNzaDo= yi@yixiaoqing"
+  ];
+
   access = builtins.listToAttrs (
     map
       (account: {
         name = account;
-        value = builtins.mapAttrs (_: machine: machine.allow.${account}) machines;
+        value = builtins.mapAttrs (
+          _: machine: machine.allow.${account} ++ (if account == "yi" then yiFidoKeys else [ ])
+        ) machines;
       })
       [
         "root"

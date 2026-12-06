@@ -38,7 +38,7 @@ in
     kooha
     qbittorrent
 
-    # (bitwarden-desktop.override { electron_39 = electron; })
+    bitwarden-desktop
     prismlauncher
     gimp
     file-roller

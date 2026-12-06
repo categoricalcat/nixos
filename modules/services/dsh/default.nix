@@ -135,6 +135,10 @@ in
           // {
             ProtectSystem = "full";
             ProtectHostname = "private";
+            # Post-AI key boundary: bwrap children inherit this mount
+            # namespace, so /home/yi/.ssh stays unreachable inside the sandbox.
+            InaccessiblePaths = [ "${home}/.ssh" ];
+            UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
             WorkingDirectory = home;
             LoadCredential = "ingress-token:/run/${ingressCredential}/token";
             # PrivateTmp gives the unit an empty /tmp; dsh-sandbox rejects

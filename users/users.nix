@@ -156,7 +156,12 @@ in
       pkgs.writeShellApplication {
         name = "ai-ssh";
         runtimeInputs = [ pkgs.coreutils ];
-        text = builtins.readFile ./scripts/ai-ssh.sh;
+        # The key path is threaded from secrets/keys.nix (Decision 2): the
+        # wrapper must never hardcode key material locations.
+        text = ''
+          AI_SSH_KEY="${keys.paths.aiSshKey}"
+        ''
+        + builtins.readFile ./scripts/ai-ssh.sh;
       }
     );
 

@@ -36,7 +36,9 @@ let
     {
       hostName = name;
       sshUser = "nix-builder";
-      sshKey = keys.paths.sshHostKey;
+      # Stage 4d: the build lane presents the PQ host key; targets keep both
+      # host pubs authorized until Stage 4e drops classical.
+      sshKey = keys.paths.sshHostPqKey;
       protocol = "ssh-ng";
       inherit (remoteBuild) maxJobs speedFactor systems;
       supportedFeatures = [
@@ -57,7 +59,7 @@ let
         HostName ${hosts.${name}.network.vpn.ipv4.host}
         Port ${toString hosts.${name}.ssh.listenPort}
         User nix-builder
-        IdentityFile ${keys.paths.sshHostKey}
+        IdentityFile ${keys.paths.sshHostPqKey}
         IdentitiesOnly yes
         StrictHostKeyChecking yes
         ConnectTimeout 3
@@ -88,5 +90,6 @@ in
 
   users.users.nix-builder.openssh.authorizedKeys.keys = lib.optionals localBuild.remoteBuilder (
     map (name: keys.hosts.${name}.sshPublicKey) clientNames
+    ++ lib.filter (k: k != null) (map (name: keys.hosts.${name}.sshPqPublicKey) clientNames)
   );
 }

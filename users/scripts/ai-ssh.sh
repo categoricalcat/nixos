@@ -35,7 +35,7 @@ for a in "$@"; do
   enc+=" $(printf '%s' "$a" | base64 -w0)"
 done
 
-exec ssh -T -l ai -i ~/.ssh/id_ai_ed25519 \
+exec ssh -T -l ai -i "$AI_SSH_KEY" \
   -o IdentitiesOnly=yes \
   -o BatchMode=yes \
   -o ConnectTimeout=5 \
