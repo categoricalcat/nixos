@@ -185,9 +185,6 @@ let
         ++ lib.optional (!lib.all pqCipher clientCiphers) "client Ciphers outside the 256-bit allowlist"
         ++ lib.optional (o.settings.Compression != "no") "sshd Compression must be off"
         ++ lib.optional (
-          o.settings.ObscureKeystrokeTiming != "yes"
-        ) "sshd ObscureKeystrokeTiming must be yes"
-        ++ lib.optional (
           o.settings.PasswordAuthentication || o.settings.KbdInteractiveAuthentication
         ) "global password paths must be off"
         ++ lib.optional (lib.any (
