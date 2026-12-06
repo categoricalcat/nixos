@@ -76,28 +76,8 @@ AI_PUB=$(cat "$AI_KEY.pub")
 AI_PQ_PUB=$(cat "$AI_PQ_KEY.pub")
 HOST_AGE=$(ssh-pub-to-age "$HOST_PUB")
 
-NEEDS_INSTRUCTIONS=false
-if ! grep -Fq "$HOST_PUB" secrets/keys.nix 2>/dev/null; then
-  NEEDS_INSTRUCTIONS=true
-fi
-if ! grep -Fq "$MESH_PUB" secrets/keys.nix 2>/dev/null; then
-  NEEDS_INSTRUCTIONS=true
-fi
-if ! grep -Fq "$AI_PUB" secrets/keys.nix 2>/dev/null; then
-  NEEDS_INSTRUCTIONS=true
-fi
-
-if [ "$NEEDS_INSTRUCTIONS" = "true" ]; then
-  echo "-> Converting public keys to age recipients..."
-
-  echo ""
-  echo "=========================================="
-  echo "   Add to secrets/keys.nix (machines)     "
-  echo "=========================================="
-  printf '    %s = {\n      host = {\n        ssh = "%s";\n        age = "%s";\n      };\n      yi.ssh = "%s";\n      ai.ssh = "%s";\n      allow = {\n        root = rootAdmins;\n        yi = [ ];\n        ai = aiAgent;\n      };\n    };\n' \
-    "$HOSTNAME" "$HOST_PUB" "$HOST_AGE" "$MESH_PUB" "$AI_PUB"
-  echo "-> Add \"$HOSTNAME\" to the keyed machine list."
-fi
+# Registration converged from the live key files — no printed paste-blocks.
+register-keys "$HOSTNAME"
 
 ensure-ci-key "$HOSTNAME" "$ROTATE"
 
@@ -117,7 +97,7 @@ echo "-> ai sshPq:   $AI_PQ_PUB"
 if [ -f "/run/ci-deploy-key/keys/deploy.pub" ]; then
   CI_PUB=$(cat "/run/ci-deploy-key/keys/deploy.pub")
 else
-  CI_PUB=$(grep -oE 'deployPublicKey\s*=\s*"[^"]+' secrets/keys.nix 2>/dev/null | sed 's/.*"//' || true)
+  CI_PUB=$(cat secrets/keys/ci-deploy.pub 2>/dev/null || true)
 fi
 if [ "$CI_PUB" != "" ]; then
   echo "-> ci pkey:     $CI_PUB"

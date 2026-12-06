@@ -18,6 +18,12 @@ let
       isSkill = true;
       ruleRefs = [ "etiquette" ];
     };
+    verbosity = {
+      description = "Keep replies low-verbosity: deliver complete information directly, scannably, and without filler. Always active.";
+      isRule = true;
+      isSkill = true;
+      ruleRefs = [ "etiquette" ];
+    };
     nixos = {
       description = "Authoring, refactoring, and reviewing Nix code, NixOS/Home Manager modules, packages, overlays, and flakes. Read /etc/nix/inputs (including nixpkgs/lib, pkgs/pkgs-lib/formats.nix, and trivial-builders) before writing custom helpers or searching online; follow nix.dev/Nixpkgs/RFC 166 conventions, verify with nix fmt/deadnix/statix and a narrow nix eval, never run nixos-rebuild switch, and verify which host you are on.";
       isRule = false;
@@ -25,6 +31,7 @@ let
       ruleRefs = [
         "etiquette"
         "code-quality"
+        "verbosity"
       ];
     };
     fp-check = {
@@ -34,6 +41,7 @@ let
       ruleRefs = [
         "etiquette"
         "code-quality"
+        "verbosity"
       ];
     };
   };

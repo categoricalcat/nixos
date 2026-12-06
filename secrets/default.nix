@@ -11,9 +11,11 @@
   gnused,
   gnutar,
   gptfdisk,
+  jq,
   openssh,
   openssl,
   shadow,
+  sops,
   ssh-to-age,
   util-linux,
 }:
@@ -25,29 +27,42 @@ let
       text = builtins.readFile (./scripts + "/${name}.sh");
     };
   # setup-sops chains these; test.nix runs the identity steps directly.
-  steps =
-    map
-      (
-        name:
-        app name [
-          age
-          coreutils
-          diffutils
-          gnugrep
-          openssh
-          ssh-to-age
-          util-linux
-        ]
-      )
-      [
-        "ensure-host-key"
-        "ensure-user-key"
-        "ensure-ci-key"
-        "derive-age-key"
-        "ensure-age-pq-key"
-        "ssh-pub-to-age"
-        "sync-secrets"
-      ];
+  baseInputs = [
+    age
+    coreutils
+    diffutils
+    gnugrep
+    openssh
+    ssh-to-age
+    util-linux
+  ];
+  # register-keys shells out to these sibling steps instead of re-deriving.
+  ensureAgePqKey = app "ensure-age-pq-key" baseInputs;
+  sshPubToAge = app "ssh-pub-to-age" baseInputs;
+  registerKeys = app "register-keys" (
+    baseInputs
+    ++ [
+      ensureAgePqKey
+      sshPubToAge
+    ]
+  );
+  # Steps whose scripts need extra binaries on their own PATH.
+  stepInputs = {
+    "ensure-ci-key" = [
+      jq
+      registerKeys
+      sops
+    ];
+  };
+  steps = map (name: app name (baseInputs ++ stepInputs.${name} or [ ])) [
+    "ensure-host-key"
+    "ensure-user-key"
+    "ensure-ci-key"
+    "derive-age-key"
+    "ensure-age-pq-key"
+    "ssh-pub-to-age"
+    "sync-secrets"
+  ];
   # The mTLS mesh is the monitoring host pair; the script's address table and
   # SSH port come from the same registry the NixOS modules read, so a renumber
   # cannot desync the minted SANs. Pure builtins, so a package may import it.
@@ -102,9 +117,11 @@ in
 symlinkJoin {
   name = "secrets";
   paths = steps ++ [
+    registerKeys
     (app "setup-sops" (
       steps
       ++ [
+        registerKeys
         mtlsGenerate
         coreutils
         gnugrep

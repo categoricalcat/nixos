@@ -6,6 +6,7 @@ Keep agent guidance portable: the canonical sources are plain Markdown, and tool
 
 - Before any repository work, read and follow [the etiquette rules](modules/services/ai/policies/etiquette/body.md).
 - Whenever reading, writing, or reviewing code, read and follow [the code-quality rules](modules/services/ai/policies/code-quality/body.md).
+- In every reply, read and follow [the verbosity rules](modules/services/ai/policies/verbosity/body.md).
 
 ## Task-specific skills
 
