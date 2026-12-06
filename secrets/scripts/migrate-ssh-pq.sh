@@ -128,7 +128,7 @@ cut() {
     probe "$host"
   done
   echo "=== switch yifuwuqi (origin last) ==="
-  nix develop -c nh os switch /home/yi/the.files/nixos
+  nix develop -c nh os switch -R /home/yi/the.files/nixos
   probe yifuwuqi
   evidence
 }
