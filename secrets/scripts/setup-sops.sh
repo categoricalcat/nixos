@@ -62,6 +62,7 @@ rm -f "$USER_HOME/.config/sops/age/keys.txt"
 
 echo "-> generate sops age identity for root"
 derive-age-key "$HOST_KEY" "/root/.config/sops/age/keys.txt" "root:root"
+HOST_AGE_PQ=$(ensure-age-pq-key)
 
 HOST_PUB=$(cat "$HOST_KEY.pub")
 MESH_PUB=$(cat "$MESH_KEY.pub")
@@ -99,6 +100,7 @@ echo "                  keys                    "
 echo "=========================================="
 GIT_PUB=$(cat "$GIT_KEY.pub")
 echo "-> host age:    $HOST_AGE"
+echo "-> host agePq:  $HOST_AGE_PQ"
 echo "-> host pkey:   $HOST_PUB"
 echo "-> mesh pkey:   $MESH_PUB"
 echo "-> git pkey:    $GIT_PUB"

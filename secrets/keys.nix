@@ -158,6 +158,7 @@ in
     sshHostKey = "${keysFolder}/ssh/ssh_host_ed25519_key";
     sopsDir = "${keysFolder}/sops";
     sopsDefaultFile = "${keysFolder}/sops/secrets.yaml";
+    sopsAgePqKey = "${keysFolder}/sops/age-pq.key";
     userGitSshKey = homeDir: "${homeDir}/.ssh/id_git_ed25519";
     gitSigningKey = homeDir: "${homeDir}/.ssh/id_git_ed25519.pub";
   };

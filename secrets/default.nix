@@ -2,6 +2,7 @@
   lib,
   symlinkJoin,
   writeShellApplication,
+  age,
   coreutils,
   diffutils,
   dosfstools,
@@ -29,6 +30,7 @@ let
       (
         name:
         app name [
+          age
           coreutils
           diffutils
           gnugrep
@@ -42,6 +44,7 @@ let
         "ensure-user-key"
         "ensure-ci-key"
         "derive-age-key"
+        "ensure-age-pq-key"
         "ssh-pub-to-age"
         "sync-secrets"
       ];

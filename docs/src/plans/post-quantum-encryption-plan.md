@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 2 edited, not deployed. Stage 1 is live on `yirukou`, `yifuwuqi`, and `yitaishi`. User on 2026-12-05: skip `yixiaoqing` and `yichuang`. `nixos-unstable` `c555305` still has Tailscale `1.104.7`; `nix/overlays.nix` pins `1.106.4` (package built). WAN UDP `51820` removed (no listener). User skipped the contracts build and the remaining toplevel evals; `yirukou` toplevel eval had already returned a drv path, and `nix fmt` / `deadnix` / `statix` / `nixf-diagnose` on the touched files were clean. Next gate: deploy `yirukou`, then switch `yifuwuqi` and `yitaishi`.
+Status: Active — Stage 2 closed. Stage 3a tooling is in the tree; `sops.age.keyFile` stays unset. `yifuwuqi` printed its `age1pq1` recipient (2026-12-05). Next gate: mint on `yirukou` from a checkout that contains `secrets/scripts/ensure-age-pq-key.sh`.
 
 ## Objective
 
@@ -110,9 +110,9 @@ Target files: `flake.lock` (or `nix/overlays.nix`), `modules/services/cloudflare
 - [x] `(AI)` Enable `TUNNEL_POST_QUANTUM = "true";` in `modules/services/cloudflared.nix`.
 - [x] `(AI)` Enforce 256-bit AEAD SMB3.1.1 in `modules/services/samba/server.nix` (`"server min protocol" = "SMB3_11";`, `"server smb encrypt" = "required";`, `"server smb3 encryption algorithms" = "AES-256-GCM AES-256-CCM";`) and add `"seal"` to `mountCommonOptions` in `modules/services/samba/client.nix`.
 - [x] `(AI)` Audit stale WAN UDP `51820` rule in `hosts/yirukou/networking/firewall.nix` + `nix/checks.nix` (`edge-no-tcp`, `listener-exposure`) and remove if unused. Verify with `nix fmt -- --fail-on-change` and `nix build --no-link .#checks.x86_64-linux.contracts` + host toplevel evals. User skipped the contracts build and the remaining toplevel evals on 2026-12-05.
-- [ ] `(User)` Deploy `yirukou` (`deploy .#yirukou`) and switch `yifuwuqi` and `yitaishi` (`yixiaoqing` and `yichuang` skipped 2026-12-05). Pairwise `wg-v1-ts-pqh-v1` activates once both peers run `>= 1.106.4`.
-- [ ] `(AI)` Verify `tailscale status --json` reports `"Protocol": "wg-v1-ts-pqh-v1"` between mesh peers and `journalctl -u podman-cloudflared --no-pager -n 50` confirms post-quantum tunnel registration.
-- [ ] `(User)` Verify active Samba LAN encryption as root on `yifuwuqi` (`smbstatus -e` shows `AES-256-GCM`).
+- [x] `(User)` Deploy `yirukou` (`deploy .#yirukou`) and switch `yifuwuqi` and `yitaishi` (`yixiaoqing` and `yichuang` skipped 2026-12-05). Pairwise `wg-v1-ts-pqh-v1` activates once both peers run `>= 1.106.4`.
+- [x] `(AI)` Verify `tailscale status --json` reports `"Protocol": "wg-v1-ts-pqh-v1"` between mesh peers and `journalctl -u podman-cloudflared --no-pager -n 50` confirms post-quantum tunnel registration.
+- [x] `(User)` Verify active Samba LAN encryption as root on `yifuwuqi`. Samba `4.25.1` has no `-e`; the default table's Encryption column, or `smbstatus --json` field `encryption.cipher`, shows `AES-256-GCM` once a client is connected. Session `660062874` (`the.files`, 2026-12-05 21:00 −03): `AES-256-GCM`, `degree` `full`.
 
 ### Stage 3: SOPS Hybrid PQ (`age1pq1`) & Attic `HS256` (Multi-Stage Zero-Outage Cutover)
 
@@ -120,12 +120,18 @@ Target files: `secrets/{default.nix,sops.nix,keys.nix,test.nix,scripts/setup-sop
 
 #### Stage 3a — Add PQ key tooling only (do NOT enable `sops.age.keyFile` yet)
 
-- [ ] `(AI)` Add `pkgs.age` to `secrets/default.nix` (`steps`), create `secrets/scripts/ensure-age-pq-key.sh` generating `/persist/keys/sops/age-pq.key` (`age-keygen -pq`, `0600 root:root`), wire it into `secrets/scripts/setup-sops.sh` (printing `host.agePq`), and add `keys.paths.sopsAgePqKey = "/persist/keys/sops/age-pq.key"` in `secrets/keys.nix`. Leave `secrets/sops.nix` untouched in this stage so `sops-install-secrets` never fails on a missing keyfile.
-- [ ] `(AI)` Verify `nix build --no-link .#packages.x86_64-linux.secrets` and `nix fmt -- --fail-on-change`.
+- [x] `(AI)` Add `pkgs.age` to `secrets/default.nix` (`steps`), create `secrets/scripts/ensure-age-pq-key.sh` generating `/persist/keys/sops/age-pq.key` (`age-keygen -pq`, `0600 root:root`), wire it into `secrets/scripts/setup-sops.sh` (printing `host.agePq`), and add `keys.paths.sopsAgePqKey = "/persist/keys/sops/age-pq.key"` in `secrets/keys.nix`. Leave `secrets/sops.nix` untouched in this stage so `sops-install-secrets` never fails on a missing keyfile.
+- [x] `(AI)` Verify `nix build --no-link .#packages.x86_64-linux.secrets` and `nix fmt -- --fail-on-change`. Both passed 2026-12-05; `deadnix` and `statix check` on `secrets/default.nix` and `secrets/keys.nix` were clean. `secrets/sops.nix` is unchanged.
 
 #### Stage 3b — Mint PQ age identities across all 4 keyed hosts
 
-- [ ] `(User)` Run `nix run .#secrets` as root on `yifuwuqi`, `yirukou`, `yitaishi`, and `yixiaoqing` to create `/persist/keys/sops/age-pq.key` (`0600 root:root`) on every keyed host and record the 4 printed `age1pq1...` public recipients.
+- [ ] `(User)` Run `nix run .#secrets` as root on `yifuwuqi`, `yirukou`, `yitaishi`, and `yixiaoqing` to create `/persist/keys/sops/age-pq.key` (`0600 root:root`) on every keyed host and record the 4 printed `age1pq1...` public recipients. `yifuwuqi` printed one on 2026-12-05 (hostname on this machine). The key file was not opened. `yirukou`, `yitaishi`, and `yixiaoqing` have not printed one.
+
+`yifuwuqi` `host.agePq`:
+
+```
+age1pq17p6rgjlrnyt5vhkqtjqmagkx3fzq58849jr7ywen3su63sfx5m93dafhys2wk07kng56665lraevdqxxs8x9gmr3x896w49wxaum6gn9w24gyre3vullk7zv3us42tk2hjkxtx8ky6tncavpv572z3um49p6kcw8qmyek8z34frerc5q0ng6xzu8svwgcp3vtlas7sdvxsytv5pssc3lt4g45pyrcc4tst5hzk7xavgu4s4has4jc7sy8gjxssqjrf4nzj6tysshxmvec6mtw2spf9lz9ffh9pghs5kezwww3nhsz72vqufz3z9m8ry936qjp34ml3sctdfpzlkq4zg4ws93f02v56mfl2uksmeq52yy47ynestumpk7f746c2q9xtkcq85zpsuc24p9qje25acm83tfhrqeqvr8f3s9tympj3jqufgurj04y4wjyxmu0s9tq9d8y8f8x0444f5ghzl3xs4pcx5vd3c2989a8xuy3txwwyv40pcxsem5jjumtr2q6wkg474dezz8j0sswuuk3fq8mgjyvxrl24zptnkpx4u5d9tywsjf5axxpwq23pfp88qzyfzjaztlfsd52lfy3d3qqalzk04gftz0lkexra96afd4djea4nyxv7n5y6nmtrdkrwvhnmu9klfnvkcl52tzxfvxhreyrrxq4z44tj4zyq5ycqaurez453p8ef5hz93pdcfarjqpghtp9hru4gj0yq099scy9d2t3qt2wed8gjvet9k3glx8c8pe2rgs323f3gkfyr8g9qmt5d9su5dfgcr0q4a05z7wwpy95xk9ye0nczwgrq57lz2aggj4fkj99mexz0qy5hqrj5ltxdm7nkdhvec39c6jql3nqgwymep0w0e3fgxhdavwjux9xxql02225dkttay2rtz7y7egv3czjgjvv3ntxampzl0zzthu67n5syvjhkx8fhx6w7navl2427tw9zfn3wem2mqhr3nax5nmkaplsgvrptph4v5r5w8kewgtu4q73zghts2hqk0z4j3apxm5yek8gkpellf5hfzsq5ejqn078s9d4dxteuq8mxpsnf9wpzkzgefj4k6pj4kz3ednezah93x7kcavyvnqfusk75jx0vults4xj967wppf5jrzrwvspa57shfvavzgakky5n5zn243s4sqwusncv45yfmcres68wxvn0pe5ndv2gtmk69msq78kpje4whx98lh224h99uzzku95gvennn200hcudduzearspt69aukvx0nvt6ttyqrzprn0898xruf2cwfv9cl5qthw7tsq3u3p40c9s3jnyny52lcmje85798hltpdpa3qldrjas4uwsnqqyejscu230fvgz0dfv284j53jy9dacpw5q4z8njuy2wjeumkffeg2t6jzh5xsep52sznuslry6j630xv5kxy0l6zy0wssyukfa5h8x9jdy3wsup8duh0xvz7e6p6z69pchyd35nexl54yfsdq9g50xnvdqcy2957nzxnzsj9ywgt3xsc9qep0dyzpssgzax743jvrnffwkvqlk64y8882p975nc5h5cn9npk468vqtt04nsvrmrxj59je35ev88j55x45mqw6ynu69ke7mgzhkd88xknqfp9gvy5wh2kf0a9zr9vy9667v5gu9q0gtq26xd9nz46v72ygruc65yc5k2dg0e5zjxk7tucmrc0fn6rjhswtx6rtsrld7wtauzpq2cwlt8p40se04m6h9ljwkzu7qxyddegzf6sryud0zd9w9q92rnthpm8046tppmwu2zqfx27pcnsrlcvh735rv8eyvcu7lyl9rpf4sldug76zsku0qjcn7cfza9e8xu007e8yyumua40znncxl65xe8t2xtj8l74f2hy2jsz62r0ecr2laguxkrz5qvfvrhru8mvt9u
+```
 
 #### Stage 3c — Enable dual-key decryption (`age.keyFile` + `age.sshKeyPaths`) & VM test
 
