@@ -2,6 +2,7 @@
 {
   lib,
   pkgs,
+  config,
   ...
 }:
 let
@@ -19,8 +20,13 @@ in
     ];
 
     sops = {
-      age.sshKeyPaths = [ keys.paths.sshHostKey ];
-      age.generateKey = false;
+      age = {
+        # Minted hosts only. A null agePq placeholder has no key file, and
+        # sops-install-secrets fatals when keyFile is set and missing.
+        keyFile = lib.mkIf (builtins.elem config.networking.hostName keys.agePqHosts) keys.paths.sopsAgePqKey;
+        sshKeyPaths = [ keys.paths.sshHostKey ];
+        generateKey = false;
+      };
 
       # This encrypted file is kept outside the flake source, so use the runtime path.
       defaultSopsFile = keys.paths.sopsDefaultFile;
