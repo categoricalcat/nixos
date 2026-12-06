@@ -105,6 +105,10 @@ let
   };
 
   ci = {
+    # forgejo-runner's host (asserted in modules/services/forgejo-runner.nix):
+    # the deploy key is minted, ingested and rotated only there — sops set
+    # needs a host that decrypts the fleet ciphertext.
+    deployHost = "yifuwuqi";
     deployPublicKey = pub "ci-deploy.pub";
   };
 
@@ -144,6 +148,17 @@ let
         "yixiaoqing"
       ]
   );
+
+  # Hosts that may receive the committed ciphertext (secrets/secrets.yaml)
+  # into /persist: their recipients were in the key group at the Stage 3e
+  # rekey, so it decrypts there. yixiaoqing minted after that rekey and
+  # decrypts a locally minted minimal ciphertext instead — the repo file
+  # is never copied onto it; yichuang holds no sops secrets.
+  fleetCipherHosts = [
+    "yifuwuqi"
+    "yirukou"
+    "yitaishi"
+  ];
 
   hosts = builtins.mapAttrs (_: machine: {
     sshPublicKey = machine.host.ssh;
@@ -215,6 +230,7 @@ in
     users
     ci
     access
+    fleetCipherHosts
     sopsAgeRecipients
     sopsYamlFor
     ;

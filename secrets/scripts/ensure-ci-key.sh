@@ -8,6 +8,8 @@ set -euo pipefail
 
 hostname="$1"
 rotate="$2"
+# Baked in by the package from secrets/keys.nix (registry.ci.deployHost).
+CI_HOST="${CI_HOST:?run the wrapped build: nix run .#secrets}"
 
 ci_dir="/run/ci-deploy-key"
 ci_keys_dir="$ci_dir/keys"
@@ -17,6 +19,14 @@ ci_pub="$ci_priv.pub"
 is_registered=false
 if [ -s secrets/keys/ci-deploy.pub ]; then
   is_registered=true
+fi
+
+# Minting or rotating writes the fleet ciphertext, so it may only happen
+# on the runner host: sops set must decrypt the file there, and the
+# keypair belongs to forgejo-runner (imported only on CI_HOST).
+if [ "$hostname" != "$CI_HOST" ] && { [ "$rotate" = "true" ] || [ "$is_registered" = "false" ]; }; then
+  echo "-> refused: the ci deploy key is minted on $CI_HOST (forgejo-runner host); rerun --rotate there" >&2
+  exit 1
 fi
 
 if [ "$is_registered" = "false" ] || [ "$rotate" = "true" ]; then

@@ -71,19 +71,23 @@ fi
 # ---- install: from here the script only writes secrets/keys/ ----
 # The scratch tests source this tail standalone with the variables above
 # set to synthetic values; keep it pure (cwd-relative paths only).
+shopt -s extglob
 grep -q "^  ${hostname} = {$" secrets/keys.nix || {
   echo "no machine block for $hostname in secrets/keys.nix — add one first" >&2
   exit 1
 }
 
 install_pub() { # <rel-path> <value>: standard .pub = value + trailing newline
-  local file
+  local file value
   file="secrets/keys/$1"
+  # Keep the store canonical: a hand-edited .pub comment can leave
+  # trailing whitespace that would churn the committed file.
+  value=${2%%+([[:space:]])}
   mkdir -p "$(dirname "$file")"
-  if [ -f "$file" ] && [ "$(cat "$file")" = "$2" ]; then
+  if [ -f "$file" ] && [ "$(cat "$file")" = "$value" ]; then
     return 0
   fi
-  printf '%s\n' "$2" >"$file"
+  printf '%s\n' "$value" >"$file"
   echo "-> installed $file"
 }
 

@@ -46,23 +46,48 @@ let
       sshPubToAge
     ]
   );
-  # Steps whose scripts need extra binaries on their own PATH.
-  stepInputs = {
-    "ensure-ci-key" = [
-      jq
-      registerKeys
-      sops
+  # secrets/keys.nix owns who may touch the fleet ciphertext; the two
+  # host-scoped scripts below get the registry's answers baked ahead of
+  # their bodies, the same way the mTLS commands get theirs.
+  registry = import ./keys.nix;
+  constantApp =
+    name: constants: runtimeInputs:
+    writeShellApplication {
+      inherit name runtimeInputs;
+      text = constants + builtins.readFile (./scripts + "/${name}.sh");
+    };
+  # CI deploy key: mint/rotate only on the forgejo-runner host — sops set
+  # there must decrypt the fleet ciphertext.
+  ensureCiKey =
+    constantApp "ensure-ci-key"
+      ''
+        CI_HOST="${registry.ci.deployHost}"
+      ''
+      (
+        baseInputs
+        ++ [
+          jq
+          registerKeys
+          sops
+        ]
+      );
+  # Ciphertext sync: only fleet-cipher hosts take the repo secrets.yaml
+  # into /persist; the other hosts keep their locally minted ciphertext.
+  syncSecrets = constantApp "sync-secrets" ''
+    FLEET_CIPHER_HOSTS="${lib.concatStringsSep " " registry.fleetCipherHosts}"
+  '' baseInputs;
+  steps =
+    map (name: app name baseInputs) [
+      "ensure-host-key"
+      "ensure-user-key"
+      "derive-age-key"
+      "ensure-age-pq-key"
+      "ssh-pub-to-age"
+    ]
+    ++ [
+      ensureCiKey
+      syncSecrets
     ];
-  };
-  steps = map (name: app name (baseInputs ++ stepInputs.${name} or [ ])) [
-    "ensure-host-key"
-    "ensure-user-key"
-    "ensure-ci-key"
-    "derive-age-key"
-    "ensure-age-pq-key"
-    "ssh-pub-to-age"
-    "sync-secrets"
-  ];
   # The mTLS mesh is the monitoring host pair; the script's address table and
   # SSH port come from the same registry the NixOS modules read, so a renumber
   # cannot desync the minted SANs. Pure builtins, so a package may import it.
