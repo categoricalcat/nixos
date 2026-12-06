@@ -68,7 +68,9 @@ in
     owner = "nix-builder";
     group = "nogroup";
     mode = "0400";
-    restartUnits = [ "forgejo-runner-yifuwuqi.service" ];
+    # No restartUnits: ssh reads the key per connection, and restarting
+    # the runner would kill an in-flight CD job mid-deploy of this very
+    # host (restartIfChanged = false below covers config changes only).
   };
 
   systemd.tmpfiles.rules = [
