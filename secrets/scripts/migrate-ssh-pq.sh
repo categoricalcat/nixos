@@ -15,6 +15,10 @@ set -euo pipefail
   echo "run from the repo root" >&2
   exit 1
 }
+[ "$(hostname)" = yifuwuqi ] || {
+  echo "run on yifuwuqi (deploy origin), not $(hostname)" >&2
+  exit 1
+}
 
 port=24212
 host_pq_key=/persist/keys/ssh/ssh_host_mldsa44_ed25519_key
@@ -81,7 +85,7 @@ pre_flight() {
       echo "$host: sshPqPublicKey not registered in secrets/keys.nix" >&2
       exit 1
     }
-    live_pub=$(run "$host" cat "$host_pq_key.pub")
+    live_pub=$(run "$host" cat "$host_pq_key.pub" | tr -d '\r')
     [ "$pub" = "$live_pub" ] || {
       echo "$host: registered sshPq != live host key" >&2
       exit 1
