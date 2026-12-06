@@ -66,11 +66,10 @@ in
       # identities no known_hosts or SOPS recipient has ever registered.
       generateHostKeys = false;
 
+      # 4e-final: sshd loads only the PQ host key. The classical file stays
+      # on disk (rollback safety; root's age identity derivation reads it)
+      # but is no longer a server identity.
       hostKeys = [
-        {
-          path = keys.paths.sshHostKey;
-          type = "ed25519";
-        }
         {
           path = keys.paths.sshHostPqKey;
           type = "mldsa44-ed25519";
@@ -102,7 +101,8 @@ in
         Macs = crypto.macs;
         # sshd.nix's settings format joins lists only for Ciphers/Kex/Macs;
         # anything else list-shaped throws, so these arrive pre-joined.
-        HostKeyAlgorithms = lib.concatStringsSep "," crypto.signatureAlgorithms;
+        # Stage 4e: sshd offers only the PQ host key.
+        HostKeyAlgorithms = lib.concatStringsSep "," crypto.hostSignatureAlgorithms;
         PubkeyAcceptedAlgorithms = lib.concatStringsSep "," crypto.signatureAlgorithms;
         Compression = "no";
         RekeyLimit = "512M 1h";

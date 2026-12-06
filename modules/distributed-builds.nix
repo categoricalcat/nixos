@@ -36,8 +36,8 @@ let
     {
       hostName = name;
       sshUser = "nix-builder";
-      # Stage 4d: the build lane presents the PQ host key; targets keep both
-      # host pubs authorized until Stage 4e drops classical.
+      # Stage 4e: the build lane presents the PQ host key; targets
+      # authorize only PQ host pubs.
       sshKey = keys.paths.sshHostPqKey;
       protocol = "ssh-ng";
       inherit (remoteBuild) maxJobs speedFactor systems;
@@ -89,7 +89,6 @@ in
   environment.systemPackages = lib.optional localBuild.remoteBuilder pkgs.lixPackageSets.lix_2_96.nix-eval-jobs;
 
   users.users.nix-builder.openssh.authorizedKeys.keys = lib.optionals localBuild.remoteBuilder (
-    map (name: keys.hosts.${name}.sshPublicKey) clientNames
-    ++ lib.filter (k: k != null) (map (name: keys.hosts.${name}.sshPqPublicKey) clientNames)
+    lib.filter (k: k != null) (map (name: keys.hosts.${name}.sshPqPublicKey) clientNames)
   );
 }

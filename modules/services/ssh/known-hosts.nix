@@ -36,15 +36,15 @@ let
       inherit publicKey;
     };
 
-  # One pinned entry per registered host key: the classical pin always, the
-  # PQ pin once the host has minted and registered its sshPq identity.
+  # One pin per host: its PQ identity. 4e-final collapsed the classical +
+  # "-pq" dual pins once sshd stopped loading the classical host key.
   pinEntries =
-    key: suffix:
+    key:
     lib.mapAttrs' (name: host: {
-      name = "${name}${suffix}";
+      inherit name;
       value = knownHostFor name host.${key};
     }) (lib.filterAttrs (_: host: host.${key} != null) keys.hosts);
 in
 {
-  programs.ssh.knownHosts = (pinEntries "sshPublicKey" "") // (pinEntries "sshPqPublicKey" "-pq");
+  programs.ssh.knownHosts = pinEntries "sshPqPublicKey";
 }

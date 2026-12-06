@@ -120,18 +120,18 @@ let
 
   # Clients (yitaishi, yixiaoqing) and core server (yifuwuqi) can admin the gang as root;
   # perimeter gateway (yirukou) cannot SSH into other nodes as root.
+  # 4e-final: the fleet trusts PQ host keys only.
   rootAdmins = [
     ci.deployPublicKey
-    machines.yifuwuqi.host.ssh
-    machines.yitaishi.host.ssh
-    machines.yixiaoqing.host.ssh
+    machines.yifuwuqi.host.sshPq
+    machines.yitaishi.host.sshPq
+    machines.yixiaoqing.host.sshPq
   ]
   ++ yiFidoKeys;
 
-  # Dual-accept until Stage 4e: the ai-ssh wrapper presents the PQ key, the
-  # classical one stays authorized so an unswitched origin keeps its lane.
+  # The ai lane is PQ-only (Stage 4e): the ai-ssh wrapper presents
+  # yifuwuqi's ML-DSA-44 key and nothing else is authorized.
   aiAgent = [
-    machines.yifuwuqi.ai.ssh
     machines.yifuwuqi.ai.sshPq
   ];
 
@@ -161,7 +161,8 @@ let
   ];
 
   hosts = builtins.mapAttrs (_: machine: {
-    sshPublicKey = machine.host.ssh;
+    # The classical host pub left with its last consumer (the dual
+    # known-hosts pins) at 4e-final.
     sshPqPublicKey = machine.host.sshPq or null;
     ageRecipient = machine.host.age;
     agePqRecipient = machine.host.agePq or null;

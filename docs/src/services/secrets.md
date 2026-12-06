@@ -404,14 +404,15 @@ and rustls) verify the IP literal.
 
 ## Distributed Builds Key
 
-The build mesh uses each host's own SSH host key as its `nix-builder`
+The build mesh uses each host's own SSH **PQ** host key as its `nix-builder`
 client identity. There is no shared builder keypair and no SOPS file for it.
 
-- Private side: `nix-daemon` reads `/persist/keys/ssh/ssh_host_ed25519_key`
+- Private side: `nix-daemon` reads `/persist/keys/ssh/ssh_host_mldsa44_ed25519_key`
   (already root-only) when connecting to remote builders.
 - Public side: the `nix-builder` user on each builder authorizes every enabled
-  client's host key. `keys.hosts.<name>.sshPublicKey` is derived from
-  `machines.<name>.host.ssh` in `secrets/keys.nix`.
+  client's PQ host key — `keys.hosts.<name>.sshPqPublicKey`, from
+  `machines.<name>.host.sshPq` in `secrets/keys.nix`. The classical host pubs
+  left the allowlist at Stage 4e.
 
 Rotation is the same as rotating that host's SSH host key. Adding a new host to
 the build mesh just means registering its public key in `secrets/keys.nix`.
@@ -425,16 +426,19 @@ while unprivileged users (`yi`, `ai`, `workd`) cannot. This is accepted for the
 4-machine mutual-trust mesh; per-host isolation is a possible future change.
 
 The read-only `ai` account (see [ai-ssh](ai-ssh.md)) has one key per machine,
-but authorization is declared by each machine's `allow.ai` list. Currently only
-yifuwuqi's AI key is accepted by the mesh. AI keys are **not** SOPS age
-recipients. Generate them with `setup-sops` and paste the printed machine
-block into `secrets/keys.nix`.
+but authorization is declared by each machine's `allow.ai` list. Only
+yifuwuqi's PQ (`ssh-mldsa44-ed25519`) AI key is accepted by the mesh — the
+classical one left `aiAgent` at Stage 4e. AI keys are **not** SOPS age
+recipients. `setup-sops` mints them and `register-keys` installs the pubs
+into `secrets/keys/` — nothing is pasted into `secrets/keys.nix`.
 
 ## CI/CD Deployment Key (`keys/deploy`)
 
-The Forgejo runner on `yifuwuqi` (`nix-builder`) receives a dedicated ed25519
-private key delivered via SOPS to `/var/lib/nix-builder/.ssh/id_ed25519`
-(`0400 nix-builder:nogroup`).
+The Forgejo runner on `yifuwuqi` (`nix-builder`) receives a dedicated
+`mldsa44-ed25519` private key delivered via SOPS to
+`/var/lib/nix-builder/.ssh/id_deploy` (`0400 nix-builder:nogroup`). It is
+minted, ingested and rotated only on `yifuwuqi` (`ci.deployHost` in
+`secrets/keys.nix` gates `ensure-ci-key`) by `nix run .#secrets -- --rotate`.
 
 - **Purpose**: Enables `deploy-rs` running inside Forgejo CI to activate remote
   mesh nodes and self-deploy.
@@ -446,8 +450,9 @@ private key delivered via SOPS to `/var/lib/nix-builder/.ssh/id_ed25519`
   SOPS secrets or access host age keys.
 - **Operator Lane**: Remains root-only (`su -` then `deploy`). Root's ssh client
   config (`Match localuser root` in `modules/services/ssh/dynamic.nix`) selects
-  `/persist/keys/ssh/ssh_host_ed25519_key`, while CI's `nix-builder` ssh picks up
-  its default `~/.ssh/id_ed25519` — neither lane needs flags.
+  `/persist/keys/ssh/ssh_host_mldsa44_ed25519_key` first (the classical key stays
+  as a transitional fallback lane), while CI's `nix-builder` ssh picks up
+  its default `~/.ssh/id_deploy` (resolved by `ci/lib.sh`) — neither lane needs flags.
 
 ### Key Generation and Rotation
 

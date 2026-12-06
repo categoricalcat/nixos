@@ -56,6 +56,9 @@ let
 in
 ''
   Match localuser root User root
+      IdentityFile ${keys.paths.sshHostPqKey}
+      # Transitional until 4e-final soaks: pre-switch hosts still authorize
+      # the classical rootAdmins host key, so keep it as the fallback lane.
       IdentityFile ${keys.paths.sshHostKey}
 
   ${dynamicSshConfig}

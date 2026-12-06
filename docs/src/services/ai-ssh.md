@@ -54,11 +54,13 @@ path allowlist and additionally unreadable to the `ai` user.
 ## Provisioning a new host
 
 1. On the new mesh host, run `nix run .#secrets -- <host>` from the repo root as `root` (`su -`), which
-   generates `~yi/.ssh/id_ai_ed25519` and prints the complete machine block.
-1. Paste that block into `machines` in `secrets/keys.nix`, add the hostname to
-   `keyed`, and set each destination's `allow.ai` policy.
-1. Rebuild the affected destinations. Currently only yifuwuqi's AI key is
-   authorized by the mesh.
+   generates `~yi/.ssh/id_ai_ed25519` and installs every minted pub into the
+   committed store `secrets/keys/`.
+1. Add the hostname to `keyed` in `secrets/keys.nix` and set each destination's
+   `allow.ai` policy — the (string-free) machine block is hand-authored, the
+   key values come from the store.
+1. Rebuild the affected destinations. Only yifuwuqi's PQ (`ssh-mldsa44-ed25519`)
+   AI key is authorized by the mesh.
 
 ## Threat model
 
