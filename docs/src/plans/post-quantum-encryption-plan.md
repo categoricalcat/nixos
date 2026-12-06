@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 3e has no host exceptions: every host requires `/persist/keys/sops/age-pq.key` and a ciphertext encrypted to its `age1pq1` recipient; missing either fails activation. `yirukou` deploy at 2026-12-05 22:23 −03 failed (`0 successful groups`) and rolled back. Next gate: install the rekeyed file on each host that still lacks it, prove `decrypt-ok` with the pq key, then deploy.
+Status: Active — `yitaishi` does not get the fleet `secrets.yaml`. Only `yifuwuqi` and `yirukou` hold it. Next gate: on `yitaishi`, encrypt a dummy file to the local `age-pq.key` (`passwords/yi`, `samba/credentials/yi`, `tokens/deepseek`) and `nix run .#secrets` must print `refreshing`. Do not deploy yet.
 
 ## Objective
 
@@ -164,7 +164,7 @@ age1pq103426u6xhucstgjv9grzzfnxtk55kgemzg3kz2z0l99sntrj40pzdxcpcxa8w09z9x83qwq56
 #### Stage 3e — Drop classical `ssh-to-age` fallback
 
 - [x] `(AI)` Remove `sops.age.sshKeyPaths` and root zsh `ssh-to-age` export from `secrets/sops.nix` (export `SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}` for root zsh instead), update `docs/src/services/secrets.md`, and pass `nix build --no-link .#checks.x86_64-linux.dr-recovery`. No host exceptions: `keyFile` is always set and `sshKeyPaths` is always empty; a missing key or unrekeyed ciphertext fails activation. Done 2026-12-05. `dr-recovery` encrypts its first ciphertext to the pq recipient.
-- [ ] `(User)` On every host that still lacks the rekeyed file or a live `age-pq.key` (`yirukou`, `yitaishi`, `yixiaoqing` as needed): mint if needed (`nix run .#secrets`), install the rekeyed `secrets/secrets.yaml`, prove `env -u SOPS_AGE_KEY SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key sops -d /persist/keys/sops/secrets.yaml >/dev/null && echo decrypt-ok`, then deploy/switch. Deploy `yirukou` first (`deploy .#yirukou`), then `yifuwuqi`. Skip only hosts that are out of this rollout entirely.
+- [ ] `(User)` On every host that still lacks the rekeyed file or a live `age-pq.key` (`yirukou`, `yitaishi`, `yixiaoqing` as needed): mint if needed (`nix run .#secrets`), install the rekeyed `secrets/secrets.yaml`, prove `env -u HOME -u XDG_CONFIG_HOME -u SOPS_AGE_KEY SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key sops -d /persist/keys/sops/secrets.yaml >/dev/null && echo decrypt-ok`, then deploy/switch. `yirukou` done 2026-12-05 23:38:50 −03 (`system-219-link`, pq key only). `yifuwuqi` already on `system-1492-link` since 22:21:52 −03 (pq key only). `yitaishi` rollback at 23:40:09 −03 (`system-892-link` still imports the SSH host key). It does not get the fleet file. Next: dummy ciphertext on `yitaishi` encrypted to its `age-pq.key`. Leave `yixiaoqing` until it has a pq identity.
 
 ### Stage 4: SSH Hybrid PQ Authentication & Post-AI Key Isolation (Multi-Stage)
 

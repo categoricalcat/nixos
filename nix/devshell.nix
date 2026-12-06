@@ -107,6 +107,8 @@
         pkgs.nix-diff # Explain why two Nix derivations differ
         pkgs.dix # Closure version diff tool for Nix store paths and generations
         pkgs.deploy-rs # Multi-profile NixOS deployment tool
+        pkgs.nh
+        pkgs.sops
         pkgs.fzf # Command-line fuzzy finder
         pkgs.git # Version control (needed for flakes/hooks on minimal hosts)
         pkgs.dnsx # Fast and multi-purpose DNS toolkit
