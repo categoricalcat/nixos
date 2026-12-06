@@ -1,6 +1,6 @@
 # Post-Quantum & Post-AI Cryptographic Hardening
 
-Status: Active — Stage 3c verified (2026-12-05). `dr-recovery` passed, including `ensure-age-pq-key`, an `age1pq1` rekey, and attic `HS256`. `sops.age.keyFile` is set on `yifuwuqi`, `yirukou`, and `yitaishi`. `yixiaoqing` and `yichuang` stay `null`. Next gate: deploy those three hosts.
+Status: Active — Stage 3e drops the SSH age fallback on `yifuwuqi` only. `yirukou` deploy at 2026-12-05 22:23 −03 failed (`0 successful groups`), rolled back, and `sops-install-secrets` is `active` again with the host SSH key. Next gate: install the rekeyed file on `yirukou` and prove the pq key decrypts it.
 
 ## Objective
 
@@ -153,18 +153,18 @@ age1pq103426u6xhucstgjv9grzzfnxtk55kgemzg3kz2z0l99sntrj40pzdxcpcxa8w09z9x83qwq56
 
 - [x] `(AI)` Register the 4 `host.agePq` recipients in `secrets/keys.nix`, update `sopsYaml` / `sopsYamlFor` to emit `age1pq1...`, set `sops.age.keyFile = keys.paths.sopsAgePqKey` in `secrets/sops.nix` (retaining `sops.age.sshKeyPaths` during rekey), update `modules/services/attic/server.nix` docs for `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64`, and update `secrets/test.nix` (`dr-recovery`) to exercise `ensure-age-pq-key`, `age1pq1` rekeying, and `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` inside the VM. `yixiaoqing` and `yichuang` are `null` placeholders, so `keyFile` stays unset there.
 - [x] `(AI)` Verify `nix build --no-link .#checks.x86_64-linux.dr-recovery` passes end-to-end and evaluate all host toplevels. Passed 2026-12-05. All five toplevel drv paths evaluated.
-- [ ] `(User)` Deploy `yirukou`, `yifuwuqi`, and `yitaishi` so each `sops-install-secrets` loads `/persist/keys/sops/age-pq.key` alongside the legacy key. `yixiaoqing` and `yichuang` stay out of this deploy.
+- [x] `(User)` Deploy `yirukou`, `yifuwuqi`, and `yitaishi` so each `sops-install-secrets` loads `/persist/keys/sops/age-pq.key` alongside the legacy key. `yixiaoqing` and `yichuang` stay out of this deploy. Verified 2026-12-05 21:43–21:44 −03: all three `active`/`success`, manifest `ageKeyFile` is `/persist/keys/sops/age-pq.key`, and `ageSshKeyPaths` still lists the host ssh key.
 
 #### Stage 3d — Rekey `secrets/secrets.yaml` to `age1pq1` & rotate exposed secrets
 
-- [ ] `(User)` As root on `yifuwuqi`: run `nix run .#secrets` (regenerates `.sops.yaml` with `age1pq1...` recipients), then `sops updatekeys -y secrets/secrets.yaml` (decrypts with existing root `SOPS_AGE_KEY` and re-encrypts to `.sops.yaml`'s `age1pq1...` recipients), then `nix run .#secrets` to sync `/persist/keys/sops/secrets.yaml`, and verify decryption via `SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key` (before dropping the old fallback).
-- [ ] `(User)` Sync `/persist/keys/sops/secrets.yaml` (`0600 root:root`, via `nix run .#secrets` on repo hosts or out-of-band copy to `yirukou`) and restart/verify `sops-install-secrets.service` on `yirukou`, `yitaishi`, and `yixiaoqing`.
-- [ ] `(User)` Rotate long-lived SOPS secrets previously committed under classical X25519 (API/tunnel/VPN/deploy tokens + switch `tokens/attic-server-jwt-env` to `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` + fresh `attic-push-token`; keep DB-coupled keys `authelia/storage-encryption-key` and `grafana/secret-key` unless intentionally re-encrypting DB state).
+- [x] `(User)` As root on `yifuwuqi`: run `nix run .#secrets` (regenerates `.sops.yaml` with `age1pq1...` recipients), then `sops updatekeys -y secrets/secrets.yaml` (decrypts with existing root `SOPS_AGE_KEY` and re-encrypts to `.sops.yaml`'s `age1pq1...` recipients), then `nix run .#secrets` to sync `/persist/keys/sops/secrets.yaml`, and verify decryption via `SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key` (before dropping the old fallback). User reported `decrypt-ok` 2026-12-05. `.sops.yaml` has 3 `age1pq1` recipients and 4 classical ones.
+- [x] `(User)` Sync `/persist/keys/sops/secrets.yaml` (`0600 root:root`, via `nix run .#secrets` on repo hosts or out-of-band copy to `yirukou`) and restart/verify `sops-install-secrets.service` on `yirukou`, `yitaishi`, and `yixiaoqing`. `yirukou` restarted 2026-12-05 21:53:16 −03 (`active`/`success`) while `sshKeyPaths` was still set. The 22:23 deploy proved that file does not decrypt with `age-pq.key` alone. `yitaishi` and `yixiaoqing` skipped the same night.
+- [x] `(User)` Rotate long-lived SOPS secrets previously committed under classical X25519 (API/tunnel/VPN/deploy tokens + switch `tokens/attic-server-jwt-env` to `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` + fresh `attic-push-token`; keep DB-coupled keys `authelia/storage-encryption-key` and `grafana/secret-key` unless intentionally re-encrypting DB state). Attic half done 2026-12-05 22:01 −03: HS256 only, new push token, `decrypt-ok`, `atticd` `active`. External API/tunnel/VPN/runner tokens skipped the same night.
 
 #### Stage 3e — Drop classical `ssh-to-age` fallback
 
-- [ ] `(AI)` Remove `sops.age.sshKeyPaths` and root zsh `ssh-to-age` export from `secrets/sops.nix` (export `SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}` for root zsh instead), update `docs/src/services/secrets.md`, and pass `nix build --no-link .#checks.x86_64-linux.dr-recovery`.
-- [ ] `(User)` Deploy all 4 keyed hosts and verify `systemctl is-active sops-install-secrets.service` on each.
+- [x] `(AI)` Remove `sops.age.sshKeyPaths` and root zsh `ssh-to-age` export from `secrets/sops.nix` (export `SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}` for root zsh instead), update `docs/src/services/secrets.md`, and pass `nix build --no-link .#checks.x86_64-linux.dr-recovery`. Keep the SSH fallback on `yitaishi` (pre-rekey file) and `yixiaoqing` (no `agePq` key) until each has the rekeyed file and a pq identity. Done 2026-12-05 for `yifuwuqi`: empty `sshKeyPaths`, root zsh exports `SOPS_AGE_KEY_FILE`, `dr-recovery` passed. The VM encrypts its first ciphertext to the pq recipient because the test hostname is `yifuwuqi`. `yirukou` stays on the SSH fallback after the 22:23 rollback, together with `yitaishi`, `yixiaoqing`, and `yichuang`.
+- [ ] `(User)` On `yirukou`, install the rekeyed `secrets/secrets.yaml` and prove `env -u SOPS_AGE_KEY SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key sops -d /persist/keys/sops/secrets.yaml >/dev/null && echo decrypt-ok`. Then `yirukou` can leave the SSH fallback. `yifuwuqi` can switch with the fallback already removed.
 
 ### Stage 4: SSH Hybrid PQ Authentication & Post-AI Key Isolation (Multi-Stage)
 

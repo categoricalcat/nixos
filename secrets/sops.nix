@@ -7,6 +7,13 @@
 }:
 let
   keys = import ./keys.nix;
+  # The installed secrets file decrypts with age-pq.key alone.
+  # yirukou's copy did not (deploy 2026-12-05 22:23 −03: 0 successful
+  # groups). yitaishi still has the pre-rekey ciphertext. yixiaoqing has
+  # no pq identity. yichuang is not a keyed host. Those keep the SSH key.
+  pqOnly = builtins.elem config.networking.hostName [
+    "yifuwuqi"
+  ];
 in
 {
   config = {
@@ -24,7 +31,12 @@ in
         # Minted hosts only. A null agePq placeholder has no key file, and
         # sops-install-secrets fatals when keyFile is set and missing.
         keyFile = lib.mkIf (builtins.elem config.networking.hostName keys.agePqHosts) keys.paths.sopsAgePqKey;
-        sshKeyPaths = [ keys.paths.sshHostKey ];
+        # An absent value would lose to sops-nix's mkDefault, which imports
+        # the OpenSSH ed25519 host key. The empty list is what drops it.
+        sshKeyPaths = lib.mkMerge [
+          (lib.mkIf pqOnly [ ])
+          (lib.mkIf (!pqOnly) [ keys.paths.sshHostKey ])
+        ];
         generateKey = false;
       };
 
@@ -34,14 +46,21 @@ in
       validateSopsFiles = false;
     };
 
-    # The payload is encrypted to the X25519 recipient from ssh-to-age.
-    # SOPS_AGE_SSH_PRIVATE_KEY_FILE is a different identity (ssh-ed25519) and
-    # cannot decrypt it. Root's zsh, including non-interactive, derives the
-    # matching age key. The host key is 0600 root:root.
-    programs.zsh.shellInit = ''
-      if [ "$(id -u)" = 0 ] && [ -r ${keys.paths.sshHostKey} ]; then
-        export SOPS_AGE_KEY="$(${lib.getExe pkgs.ssh-to-age} -private-key -i ${keys.paths.sshHostKey})"
-      fi
-    '';
+    # SOPS_AGE_SSH_PRIVATE_KEY_FILE is an ssh-ed25519 identity and cannot
+    # decrypt this file. Root zsh on a pq-only host points at age-pq.key.
+    # The others still derive the classical age key from the host SSH key.
+    programs.zsh.shellInit = lib.mkMerge [
+      (lib.mkIf pqOnly ''
+        if [ "$(id -u)" = 0 ] && [ -r ${keys.paths.sopsAgePqKey} ]; then
+          export SOPS_AGE_KEY_FILE=${keys.paths.sopsAgePqKey}
+          unset SOPS_AGE_KEY
+        fi
+      '')
+      (lib.mkIf (!pqOnly) ''
+        if [ "$(id -u)" = 0 ] && [ -r ${keys.paths.sshHostKey} ]; then
+          export SOPS_AGE_KEY="$(${lib.getExe pkgs.ssh-to-age} -private-key -i ${keys.paths.sshHostKey})"
+        fi
+      '')
+    ];
   };
 }

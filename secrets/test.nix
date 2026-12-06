@@ -166,7 +166,10 @@ in
         # /persist/keys/sops exists with the declarative layout from
         # secrets/sops.nix (boot tmpfiles); only the repo copy and rules
         # render inside sync-secrets cannot run here.
-        survivor.succeed(f"sops --encrypt --age {sr} /tmp/secrets-plain.yaml > {sops_yaml}")
+        # Hostname yifuwuqi no longer passes the SSH host key to
+        # sops-install-secrets, so the first ciphertext has to include the
+        # pq recipient minted above.
+        survivor.succeed(f"sops --encrypt --age {sr},{spq} /tmp/secrets-plain.yaml > {sops_yaml}")
         survivor.succeed(f"rm /tmp/secrets-plain.yaml; chmod 0600 {sops_yaml}")
         survivor.succeed("systemctl restart sops-install-secrets.service")
         owner = survivor.succeed(f"stat -c '%U:%G:%a' {secret_path}").strip()

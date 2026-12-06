@@ -79,12 +79,21 @@ Setting `nixBuild.useRemoteBuilders = true` authorizes the registered host as a
 build-mesh client; `modules/distributed-builds.nix` reads its host key from this
 registry.
 
-SOPS decryption is strictly restricted to `root`. The payload is encrypted to
-the X25519 recipient produced by `ssh-to-age`, not to the raw SSH key, so
-`SOPS_AGE_SSH_PRIVATE_KEY_FILE` cannot decrypt it. `secrets/sops.nix` exports
-`SOPS_AGE_KEY` in every root zsh by running `ssh-to-age -private-key` on
-`/persist/keys/ssh/ssh_host_ed25519_key`. `setup-sops` also
-writes that same identity to `/root/.config/sops/age/keys.txt`.
+SOPS decryption is restricted to `root`. The payload is encrypted to age
+recipients, not to the raw SSH key, so `SOPS_AGE_SSH_PRIVATE_KEY_FILE` cannot
+decrypt it. `setup-sops` still writes the classical `ssh-to-age` identity to
+`/root/.config/sops/age/keys.txt`.
+
+`yifuwuqi` has the rekeyed file. Root zsh exports
+`SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key` and unsets `SOPS_AGE_KEY`.
+`sops.age.sshKeyPaths` is empty, so `sops-install-secrets` decrypts with
+`age-pq.key` only.
+
+`yirukou` and `yitaishi` still have a ciphertext that the pq key does not
+open, and `yixiaoqing` has no pq identity. They keep `sops.age.sshKeyPaths`
+on the host SSH key, and root zsh still exports `SOPS_AGE_KEY` from
+`ssh-to-age -private-key` on `/persist/keys/ssh/ssh_host_ed25519_key`.
+`yichuang` is not a keyed host and keeps that SSH fallback.
 
 ## Install Encrypted Payloads
 
@@ -300,7 +309,8 @@ printing decrypted YAML), and finally sync to `/persist/keys/sops/secrets.yaml`:
 nix run .#secrets
 
 # 2. Rekey secrets/secrets.yaml to match .sops.yaml.
-#    A root zsh already has SOPS_AGE_KEY.
+#    On yifuwuqi a root zsh exports SOPS_AGE_KEY_FILE.
+#    On yirukou, yitaishi, and yixiaoqing it exports SOPS_AGE_KEY from the host SSH key.
 sops updatekeys -y secrets/secrets.yaml
 
 # 3. Sync the rekeyed file to /persist/keys/sops/secrets.yaml
@@ -310,8 +320,9 @@ nix run .#secrets
 ## Edit Secrets
 
 Only `root` can decrypt or edit `secrets/secrets.yaml` (`yi` is not an age
-recipient). A root zsh sets `SOPS_AGE_KEY` from the host SSH key, so `sops`
-works without a manual `ssh-to-age` export:
+recipient). On `yifuwuqi`, a root zsh sets `SOPS_AGE_KEY_FILE` to
+`/persist/keys/sops/age-pq.key`. On `yirukou`, `yitaishi`, and `yixiaoqing`,
+a root zsh sets `SOPS_AGE_KEY` from the host SSH key:
 
 ```bash
 # as root (su -) in /home/yi/the.files/nixos
@@ -485,6 +496,8 @@ Before rebooting or rolling out to another host:
   public key in `secrets/keys.nix`.
 - `ssh-to-age -i /persist/keys/ssh/ssh_host_ed25519_key.pub` matches the host
   age recipient in `secrets/keys.nix` and `.sops.yaml`.
+- On `yifuwuqi`, `/persist/keys/sops/age-pq.key` exists (`0600 root:root`)
+  and root zsh exports `SOPS_AGE_KEY_FILE` to it.
 - `/persist/keys/sops/secrets.yaml` exists (`0600 root:root`) on hosts that need it.
 - `/home/yi/.config/sops/age/keys.txt` does **not** exist (`setup-sops` deletes it).
 - `~/.ssh/id_ed25519` has no passphrase (`ssh-keygen -y -P "" -f ~/.ssh/id_ed25519`).
