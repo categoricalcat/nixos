@@ -743,7 +743,8 @@ let
     );
 
   # --- listener-exposure -----------------------------------------------------
-  # Decision 11's disposition table as a closed list: every port a host opens
+  # The closed disposition list of the "Interface-Level Listener Exceptions"
+  # policy (docs/src/networking/sysctl-firewall.md): every port a host opens
   # must be here with the reason it is not an nginx vhost, and every row here
   # must still match a declared port. The table is deliberately hand-written,
   # not derived: deriving it would restate the config and notice nothing, while
@@ -758,9 +759,9 @@ let
         "53" = "systemd-resolved stub: LAN, tailnet and container DNS";
         "139" = "Samba NetBIOS session, no HTTP shape";
         "445" = "Samba SMB, no HTTP shape";
-        "3000" = "workd dev server: Phase 6a residue until it binds loopback";
-        "6006" = "workd dev server: Phase 6a residue until it binds loopback";
-        "24212" = "OpenSSH, the recovery lane (Decision 6)";
+        "3000" = "workd dev server: recorded exception, declines to bind loopback";
+        "6006" = "workd dev server: recorded exception, declines to bind loopback";
+        "24212" = "OpenSSH, the recovery lane independent of nginx";
       };
       udp = {
         "53" = "systemd-resolved stub";
@@ -775,7 +776,7 @@ let
         "443" = "nginx: the gate itself and the public vhosts";
         "853" = "AdGuard DoT/DoQ: DDR advertises it, and it is the resolver hop";
         "3443" = "nginx DNS-only endpoint: AdGuard advertises this exact port via DDR";
-        "24212" = "OpenSSH, the recovery lane (Decision 6)";
+        "24212" = "OpenSSH, the recovery lane independent of nginx";
       };
       udp = {
         "53" = "AdGuard Home";

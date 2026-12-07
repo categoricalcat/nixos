@@ -1,6 +1,6 @@
 # Spec-driven development for the NixOS fleet
 
-Status: Not started. Plan only; no policy, CI, or deployment changes.
+Status: Active — Phase 1 done 2026-12-06: the durable rationale for interface-level listener exceptions and the SSH recovery lane lives in [Sysctl and Firewall](../networking/sysctl-firewall.md) under the stable heading `Interface-Level Listener Exceptions`; `listener-exposure` and the `mtls` `peerPorts` comment reference the policy by name and no retired-plan numbering survives in the tree. Phases 2–3 wait on the ingress refactor pilot.
 
 ## Objective
 
@@ -23,11 +23,13 @@ Make consequential changes reviewable against written acceptance criteria and re
 
 ### 1. Recover durable rationale
 
-- [ ] (AI) Read Decisions 6 and 11 from `git show 8d9a584^:docs/src/plans/inter-host-mtls-plan.md` and reconcile them with current declarations. In [Sysctl and Firewall](../networking/sysctl-firewall.md), explain why interface-level listener exceptions are explicit and why direct SSH remains a recovery path independent of nginx. Point `listener-exposure` at that section and remove the stale decision-number references. Keep exception rows and predicates unchanged; do not copy the port table into prose. Gate: no old references in `listener-exposure`, and the contracts, docs build, and offline links pass:
+- [x] (AI) Read Decisions 6 and 11 from `git show 8d9a584^:docs/src/plans/inter-host-mtls-plan.md` and reconcile them with current declarations. In [Sysctl and Firewall](../networking/sysctl-firewall.md), explain why interface-level listener exceptions are explicit and why direct SSH remains a recovery path independent of nginx. Point `listener-exposure` at that section and remove the stale decision-number references. Keep exception rows and predicates unchanged; do not copy the port table into prose. Gate: no old references in `listener-exposure`, and the contracts, docs build, and offline links pass:
 
   ```sh
   nix build --no-link .#checks.x86_64-linux.{contracts,docs,docs-links}
   ```
+
+  Done 2026-12-06: Decisions 6 and 11 recovered from `8d9a584^:docs/src/plans/inter-host-mtls-plan.md` and reconciled with the live declarations — no contradictions (24212 still the recovery lane on both hosts, 3000/6006 still the recorded `workd` exception, exception rows and predicates unchanged). New `## Interface-Level Listener Exceptions` section in sysctl-firewall.md explains why exceptions are explicit (hand-written closed list vs a derived restatement; both failure directions; trusted-interface port lists enforce nothing) and why direct SSH stays independent of nginx and the mTLS material (`mtls-pki-generate` rides SSH). The `listener-exposure` comment points at the section by name; the two `(Decision 6)` and two `Phase 6a residue` row reasons were rewritten descriptively; the table was not copied into prose. The same cleanup removed the stray `Decision 6` reference in `modules/services/mtls/default.nix`'s `peerPorts` comment (outside `listener-exposure`, same decay). Gate green: `nix fmt -- --fail-on-change` (0 changed), `nix build --no-link .#checks.x86_64-linux.{contracts,docs,docs-links}` — contracts passes fresh eval with the edited table (its drv args are only the pass lines, so its out path is unchanged when the pass set is), docs build and docs-links rebuilt clean, and `rg 'Decision 6|Decision 11|Phase 6a residue'` is clean across `nix/`, `modules/`, `docs/src/networking/`.
 
 ### 2. Pilot on the ingress refactor
 

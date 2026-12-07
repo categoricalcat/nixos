@@ -73,10 +73,11 @@ let
     ++ lib.optionals config.services.vector.enable [ "vector" ];
 
   # Ports the peer may open to `target`, derived once from the registry so the
-  # nftables allowlist below is generated rather than retyped. SSH and
-  # Tailscale are Decision 6 exceptions and are listed here because the table
-  # only logs: an exception that is absent would show up as noise, not as a
-  # break.
+  # nftables allowlist below is generated rather than retyped. SSH (the
+  # recovery lane, independent of nginx and the mTLS material) and Tailscale
+  # transport are deliberate policy exceptions and are listed here because the
+  # table only logs: an exception that is absent would show up as noise, not
+  # as a break.
   peerPorts =
     target:
     let

@@ -176,6 +176,40 @@ configures least-privilege rules for container traffic to the host:
   loopback-published; the remaining published container ports move behind the
   local ingress in Service Security Phase 3.
 
+## Interface-Level Listener Exceptions
+
+Interface-level listener exceptions are explicit by policy: every port a host
+opens on a real interface is a recorded exception with the reason it is not an
+nginx vhost, and everything nginx can front binds loopback or a host address
+behind the local ingress instead — its interface rule is deleted, not
+narrowed. The closed list is the `listenerExceptions` table in
+`nix/checks.nix`, guarded by the `listener-exposure` eval contract, and it is
+deliberately hand-written rather than derived: a derived table would restate
+the firewall and notice nothing, while a closed list fails evaluation in both
+directions — a new interface port with no recorded disposition, and a row
+whose port no longer exists. A port list attached to an interface in
+`trustedInterfaces` is always a finding on the same principle: `nixos-fw`'s
+input chain accepts the whole interface before `input-allow` is consulted, so
+the list reads as a scope and enforces nothing.
+
+What may keep an interface rule at all:
+
+- a non-HTTP protocol nginx cannot front (DNS, DoT/DoQ, SMB/NetBIOS, DHCP,
+  WireGuard transport);
+- direct SSH (`24212`): the recovery lane. SSH must stay reachable when nginx
+  or the mTLS material is broken, because it is the path used to repair them —
+  certificate generation and delivery (`mtls-pki-generate`) ride SSH — so it
+  depends on neither and is never fronted by nginx;
+- the `workd` dev servers (`3000`, `6006`): a recorded exception because the
+  application declines to bind loopback. They are HTTP and could become
+  vhosts, which is exactly why the exception is written down rather than
+  folded into the non-HTTP list; removing them later is a one-line firewall
+  edit plus two table rows, and the contract fails evaluation if either half
+  is done alone.
+
+The per-port dispositions live in the contract's table; this section records
+the policy, not the table.
+
 ## Inter-Host Egress Allowlist
 
 `modules/services/mtls/default.nix` installs an `mtls-peer` table on `yifuwuqi` and
