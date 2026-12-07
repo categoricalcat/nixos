@@ -60,6 +60,9 @@ let
           ctx-size = m.contextLength;
           reasoning = if m.reasoning then "on" else "off";
         }
+        // lib.optionalAttrs (m ? legacyId) {
+          alias = m.legacyId;
+        }
         // lib.optionalAttrs (!m.reasoning) {
           # Disable template thinking explicitly (Gemma 4 ignores `reasoning = off`
           # alone), and leave `reasoning-format` at `auto` so any leaked thought

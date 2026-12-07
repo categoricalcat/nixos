@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Property and failure-mode tests for sillytavern-settings-overlay.sh against
+# Property and failure-mode tests for settings-overlay.sh against
 # the evaluated Nix overlay and upstream default settings.json.
 set -euo pipefail
 
@@ -73,6 +73,12 @@ assert_jq "$target" "initial connectionManager profiles/selectedProfile mismatch
       == ($expected.profiles | map(del(.contextLength, .oaiSettings, .reasoningSettings))))
 EOF
 
+assert_jq "$target" "PaintedFantasy upgrade did not retain the saved profile ID" <<'EOF'
+  [.extension_settings.connectionManager.profiles[]
+    | select(.id == "nix:yitaishi:paintedfantasy-v3-24b-uncensored")
+    | .model] == ["paintedfantasy-v4.1-24b-uncensored"]
+EOF
+
 # 2. Idempotence on default Nix profile: f(f(S)) == f(S).
 assert_idempotent
 
@@ -90,6 +96,7 @@ jq '
   | .oai_settings.custom_model = "user-custom-model"
   | .oai_settings.openai_max_context = 131072
   | .oai_settings.temp_openai = 0.7
+  | .oai_settings.reasoning_effort = "high"
   | .oai_settings.custom_prompt_post_processing = ""
   | .extension_settings.connectionManager.selectedProfile = "user-uuid-1"
   | .extension_settings.connectionManager.profiles += [
@@ -121,12 +128,22 @@ assert_jq "$target" "user state preservation or stale nix profile GC failed" <<'
   and .oai_settings.custom_model == "user-custom-model"
   and .oai_settings.openai_max_context == 131072
   and .oai_settings.temp_openai == 0.7
+  and .oai_settings.reasoning_effort == "high"
   and .oai_settings.custom_prompt_post_processing == ""
   and .extension_settings.connectionManager.selectedProfile == "user-uuid-1"
   and ([.extension_settings.connectionManager.profiles[].id]
       == ([$expected.extension_settings.connectionManager.profiles[].id] + ["user-uuid-1"]))
 EOF
 assert_idempotent
+
+# Manual settings survive either value the UI uses to represent no selection.
+for selection in '""' null; do
+  jq --argjson selection "$selection" \
+    '.extension_settings.connectionManager.selectedProfile = $selection' \
+    "$target" >"${target}.tmp"
+  mv -f "${target}.tmp" "$target"
+  assert_idempotent
+done
 
 # 4a. Every valid nix:* profile stays selected and syncs endpoint, contextLength, and per-model settings.
 while IFS= read -r profile_id; do
@@ -148,6 +165,7 @@ while IFS= read -r profile_id; do
     | .main_api == "openai"
     and .extension_settings.connectionManager.selectedProfile == $expected.id
     and (.oai_settings | contains($expectedOai))
+    and .oai_settings.reasoning_effort == ($expected.oaiSettings.reasoning_effort // "auto")
     and (.power_user.reasoning | contains($expected.reasoningSettings))
 EOF
   assert_idempotent
@@ -167,8 +185,8 @@ assert_jq "$target" "removed nix selectedProfile did not fall back to default or
 EOF
 assert_idempotent
 
-# 5. Corrupted, empty, and non-object JSON fail loudly without modifying target.
-for bad in '{broken json' '' '[1, 2, 3]'; do
+# 5. Settings must be exactly one JSON object. Failure leaves the target unchanged.
+for bad in '{broken json' '' '[1, 2, 3]' $'{}\n{}' $'null\n{}'; do
   printf '%s' "$bad" >"$target"
   if "$overlay_bin" "$target" "$default_file" "$overlay_json" 2>/dev/null; then
     printf 'FAIL: overlay accepted invalid JSON payload (%s)\n' "$bad" >&2

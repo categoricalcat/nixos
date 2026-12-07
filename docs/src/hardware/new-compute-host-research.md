@@ -491,7 +491,7 @@ the SER9 MAX 64 GB (2026-11-10), a direct import exceeds R$ 12.000 above
 | `modules/services/ai/models.nix`                                             | Model ownership uses `targetHost`; Gemma router on `yifuwuqi` is loopback-only                               | B2, E, A′, A                                  | Retarget Gemma to the new host and bind its LAN/Tailscale listener     |
 | `modules/services/ai/llama-cpp.nix`                                          | Presets put every layer on one GPU (`-ngl 99`); there is no per-model CPU expert offload                     | B2, B1, D                                     | Add per-model offload flags in `models.nix` when adopting a ~60 GB MoE |
 | `users/programs/opencode.nix`                                                | Providers are hardcoded for `yifuwuqi` and `yitaishi`                                                        | B2, E, A′, A                                  | Derive providers from `models.nix` + `addresses.nix`                   |
-| `modules/services/ai/sillytavern.nix`                                        | Ports are read from `yifuwuqi`, and the unit `wants = [ "llama-cpp.service" ]` locally                       | B2, E, A′, A                                  | Drop the local unit dependency so UI stays on `yifuwuqi`               |
+| `modules/services/ai/sillytavern/default.nix`                                | Ports are read from `yifuwuqi`, and the unit `wants = [ "llama-cpp.service" ]` locally                       | B2, E, A′, A                                  | Drop the local unit dependency so UI stays on `yifuwuqi`               |
 | `modules/services/nginx/proxy-vhosts.nix`, `modules/services/nginx/edge.nix` | Generated proxy hops target `yifuwuqi`; `sd-cpp.aset.love` to `yitaishi` is hand-written in `nginx/edge.nix` | B1 (none for B2/E/A′)                         | Avoid moving web UIs now; add owner metadata later if web apps migrate |
 | `mc-aset-loveland`                                                           | Sibling flake; Compose is manual; Phase 2 runtime test is pending                                            | B2, E, A′, A                                  | Complete the Phase 2 runtime test, then wire one flake boundary        |
 | Distributed builds (`modules/addresses.nix`)                                 | Hosts with `remoteBuilder = true` receive CPU-heavy builds; `yifuwuqi` catches nighttime fallback builds     | B2, E, A′, A                                  | Set `remoteBuilder = false` on the Minecraft host                      |
@@ -548,7 +548,7 @@ Host facts: DIMM layout from `udevadm info --query=property /sys/devices/virtual
 - `hosts/yifuwuqi/`, `hosts/yitaishi/`
 - `modules/addresses.nix`, `modules/distributed-builds.nix`
 - `modules/services/ai/llama-cpp.nix`, `modules/services/ai/models.nix`,
-  `modules/services/ai/sd-cpp.nix`, `modules/services/ai/sillytavern.nix`
+  `modules/services/ai/sd-cpp.nix`, `modules/services/ai/sillytavern/default.nix`
 - `modules/services/nginx/proxy-vhosts.nix`, `modules/services/nginx/edge.nix`,
   `modules/services/forgejo-runner.nix`
 - `users/programs/opencode.nix`, `users/home/workd.nix`, `ci/build.sh`,

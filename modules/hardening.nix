@@ -22,7 +22,7 @@ let
       "MemoryDenyWriteExecute"
       "SystemCallFilter"
     ];
-    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/reconcile.nix, packages/arr/seerr.nix, modules/services/ai/sillytavern.nix)";
+    why = "Node.js JIT needs writable executable mappings and its fs layer uses @chown (packages/arr/reconcile.nix, packages/arr/seerr.nix, modules/services/ai/sillytavern/default.nix)";
   };
   agentMinus = {
     minus = [

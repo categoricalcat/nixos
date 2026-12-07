@@ -1072,7 +1072,7 @@ in
               ];
             }
             ''
-              bash ${../modules/services/ai/sillytavern-settings-overlay-test.sh} \
+              bash ${../modules/services/ai/sillytavern/settings-overlay-test.sh} \
                 ${lib.getExe settingsOverlay.package} \
                 ${stDefaultSettings} \
                 ${settingsOverlay.file}
@@ -1080,16 +1080,20 @@ in
             '';
 
         sillytavern-theme-font =
+          let
+            inherit (self.nixosConfigurations.yifuwuqi.config.yi.services.sillytavern) themeFont;
+          in
           pkgs.runCommand "check-sillytavern-theme-font"
             {
               nativeBuildInputs = [
                 pkgs.diffutils
-                pkgs.gnugrep
+                pkgs.gawk
               ];
             }
             ''
-              bash ${../modules/services/ai/sillytavern-theme-font-test.sh} \
-                ${lib.getExe self.nixosConfigurations.yifuwuqi.config.yi.services.sillytavern.themeFont.package}
+              bash ${../modules/services/ai/sillytavern/theme-font-test.sh} \
+                ${lib.getExe themeFont.package} \
+                ${themeFont.file}
               touch "$out"
             '';
 

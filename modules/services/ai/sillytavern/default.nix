@@ -8,7 +8,7 @@
 }:
 
 let
-  ai = import ./models.nix { inherit lib; };
+  ai = import ../models.nix { inherit lib; };
   yamlFormat = pkgs.formats.yaml { };
   jsonFormat = pkgs.formats.json { };
 
@@ -47,9 +47,8 @@ let
       promptPostProcessing = "merge";
       reasoningTemplate = "Blank";
     };
-    "paintedfantasy-v3-24b-uncensored" = {
-      # PaintedFantasy v3 baseline; its DPO directly targets repetition, so
-      # start without extra penalties.
+    "paintedfantasy-v4.1-24b-uncensored" = {
+      # Hold the v3 samplers steady when comparing v4.1's repetition changes.
       temperature = 0.75;
       topP = 0.95;
       topK = 0;
@@ -101,6 +100,9 @@ let
     ) "yi.services.sillytavern: model '${model}' has no SillyTavern preset.";
     modelPresets.${model};
   presetNameFor = model: "Nix - ${model}";
+  profileIdFor =
+    hostName: model: modelCfg:
+    "nix:${hostName}:${modelCfg.legacyId or model}";
   maxTokensFor = modelCfg: if modelCfg.reasoning then 16384 else 4096;
 
   configuredModels = map (
@@ -130,20 +132,16 @@ let
       ]
     );
 
-  mkSharedOaiConfig =
-    modelCfg: spec:
-    {
-      max_context_unlocked = true;
-      openai_max_tokens = maxTokensFor modelCfg;
-      stream_openai = true;
-      show_thoughts = modelCfg.reasoning;
-      custom_include_body = formatCustomIncludeBody spec;
-      custom_prompt_post_processing = spec.promptPostProcessing;
-      media_inlining = false;
-    }
-    // lib.optionalAttrs (modelCfg ? reasoningEffort) {
-      reasoning_effort = modelCfg.reasoningEffort;
-    };
+  mkSharedOaiConfig = modelCfg: spec: {
+    max_context_unlocked = true;
+    openai_max_tokens = maxTokensFor modelCfg;
+    stream_openai = true;
+    show_thoughts = modelCfg.reasoning;
+    reasoning_effort = modelCfg.reasoningEffort or "auto";
+    custom_include_body = formatCustomIncludeBody spec;
+    custom_prompt_post_processing = spec.promptPostProcessing;
+    media_inlining = false;
+  };
 
   mkOaiSettings =
     model: modelCfg: spec:
@@ -177,7 +175,7 @@ let
     };
 
   profiles = map (entry: {
-    id = "nix:${entry.hostName}:${entry.model}";
+    id = profileIdFor entry.hostName entry.model entry.modelCfg;
     mode = "cc";
     name = "${entry.hostName} / ${entry.model}";
     api = "custom";
@@ -193,12 +191,18 @@ let
     exclude = [ ];
   }) configuredModels;
 
-  presetFiles = map (entry: {
-    name = entry.presetName;
-    file = jsonFormat.generate "sillytavern-oai-preset-${entry.model}.json" (
-      mkOaiPreset entry.modelCfg entry.spec
-    );
-  }) configuredModels;
+  presetFiles = lib.concatMap (
+    entry:
+    let
+      file = jsonFormat.generate "sillytavern-oai-preset-${entry.model}.json" (
+        mkOaiPreset entry.modelCfg entry.spec
+      );
+    in
+    map (name: { inherit name file; }) (
+      [ entry.presetName ]
+      ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId)
+    )
+  ) configuredModels;
 
   sdEntries = entriesForService "sd-cpp" (
     hostName: endpoint:
@@ -219,7 +223,7 @@ let
   );
 
   defaultModel = ai.defaultModels.sillytavern;
-  defaultProfileId = "nix:${defaultModel.targetHost}:${defaultModel.name}";
+  defaultProfileId = profileIdFor defaultModel.targetHost defaultModel.name defaultModel;
   defaultProfile = lib.findFirst (p: p.id == defaultProfileId) null profiles;
   defaultSpec = specFor defaultModel.name;
 
@@ -244,12 +248,12 @@ let
       pkgs.coreutils
       pkgs.jq
     ];
-    text = builtins.readFile ./sillytavern-settings-overlay.sh;
+    text = builtins.readFile ./settings-overlay.sh;
   };
 
   # Bundled Noto Sans has no CJK, so Chinese falls back to another face.
   # These four files are the text faces in maple-mono.NF-CN-unhinted.
-  mapleMono = (import ../../theme-assets.nix { inherit pkgs; }).fonts.mapleMono;
+  mapleMono = (import ../../../theme-assets.nix { inherit pkgs; }).fonts.mapleMono;
   themeFontCss = pkgs.writeText "sillytavern-theme-font.css" (
     ''
       /* nix-theme-font:start */
@@ -305,7 +309,7 @@ let
       pkgs.coreutils
       pkgs.gawk
     ];
-    text = builtins.readFile ./sillytavern-theme-font.sh;
+    text = builtins.readFile ./theme-font.sh;
   };
 
   configYaml = yamlFormat.generate "sillytavern-config.yaml" cfg.config;

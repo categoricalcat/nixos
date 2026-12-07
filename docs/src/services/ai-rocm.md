@@ -26,7 +26,7 @@ ______________________________________________________________________
 │                     yitaishi (24 GiB Workstation)                       │
 │  AMD Ryzen 7 7700X · Radeon RX 7900 XTX (24 GiB GDDR6 · gfx1100)        │
 │  llama-cpp.service (Vulkan RADV · 127.0.0.1,100.69.0.4:11436 · max 1)   │
-│   ├─ paintedfantasy-v3-24b       (Q4_K_M    · 64k ctx · thinking off)   │
+│   ├─ paintedfantasy-v4.1-24b     (Q4_K_M    · 64k ctx · thinking off)   │
 │   └─ smaug-27b-uncensored        (Q4_K_M    · 96k ctx · thinking on)   │
 │  sd-cpp.service (Vulkan RADV · 0.0.0.0:11437 · tailscale0 + localhost)  │
 │   └─ chroma1-hd                  (Q8_0 · 1024x1024 · --offload-to-cpu)  │
@@ -49,13 +49,13 @@ ______________________________________________________________________
 
 `models.nix` declares two hardware-sized uncensored LLM models per host (one reasoning/tool model and one roleplay model) plus the uncensored `chroma1-hd` diffusion model on `yitaishi`:
 
-| Model ID                           | Target Host | Port    | Context / Resolution | Quantization | Source Repository                                     | Notes                      |
-| ---------------------------------- | ----------- | ------- | -------------------- | ------------ | ----------------------------------------------------- | -------------------------- |
-| `ornith-1.5-9b-uncensored`         | `yifuwuqi`  | `11436` | `65536`              | `Q6_K`       | `bowmanslayer/Ornith-1.5-9B-Uncensored-GGUF`          | Tools: Yes, Reasoning: Yes |
-| `starry-ocean-12b-uncensored`      | `yifuwuqi`  | `11436` | `32768`              | `i1-Q6_K`    | `mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF`    | Tools: No, Reasoning: No   |
-| `paintedfantasy-v3-24b-uncensored` | `yitaishi`  | `11436` | `65536`              | `Q4_K_M`     | `bartowski/zerofata_MS3.2-PaintedFantasy-v3-24B-GGUF` | Tools: No, Reasoning: No   |
-| `smaug-27b-uncensored`             | `yitaishi`  | `11436` | `98304`              | `Q4_K_M`     | `abacusai/Smaug-Uncensored-GGUF`                      | Tools: Yes, Reasoning: Yes |
-| `chroma1-hd`                       | `yitaishi`  | `11437` | `1024x1024`          | `Q8_0`       | `silveroxides/Chroma1-HD-GGUF`                        | Uncensored 8.9B Flux DiT   |
+| Model ID                             | Target Host | Port    | Context / Resolution | Quantization | Source Repository                                  | Notes                      |
+| ------------------------------------ | ----------- | ------- | -------------------- | ------------ | -------------------------------------------------- | -------------------------- |
+| `ornith-1.5-9b-uncensored`           | `yifuwuqi`  | `11436` | `65536`              | `Q6_K`       | `bowmanslayer/Ornith-1.5-9B-Uncensored-GGUF`       | Tools: Yes, Reasoning: Yes |
+| `starry-ocean-12b-uncensored`        | `yifuwuqi`  | `11436` | `32768`              | `i1-Q6_K`    | `mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF` | Tools: No, Reasoning: No   |
+| `paintedfantasy-v4.1-24b-uncensored` | `yitaishi`  | `11436` | `65536`              | `Q4_K_M`     | `zerofata/MS3.2-PaintedFantasy-v4.1-24B-GGUF`      | Tools: No, Reasoning: No   |
+| `smaug-27b-uncensored`               | `yitaishi`  | `11436` | `98304`              | `Q4_K_M`     | `abacusai/Smaug-Uncensored-GGUF`                   | Tools: Yes, Reasoning: Yes |
+| `chroma1-hd`                         | `yitaishi`  | `11437` | `1024x1024`          | `Q8_0`       | `silveroxides/Chroma1-HD-GGUF`                     | Uncensored 8.9B Flux DiT   |
 
 ______________________________________________________________________
 
@@ -71,13 +71,13 @@ ______________________________________________________________________
 
 ## 5. AI Client Ecosystem & Web Interfaces
 
-### 5.1 SillyTavern Companion (`modules/services/ai/sillytavern.nix`)
+### 5.1 SillyTavern Companion (`modules/services/ai/sillytavern/default.nix`)
 
 - **Domain**: `https://sillytavern.aset.love` (proxied to loopback port `24000` via local ingress).
 - **Security & Isolation**: Dedicated non-root user `sillytavern` under strict systemd hardening, `StateDirectoryMode = "0700"`, `UMask = "0077"`, `0700` data directory permissions, `0600` config/settings, loopback-only (`listen = false`), host validation restricted to `sillytavern.aset.love` plus IP/localhost requests, single passwordless `default-user` (`enableUserAccounts = false`), and `minLogLevel = 1` (`INFO`) so prompt/reply debug payloads never reach journald or Loki.
 - **Declarative Config & Profiles**: Ordered after `llama-cpp.service`. `config.yaml` is generated via `pkgs.formats.yaml` (with `hostWhitelist.enabled = true`, `hostWhitelist.hosts = [ "sillytavern.aset.love" ]`, `hostWhitelist.scan = false`, `browserLaunch.enabled = false`, `extensions.autoUpdate = false`; SillyTavern populates omitted upstream defaults from `default/config.yaml` on startup), `OpenAI Settings/Nix - <model>.json` seeds per-model presets (omitting mutable `prompts`/`prompt_order`), and `settings.json` receives an idempotent startup overlay derived directly from `models.nix` and `hosts.nix`:
   - **Default Active Chat Profile**: `yifuwuqi / starry-ocean-12b-uncensored` (`http://127.0.0.1:11436/v1`, `chat_completion_source = "custom"`, `openai_max_context = 32768`, `openai_max_tokens = 4096`, `temp_openai = 0.9`, `top_p_openai = 1`, `min_p = 0.05` + `top_k = 0` in `custom_include_body`, `custom_prompt_post_processing = "merge"`, `preset_settings_openai = "Nix - starry-ocean-12b-uncensored"`, `bind_preset_to_connection = true`, `media_inlining = false` since local LLMs have `--no-mmproj`, `power_user.reasoning.auto_parse = true`).
-  - **Connection Manager (`nix:*`)**: Exposes all four uncensored LLM profiles (`nix:yifuwuqi:ornith-1.5-9b-uncensored`, `nix:yifuwuqi:starry-ocean-12b-uncensored`, `nix:yitaishi:paintedfantasy-v3-24b-uncensored`, and `nix:yitaishi:smaug-27b-uncensored`), switching per-model OpenAI presets (`Nix - <model>`), context lengths, samplers/DRY, output caps (`16384` tokens on reasoning models vs `4096` on non-reasoning), `prompt-post-processing` (`merge` vs `semi_tools`), and `reasoning-template` (`Blank` vs `Think XML`) while preserving user-created profiles and unrelated UI state. Smaug inherits its supported `reasoning_effort = "xhigh"` from `models.nix`; Ornith receives no unsupported effort value.
+  - **Connection Manager (`nix:*`)**: Exposes all four uncensored LLM profiles (`nix:yifuwuqi:ornith-1.5-9b-uncensored`, `nix:yifuwuqi:starry-ocean-12b-uncensored`, `nix:yitaishi:paintedfantasy-v3-24b-uncensored`, and `nix:yitaishi:smaug-27b-uncensored`), switching per-model OpenAI presets (`Nix - <model>`), context lengths, samplers/DRY, output caps (`16384` tokens on reasoning models vs `4096` on non-reasoning), `prompt-post-processing` (`merge` vs `semi_tools`), and `reasoning-template` (`Blank` vs `Think XML`). User-created profiles and explicit no-profile selections are preserved on restart. PaintedFantasy serves v4.1 and keeps the v3 profile ID, preset name, and API alias for saved connections. Smaug uses `reasoning_effort = "xhigh"`; other managed profiles reset that UI setting to `auto`.
   - **Image Generation (`sdcpp`)**: Preconfigured for `chroma1-hd` on `http://100.69.0.4:11437` (`sampler = "euler"`, `scale = 3.5`, `steps = 20`, `1024x1024`, `refine_mode = true` prompt editing).
   - **UI font**: `data/_css/user.css` sets `--mainFontFamily` and `--monoFontFamily` to the theme face Maple Mono NF CN. Bundled Noto Sans has no CJK, so Chinese was falling back to a different face. The local ingress serves Regular, Italic, Bold, and Bold Italic from that font package at `/theme-fonts/`; `local()` uses the installed face and skips the download. Other lines in `user.css` are kept across restarts.
 
@@ -119,7 +119,7 @@ ______________________________________________________________________
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sd-cpp.nix`
 - `modules/services/ai/models.nix`
-- `modules/services/ai/sillytavern.nix`
+- `modules/services/ai/sillytavern/`
 - `modules/services/opencode.nix`
 - `modules/services/dsh/default.nix`
 - `users/home/mcp.nix`

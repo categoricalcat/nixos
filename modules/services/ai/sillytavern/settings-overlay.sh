@@ -16,7 +16,7 @@ target_dir="$(dirname "$target")"
 install -d -m 0700 "$target_dir"
 
 if [ -e "$target" ]; then
-  if ! jq -e 'type == "object"' "$target" >/dev/null 2>&1; then
+  if ! jq -se 'length == 1 and (.[0] | type == "object")' "$target" >/dev/null 2>&1; then
     printf 'sillytavern-settings-overlay: refusing to overwrite invalid JSON object in %s\n' "$target" >&2
     exit 1
   fi
@@ -54,12 +54,16 @@ jq --slurpfile overlay "$overlay_file" --argjson is_initial "$is_initial" '
   | ($o.extension_settings.connectionManager.profiles // []) as $rawNixProfiles
   | ($rawNixProfiles | map(del(.contextLength, .oaiSettings, .reasoningSettings))) as $nixProfiles
   | ($o.extension_settings.connectionManager.selectedProfile // null) as $defaultSelected
-  | ((.extension_settings.connectionManager.profiles // [])
+  | (.extension_settings.connectionManager // {}) as $connectionManager
+  | (($connectionManager.profiles // [])
       | map(select(((.id? // "") | tostring | startswith("nix:")) | not))) as $userProfiles
   | ($nixProfiles + $userProfiles) as $nextProfiles
-  | ($nextProfiles | map(.id)) as $validIds
-  | (.extension_settings.connectionManager.selectedProfile // null) as $currentSelected
-  | (if ($currentSelected != null and $currentSelected != "" and (($validIds | index($currentSelected)) != null)) then
+  | $connectionManager.selectedProfile as $currentSelected
+  | (if $is_initial then
+       $defaultSelected
+     elif ($connectionManager | has("selectedProfile")) and ($currentSelected == null or $currentSelected == "") then
+       $currentSelected
+     elif ($currentSelected | type) == "string" and any($nextProfiles[]; .id == $currentSelected) then
        $currentSelected
      else
        $defaultSelected

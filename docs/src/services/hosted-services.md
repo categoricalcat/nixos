@@ -61,11 +61,11 @@ Runs 5 coordinated OCI containers under Podman across two network segments:
   1. `firecrawl-playwright`: Headless browser automation service (`MAX_CONCURRENT_PAGES = 10`).
   1. `firecrawl`: Core API daemon, integrated directly with local SearXNG as its search provider. Published on `127.0.0.1:24002` only — podman forwards published ports by DNAT and the host firewall accepts every DNAT'd connection, so the per-interface allowlists never cover a published port and the publish address itself carries the loopback restriction. Runs a single NuQ worker (`NUQ_WORKER_COUNT = 1`): `/v2/scrape` and `/v2/map` run inside the API process, the workers serve only the crawl and batch endpoints, and one worker keeps those alive one job at a time while freeing ~970 MiB against the default five.
 
-### 2.5 SillyTavern Companion UI (`modules/services/ai/sillytavern.nix`)
+### 2.5 SillyTavern Companion UI (`modules/services/ai/sillytavern/default.nix`)
 
 - **Web UI**: Bound to loopback (`listen = false`, `whitelistMode = false`) behind the local ingress and proxied to `https://sillytavern.aset.love` with `hostWhitelist` pinned to `sillytavern.aset.love` and `minLogLevel = 1` (`INFO`) to keep prompt/reply debug payloads out of journald/Loki.
 - **Security Context**: Dedicated non-root user `sillytavern` with strict systemd filesystem isolation (`ProtectSystem = strict`, `ProtectHome = true`, `PrivateDevices = true`, `PrivateTmp = true`, `StateDirectoryMode = "0700"`, `UMask = "0077"`, `0700` data dir, `0600` config/settings).
-- **Inference Integration**: Ordered after the local `llama-cpp.service` Vulkan router; a `pkgs.formats.yaml` `config.yaml` + an idempotent startup `settings.json` overlay derived from `models.nix` and `hosts.nix` provision all four uncensored LLM Connection Manager profiles (`yifuwuqi / ornith-1.5-9b-uncensored`, `yifuwuqi / starry-ocean-12b-uncensored` default at `http://127.0.0.1:11436/v1`, `yitaishi / paintedfantasy-v3-24b-uncensored`, and `yitaishi / smaug-27b-uncensored` at `http://100.69.0.4:11436/v1`, `media_inlining = false`) and `yitaishi` `sdcpp` (`http://100.69.0.4:11437`, `chroma1-hd`).
+- **Inference Integration**: Ordered after the local `llama-cpp.service` Vulkan router; a `pkgs.formats.yaml` `config.yaml` + an idempotent startup `settings.json` overlay derived from `models.nix` and `hosts.nix` provision all four uncensored LLM Connection Manager profiles (`yifuwuqi / ornith-1.5-9b-uncensored`, `yifuwuqi / starry-ocean-12b-uncensored` default at `http://127.0.0.1:11436/v1`, `yitaishi / paintedfantasy-v4.1-24b-uncensored`, and `yitaishi / smaug-27b-uncensored` at `http://100.69.0.4:11436/v1`, `media_inlining = false`) and `yitaishi` `sdcpp` (`http://100.69.0.4:11437`, `chroma1-hd`).
 
 ### 2.6 Cockpit System Manager (`modules/services/cockpit.nix`)
 
@@ -103,7 +103,7 @@ ______________________________________________________________________
 - `modules/services/searxng/`
 - `modules/services/valkey.nix`
 - `modules/services/firecrawl.nix`
-- `modules/services/ai/sillytavern.nix`
+- `modules/services/ai/sillytavern/`
 - `modules/services/cockpit.nix`
 - `modules/services/webdav.nix`
 - `hosts/yifuwuqi/services.nix`

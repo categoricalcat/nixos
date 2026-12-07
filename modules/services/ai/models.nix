@@ -11,7 +11,7 @@
 #     -> Smaug 27B (~15.41 GiB Q4_K_M weights, 16547400512 B + ~3.2 GB 96k KV
 #        cache via its 16 full-attention layers; 48 DeltaNet layers stay
 #        constant, and this quant preserves ~0.94 GiB more VRAM headroom)
-#     -> PaintedFantasy v3 24B (~13.35 GiB Q4_K_M weights, 14333914432 B +
+#     -> PaintedFantasy v4.1 24B (~13.35 GiB Q4_K_M weights, 14333910272 B +
 #        ~5.31 GiB 64k KV cache via its 40 full-attention layers; 96k KV would
 #        take ~7.97 GiB and exceed 24 GiB VRAM once compute buffers and the
 #        ~2 GiB idle desktop are counted)
@@ -53,16 +53,16 @@ let
       };
     };
 
-    "paintedfantasy-v3-24b-uncensored" = {
+    "paintedfantasy-v4.1-24b-uncensored" = {
       targetHost = "yitaishi";
-      # Magistral-Small-2509 RP/ERP tune: 31M-token SFT plus DPO targeting
-      # repetition, parroting, misgendering and roleplay logic failures.
+      # Preserve saved SillyTavern profile selections and direct API callers.
+      legacyId = "paintedfantasy-v3-24b-uncensored";
       tools = false;
       reasoning = false;
       reasoningBudget = 0;
       contextLength = 65536;
       llamaCpp = {
-        hfRepo = "bartowski/zerofata_MS3.2-PaintedFantasy-v3-24B-GGUF";
+        hfRepo = "zerofata/MS3.2-PaintedFantasy-v4.1-24B-GGUF";
         quant = "Q4_K_M";
       };
     };

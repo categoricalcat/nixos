@@ -11,8 +11,6 @@ fi
 target="$1"
 block="$2"
 target_dir="$(dirname "$target")"
-start='/* nix-theme:start */'
-end='/* nix-theme:end */'
 
 tmp_file=""
 cleanup() {
@@ -29,11 +27,25 @@ chmod 0600 "$tmp_file"
 {
   cat "$block"
   if [ -f "$target" ]; then
-    awk -v start="$start" -v end="$end" '
-      $0 == start { skip = 1; next }
-      $0 == end { skip = 0; next }
-      skip != 1 { print }
-    ' "$target"
+    # The generated block's first and last lines define its delimiters.
+    awk '
+      ARGIND == 1 {
+        if (FNR == 1) start = $0
+        end = $0
+        next
+      }
+      $0 == start {
+        if (skip) exit 1
+        skip = 1
+        next
+      }
+      skip && $0 == end { skip = 0; next }
+      !skip
+      END { if (skip) exit 1 }
+    ' "$block" "$target" || {
+      printf 'sillytavern-theme-font: refusing to replace an incomplete block in %s\n' "$target" >&2
+      exit 1
+    }
   else
     printf '/* Put custom styles here. */\n'
   fi

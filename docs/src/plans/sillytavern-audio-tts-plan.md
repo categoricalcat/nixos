@@ -10,7 +10,7 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 
 - **LLM & image topology** (`modules/services/ai/models.nix`, `modules/services/ai/llama-cpp.nix`, `modules/services/ai/sd-cpp.nix`):
   - `yifuwuqi` (Radeon 680M APU) serves `ornith-1.5-9b-uncensored` and `starry-ocean-12b-uncensored` via a `llama-server` router (`--models-max 1`).
-  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `smaug-27b-uncensored` (`Q4_K_M`, 96k) and `paintedfantasy-v3-24b-uncensored` (`Q4_K_M`, 64k) via a `llama-server` router (`--models-max 1`), plus `chroma1-hd` via `sd-server`.
+  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `smaug-27b-uncensored` (`Q4_K_M`, 96k) and `paintedfantasy-v4.1-24b-uncensored` (`Q4_K_M`, 64k) via a `llama-server` router (`--models-max 1`), plus `chroma1-hd` via `sd-server`.
   - `llama-cpp.nix` is single-instance: one router unit, one presets file. A second model added there would share `--models-max 1` and evict the chat model.
   - `sd-cpp.nix` is the precedent for a narrowed tailnet listener: `listenAddress` is the tailnet address, `IPAddressAllow` is `localhost` plus `allowedClients`, and weights are fetched by a separate `sd-cpp-fetch` unit so the serving unit can carry an address filter.
 - **SillyTavern TTS extension** (`pkgs.sillytavern` `1.19.1`, `public/scripts/extensions/tts/`):
@@ -27,14 +27,14 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 1. **Own `llama-server` instance, not the router.** Orpheus runs in its own unit on its own port with a small context, so narrating a line never evicts the chat model. It lives in a new `modules/services/ai/orpheus-tts.nix` alongside the decoder unit rather than generalising `llama-cpp.nix` to multiple instances (one consumer does not justify the abstraction).
 1. **SillyTavern reaches it through `OpenAI Compatible`.** The provider endpoint is the decoder's tailnet address; `yifuwuqi` is the only client, so the decoder's `IPAddressAllow` is `localhost` plus `yifuwuqi`'s tailnet address, mirroring `sd-cpp`'s `allowedClients`. No public vhost and no firewall rule (`tailscale0` is trusted on `yitaishi`; `listener-exposure` stays unchanged).
 1. **Narrate quoted dialogue only, off by default.** `narrate_quoted_only = true`, `skip_codeblocks = true`, `skip_tags = true`, `pass_asterisks = false`, `enabled = false`. Off by default because the engine depends on `yitaishi` being up; the user toggles it per session.
-1. **Preserve user `voiceMap` assignments.** Nix never emits `voiceMap`; `sillytavern-settings-overlay-test.sh` asserts that existing `extension_settings.tts.<Provider>.voiceMap` entries survive the overlay unchanged and that the overlay stays idempotent ($f(f(S)) = f(S)$).
+1. **Preserve user `voiceMap` assignments.** Nix never emits `voiceMap`. The overlay must preserve existing `extension_settings.tts.<Provider>.voiceMap` entries and remain idempotent ($f(f(S)) = f(S)$).
 
 ## Phases
 
 ### Phase 1 — Declarative SillyTavern TTS overlay and `voiceMap` invariant
 
-- Add `extension_settings.tts` defaults to `modules/services/ai/sillytavern.nix`: `currentProvider = "OpenAI Compatible"`, the Decision 4 filters, and the provider endpoint/model/default voice (endpoint from the registry entry added in Phase 2).
-- Extend `modules/services/ai/sillytavern-settings-overlay-test.sh` with a fixture carrying a user `voiceMap`, asserting preservation and idempotence.
+- Add `extension_settings.tts` defaults to `modules/services/ai/sillytavern/default.nix`: `currentProvider = "OpenAI Compatible"`, the Decision 4 filters, and the provider endpoint/model/default voice (endpoint from the registry entry added in Phase 2).
+- Extend `modules/services/ai/sillytavern/settings-overlay-test.sh` with a fixture carrying a user `voiceMap`, asserting preservation and idempotence.
 
 ### Phase 2 — Orpheus TTS module on `yitaishi`
 

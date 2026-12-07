@@ -47,7 +47,7 @@
     ../../modules/services/jellyfin.nix
     ../../modules/services/pinepods.nix
     ../../modules/services/homepage.nix
-    ../../modules/services/ai/sillytavern.nix
+    ../../modules/services/ai/sillytavern
     ../../modules/services/authelia.nix
   ];
 
