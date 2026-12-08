@@ -1061,21 +1061,38 @@ in
         sillytavern-settings-overlay =
           let
             yifuwuqiSt = self.nixosConfigurations.yifuwuqi;
-            stDefaultSettings = "${yifuwuqiSt.pkgs.sillytavern}/lib/node_modules/sillytavern/default/content/settings.json";
-            inherit (yifuwuqiSt.config.yi.services.sillytavern) settingsOverlay;
+            inherit (yifuwuqiSt.config.yi.services.sillytavern) package settingsOverlay;
+            baseline = yifuwuqiSt.extendModules {
+              modules = [ { yi.services.sillytavern.presetBase = lib.mkForce null; } ];
+            };
+            inherit (baseline.config.yi.services.sillytavern.settingsOverlay) presets;
+            stRoot = "${package}/lib/node_modules/sillytavern";
+            stDefaultSettings = "${stRoot}/default/content/settings.json";
+            stTests = ../modules/services/ai/sillytavern;
           in
           pkgs.runCommand "check-sillytavern-settings-overlay"
             {
+              inherit (yifuwuqiSt.config.systemd.services.sillytavern.environment)
+                YI_SILLYTAVERN_LLAMA_ROUTES
+                ;
               nativeBuildInputs = [
                 pkgs.diffutils
                 pkgs.jq
+                pkgs.nodejs
               ];
             }
             ''
-              bash ${../modules/services/ai/sillytavern/settings-overlay-test.sh} \
-                ${lib.getExe settingsOverlay.package} \
-                ${stDefaultSettings} \
-                ${settingsOverlay.file}
+              for overlay in ${settingsOverlay.file} ${baseline.config.yi.services.sillytavern.settingsOverlay.file}; do
+                bash ${stTests + "/settings-overlay-test.sh"} \
+                  ${lib.getExe settingsOverlay.package} ${stDefaultSettings} "$overlay"
+              done
+              bash ${stTests + "/community-preset-test.sh"} \
+                ${stTests + "/community-preset.jq"} ${settingsOverlay.communityBase} \
+                ${settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
+              node ${stTests + "/logit-bias-test.mjs"} ${stRoot} ${
+                (pkgs.formats.yaml { }).generate "sillytavern-check-config.yaml"
+                  yifuwuqiSt.config.yi.services.sillytavern.config
+              } ${settingsOverlay.file}
               touch "$out"
             '';
 

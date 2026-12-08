@@ -98,6 +98,10 @@ jq '
   | .oai_settings.temp_openai = 0.7
   | .oai_settings.reasoning_effort = "high"
   | .oai_settings.custom_prompt_post_processing = ""
+  | .oai_settings.prompts = [{identifier: "user-prompt"}]
+  | .oai_settings.prompt_order = [{character_id: 1, order: []}]
+  | .oai_settings.bias_preset_selected = "User bias"
+  | .oai_settings.bias_presets["User bias"] = [{id: "user-bias", text: "word", value: 1}]
   | .extension_settings.connectionManager.selectedProfile = "user-uuid-1"
   | .extension_settings.connectionManager.profiles += [
       { id: "nix:yifuwuqi:gemma-4-12b", name: "stale-censored", mode: "cc" },
@@ -105,8 +109,10 @@ jq '
     ]
 ' "$target" >"${target}.tmp"
 mv -f "${target}.tmp" "$target"
+jq -S '.oai_settings' "$target" >"$work_dir/user-oai.json"
 
 "$overlay_bin" "$target" "$default_file" "$overlay_json"
+diff -u "$work_dir/user-oai.json" <(jq -S '.oai_settings' "$target")
 
 assert_jq "$target" "user state preservation or stale nix profile GC failed" <<'EOF'
   ($overlay[0]) as $expected
@@ -142,6 +148,8 @@ for selection in '""' null; do
     '.extension_settings.connectionManager.selectedProfile = $selection' \
     "$target" >"${target}.tmp"
   mv -f "${target}.tmp" "$target"
+  "$overlay_bin" "$target" "$default_file" "$overlay_json"
+  diff -u "$work_dir/user-oai.json" <(jq -S '.oai_settings' "$target")
   assert_idempotent
 done
 
@@ -154,6 +162,7 @@ while IFS= read -r profile_id; do
   "$overlay_bin" "$target" "$default_file" "$overlay_json"
   assert_jq "$target" "valid user-selected nix profile (${profile_id}) did not sync endpoint/context/preset/reasoning settings" <<'EOF'
     .extension_settings.connectionManager.selectedProfile as $selected
+    | $overlay[0].oai_settings as $common
     | ($overlay[0].extension_settings.connectionManager.profiles
         | first(.[] | select(.id == $selected))) as $expected
     | ($expected.oaiSettings + {
@@ -165,6 +174,14 @@ while IFS= read -r profile_id; do
     | .main_api == "openai"
     and .extension_settings.connectionManager.selectedProfile == $expected.id
     and (.oai_settings | contains($expectedOai))
+    and (if ($common | has("prompts")) then
+      .oai_settings.prompts == $common.prompts
+      and .oai_settings.prompt_order == $common.prompt_order
+      and .oai_settings.bias_preset_selected == $common.bias_preset_selected
+      and .oai_settings.bias_presets[$common.bias_preset_selected] == $common.bias_presets[$common.bias_preset_selected]
+    else true end)
+    and .oai_settings.bias_presets["User bias"] == [{id: "user-bias", text: "word", value: 1}]
+    and .oai_settings.bias_presets["Default (none)"] == $defaults[0].oai_settings.bias_presets["Default (none)"]
     and .oai_settings.reasoning_effort == ($expected.oaiSettings.reasoning_effort // "auto")
     and (.power_user.reasoning | contains($expected.reasoningSettings))
 EOF

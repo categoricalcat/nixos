@@ -1,0 +1,10 @@
+{
+  "display_name": "Nix llama.cpp logit bias",
+  "loading_order": 100,
+  "requires": [],
+  "js": "index.js",
+  "version": "1.0.0",
+  "hooks": {
+    "activate": "init"
+  }
+}

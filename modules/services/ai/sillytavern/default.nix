@@ -13,7 +13,8 @@ let
   jsonFormat = pkgs.formats.json { };
 
   cfg = config.yi.services.sillytavern;
-  stRoot = "${pkgs.sillytavern}/lib/node_modules/sillytavern";
+  stPackagePath = "lib/node_modules/sillytavern";
+  stRoot = "${cfg.package}/${stPackagePath}";
   yifuwuqiSt = allAddresses.hosts.yifuwuqi.services.sillytavern;
   stateDir = "/var/lib/SillyTavern";
   dataDir = "${stateDir}/data";
@@ -191,18 +192,63 @@ let
     exclude = [ ];
   }) configuredModels;
 
-  presetFiles = lib.concatMap (
-    entry:
-    let
-      file = jsonFormat.generate "sillytavern-oai-preset-${entry.model}.json" (
-        mkOaiPreset entry.modelCfg entry.spec
-      );
-    in
-    map (name: { inherit name file; }) (
-      [ entry.presetName ]
-      ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId)
-    )
-  ) configuredModels;
+  llamaRoutes = map (profile: {
+    endpoint = profile."api-url";
+    inherit (profile) model;
+  }) profiles;
+
+  presetBaseFile =
+    if cfg.presetBase == null then
+      null
+    else
+      pkgs.fetchurl {
+        inherit (cfg.presetBase) url hash;
+      };
+  presetBiasFile =
+    if cfg.presetBase == null || cfg.presetBase.bias == null then
+      null
+    else
+      pkgs.fetchurl {
+        inherit (cfg.presetBase.bias) url hash;
+      };
+  communityPreset =
+    if presetBaseFile == null then
+      null
+    else
+      pkgs.runCommand "sillytavern-community-preset.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+        jq -e --slurpfile base "${presetBaseFile}" \
+          --slurpfile bias "${if presetBiasFile == null then "/dev/null" else presetBiasFile}" \
+          --argjson hasBias ${lib.boolToString (presetBiasFile != null)} \
+          -f ${./community-preset.jq} "${nixOverlayBaseJson}" > "$out"
+      '';
+
+  presetFiles = lib.mergeAttrsList (
+    map (
+      entry:
+      let
+        name = "sillytavern-oai-preset-${entry.model}.json";
+        nixPreset = jsonFormat.generate (if communityPreset == null then name else "nix-${name}") (
+          mkOaiPreset entry.modelCfg entry.spec
+        );
+        file =
+          if communityPreset == null then
+            nixPreset
+          else
+            pkgs.runCommand name { nativeBuildInputs = [ pkgs.jq ]; } ''
+              jq -e --slurpfile community "${communityPreset}" '
+                $community[0] as $base
+                | $base.preset.bias_preset_selected as $selected
+                | ($base.biasSettings.bias_presets[$selected] // null) as $entries
+                | $base.preset + . + (if $entries == null then {} else {bias_presets: {($selected): $entries}} end)
+              ' "${nixPreset}" > "$out"
+            '';
+      in
+      lib.genAttrs (
+        [ entry.presetName ]
+        ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId)
+      ) (_: file)
+    ) configuredModels
+  );
 
   sdEntries = entriesForService "sd-cpp" (
     hostName: endpoint:
@@ -313,7 +359,24 @@ let
   };
 
   configYaml = yamlFormat.generate "sillytavern-config.yaml" cfg.config;
-  nixOverlayJson = jsonFormat.generate "sillytavern-nix-overlay.json" cfg.settings;
+
+  nixOverlayBaseJson = jsonFormat.generate (
+    if presetBaseFile == null then
+      "sillytavern-nix-overlay.json"
+    else
+      "sillytavern-nix-overlay-base.json"
+  ) cfg.settings;
+  # SillyTavern does not apply the selected preset file while loading settings.
+  nixOverlayJson =
+    if communityPreset == null then
+      nixOverlayBaseJson
+    else
+      pkgs.runCommand "sillytavern-nix-overlay.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+        jq -e --slurpfile community "${communityPreset}" '
+          $community[0] as $base
+          | .oai_settings = ((.oai_settings // {}) + $base.preset + $base.biasSettings)
+        ' "${nixOverlayBaseJson}" > "$out"
+      '';
 in
 {
   options.yi.services.sillytavern = {
@@ -337,6 +400,64 @@ in
       description = "Declarative Nix-owned subset overlaid into SillyTavern settings.json (do not set list-valued mutable keys such as oai_settings.prompts or prompt_order, as jq * replaces arrays wholesale).";
     };
 
+    presetBase = lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.submodule {
+          options = {
+            url = lib.mkOption {
+              type = lib.types.str;
+              description = "Community chat-completion preset URL.";
+            };
+            hash = lib.mkOption {
+              type = lib.types.str;
+              description = "SRI hash of the preset (sha256-…).";
+            };
+            bias = lib.mkOption {
+              type = lib.types.nullOr (
+                lib.types.submodule {
+                  options = {
+                    url = lib.mkOption { type = lib.types.str; };
+                    hash = lib.mkOption { type = lib.types.str; };
+                  };
+                }
+              );
+              default = null;
+              description = "Optional logit-bias array for the community preset's bias_preset_selected. Without it, a selection not declared by Nix or built into SillyTavern falls back to Default (none).";
+            };
+          };
+        }
+      );
+      default = null;
+      description = ''
+        Community chat-completion preset merged beneath the per-model Nix presets:
+        the community supplies prompts and supported non-connection options;
+        Nix owns transport, samplers, context, and token limits. The pinned
+        community text is fetched at build time. The community defaults also
+        apply to settings.json at startup when a Nix profile is active.
+      '';
+    };
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      internal = true;
+      readOnly = true;
+      default =
+        if cfg.presetBase == null then
+          pkgs.sillytavern
+        else
+          pkgs.sillytavern.overrideAttrs (old: {
+            postInstall = (old.postInstall or "") + ''
+              root="$out/${stPackagePath}"
+              extension="$root/public/scripts/extensions/third-party/nix-llama-bias"
+              install -Dm0644 ${./logit-bias-manifest.json} "$extension/manifest.json"
+              install -Dm0644 ${./logit-bias-client.js} "$extension/index.js"
+              install -Dm0644 ${pkgs.writeText "sillytavern-llama-routes.js" "export default ${builtins.toJSON llamaRoutes};"} "$extension/routes.js"
+              install -Dm0644 ${./managed-logit-bias.js} "$root/plugins/nix-llama-bias.mjs"
+            '';
+          });
+      description = "SillyTavern package used by the service and its flake checks.";
+    };
+
     settingsOverlay = lib.mkOption {
       type = lib.types.attrsOf lib.types.package;
       internal = true;
@@ -344,8 +465,11 @@ in
       default = {
         package = overlayScript;
         file = nixOverlayJson;
-      };
-      description = "Evaluated settings.json overlay package and JSON payload shared with flake checks.";
+        presets = jsonFormat.generate "sillytavern-presets.json" (lib.mapAttrs (_: toString) presetFiles);
+      }
+      // lib.optionalAttrs (presetBaseFile != null) { communityBase = presetBaseFile; }
+      // lib.optionalAttrs (presetBiasFile != null) { communityBias = presetBiasFile; };
+      description = "Overlay and preset artifacts shared with flake checks.";
     };
 
     themeFont = lib.mkOption {
@@ -388,25 +512,31 @@ in
     ];
 
     yi.services.sillytavern = {
-      config = lib.mapAttrsRecursive (_: lib.mkDefault) {
-        inherit (yifuwuqiSt) port;
-        dataRoot = dataDir;
-        listen = false;
-        browserLaunch.enabled = false;
-        whitelistMode = false;
-        enableUserAccounts = false;
-        basicAuthMode = false;
-        hostWhitelist = {
-          enabled = true;
-          scan = false;
-          hosts = [ yifuwuqiSt.domain ];
-        };
-        logging.minLogLevel = 1;
-        extensions = {
-          enabled = true;
-          autoUpdate = false;
-        };
-      };
+      config = lib.mapAttrsRecursive (_: lib.mkDefault) (
+        {
+          inherit (yifuwuqiSt) port;
+          dataRoot = dataDir;
+          listen = false;
+          browserLaunch.enabled = false;
+          whitelistMode = false;
+          enableUserAccounts = false;
+          basicAuthMode = false;
+          hostWhitelist = {
+            enabled = true;
+            scan = false;
+            hosts = [ yifuwuqiSt.domain ];
+          };
+          logging.minLogLevel = 1;
+          extensions = {
+            enabled = true;
+            autoUpdate = false;
+          };
+        }
+        // lib.optionalAttrs (cfg.presetBase != null) {
+          enableServerPlugins = true;
+          enableServerPluginsAutoUpdate = false;
+        }
+      );
 
       settings = lib.mapAttrsRecursive (_: lib.mkDefault) {
         main_api = "openai";
@@ -459,6 +589,9 @@ in
       environment = {
         HOME = stateDir;
         XDG_DATA_HOME = "/var/lib";
+      }
+      // lib.optionalAttrs (cfg.presetBase != null) {
+        YI_SILLYTAVERN_LLAMA_ROUTES = builtins.toJSON llamaRoutes;
       };
 
       preStart = ''
@@ -479,9 +612,9 @@ in
         install -d -m 0700 "$presets_dir"
         rm -f -- "$presets_dir"/Nix\ -\ *.json
         ${lib.concatStringsSep "\n" (
-          map (
-            preset:
-            "install -m 0600 ${lib.escapeShellArg "${preset.file}"} ${lib.escapeShellArg "${presetsDir}/${preset.name}.json"}"
+          lib.mapAttrsToList (
+            name: file:
+            "install -m 0600 ${lib.escapeShellArg "${file}"} ${lib.escapeShellArg "${presetsDir}/${name}.json"}"
           ) presetFiles
         )}
 
@@ -501,7 +634,7 @@ in
         # Client-facing hosted service (sillytavern.aset.love) behind the local
         # ingress: loopback-only (listen = false in config.yaml) and
         # whitelistMode = false so LAN clients forwarded through nginx pass.
-        ExecStart = lib.getExe' pkgs.sillytavern "sillytavern";
+        ExecStart = lib.getExe cfg.package;
         User = "sillytavern";
         Group = "sillytavern";
         StateDirectory = "SillyTavern";
