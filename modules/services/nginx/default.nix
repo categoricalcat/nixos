@@ -1,0 +1,42 @@
+# Ingress composition: one nginx process per role. `yi.ingress.role` picks
+# the profile a host assembles — "edge" (yirukou: ACME, browser TLS, the
+# gated public vhosts) or "local" (yifuwuqi: the mTLS hop behind the edge) —
+# and the two role files gate their definitions on it. Only settings
+# identical in both roles live here; each role keeps its own TLS/listener
+# profile in edge.nix and local-ingress.nix.
+{
+  lib,
+  ...
+}:
+
+{
+  # `config.yi.mtls` is read while the vhosts are built, so the module that
+  # declares it must be in scope here rather than only via another import.
+  imports = [
+    ../mtls
+    ./edge.nix
+    ./local-ingress.nix
+  ];
+
+  options.yi.ingress.role = lib.mkOption {
+    type = lib.types.enum [
+      "edge"
+      "local"
+    ];
+    description = "Ingress profile this host assembles.";
+  };
+
+  config = {
+    services.nginx = {
+      enable = true;
+      serverTokens = false;
+    };
+
+    # The listener binds a real interface address, which may not exist until
+    # the link is up; the module default only orders after network.target.
+    systemd.services.nginx = {
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+    };
+  };
+}

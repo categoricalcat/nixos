@@ -109,9 +109,9 @@ the `resolver-path` contract in `nix/checks.nix` pins all three.
 
 ______________________________________________________________________
 
-## 2. Nginx Ingress Reverse Proxy (`modules/services/nginx/edge.nix`)
+## 2. Nginx Ingress Reverse Proxy (`modules/services/nginx`)
 
-`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One canonical service list in `modules/services/nginx/proxy-vhosts.nix` generates both proxy hops. Services on other mesh hosts use explicit Tailscale upstreams.
+`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One module composes both hosts' profiles: `modules/services/nginx/default.nix` imports the role files and gates them on `yi.ingress.role` — `"edge"` on `yirukou`, `"local"` on `yifuwuqi` — and only settings identical in both roles (enablement, server tokens, network-online ordering) live in the shared entry. Registering a proxied application is one `proxy` annotation on its registry record (`modules/addresses/hosts.nix`): the generator in `proxy-vhosts.nix` derives both proxy hops from that single annotation, and a domain without `proxy` exposes no route. Services on other mesh hosts use explicit Tailscale upstreams.
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
@@ -160,7 +160,7 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 - Each gated location carries `auth_request /authelia-check;`. That internal location sends a body-less subrequest over the same mTLS hop to the `yifuwuqi` ingress with `Host: authelia.aset.love`, `X-Original-URL` and `X-Original-Method`, and Authelia's `/api/authz/auth-request` endpoint judges the session cookie. Client `Authorization` headers are dropped from the subrequest: they belong to the backend's protocol.
 - `2xx` proxies the request with `Remote-User` set to the Authelia user. `401` becomes a `302` to the `Location` Authelia returns: the portal, with the original URL encoded in `rd`. `403` stays `403`; unexpected auth responses and upstream failures fail closed with `500`.
 - One session cookie covers `aset.love`, so one login (password + TOTP; `access_control.default_policy = two_factor`) opens every gated host.
-- Exemptions and their reasons live in `modules/services/nginx/auth-exemptions.nix`. The `auth-gate` contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
+- Exemptions and their reasons live on the registry records: `services.<name>.proxy.authExempt` holds the reason a browser login redirect cannot work for that service. The two DoH listeners (`:443` `/dns-query` and the DDR listener's exact `/dns-query`) are hand-written edge vhosts outside app registration, so the `auth-gate` contract in `nix/checks.nix` pins those two cases by hand. The contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
 - The `yifuwuqi` ingress is not gated a second time: it admits only the `yirukou-client` certificate, so every browser request already crossed the gate.
 - Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate.
 - OpenCode cannot run without a password, so the ingress presents it: `opencode-ingress-credential.service` renders `proxy_set_header Authorization "Basic …"` from `passwords/opencode` into `/run/opencode-ingress-credential/`, which the opencode location includes by glob.
@@ -201,6 +201,7 @@ ______________________________________________________________________
 - `modules/services/adguardhome.nix`
 - `modules/services/unbound.nix`
 - `modules/services/valkey.nix`
+- `modules/services/nginx/default.nix`
 - `modules/services/nginx/edge.nix`
 - `modules/services/nginx/proxy-vhosts.nix`
 - `modules/services/nginx/local-ingress.nix`

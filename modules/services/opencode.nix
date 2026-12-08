@@ -37,9 +37,12 @@ in
     # the only login a person sees: the local ingress presents the server
     # password on every request yirukou forwards. A glob include, so a missing
     # credential costs opencode a 401 rather than the whole ingress its start.
-    services.nginx.virtualHosts.${host.services.opencode.domain}.locations."/".extraConfig = ''
-      include /run/${ingressCredential}/*.conf;
-    '';
+    services.nginx.virtualHosts.${host.services.opencode.domain}.locations."/".extraConfig =
+      # mkBefore: pin the include ahead of the generator's location block
+      # regardless of module import order.
+      lib.mkBefore ''
+        include /run/${ingressCredential}/*.conf;
+      '';
 
     systemd.services.${ingressCredential} = {
       description = "Basic credential the local ingress presents to opencode";

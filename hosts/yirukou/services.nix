@@ -7,13 +7,15 @@
     ../../modules/services/adguardhome.nix
     ../../modules/services/unbound.nix
     ../../modules/services/valkey.nix
-    ../../modules/services/nginx/edge.nix
+    ../../modules/services/nginx
     # ../../modules/services/monitoring/netdata.nix
     ../../modules/services/monitoring/exporters.nix
     ../../modules/services/monitoring/promtail.nix
     ../../modules/services/monitoring/security-monitor
     ./goaccess.nix
   ];
+
+  yi.ingress.role = "edge";
 
   services.security-monitor.enable = true;
   yi.tailscale = {

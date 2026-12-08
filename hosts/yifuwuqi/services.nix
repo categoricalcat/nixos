@@ -21,7 +21,7 @@
     # ../../modules/services/localtonet.nix
     # ../../modules/services/omada-controller.nix
     ../../modules/services/github-runner.nix
-    ../../modules/services/nginx/local-ingress.nix
+    ../../modules/services/nginx
     ../../modules/services/forgejo.nix
     ../../modules/services/forgejo-runner.nix
     ../../modules/services/cockpit.nix
@@ -54,6 +54,8 @@
   docs.enable = true;
 
   yi = {
+    ingress.role = "local";
+
     tailscale = {
       # Subnet router for the fallback uplink's router only: enp4s0 is the sole
       # tailnet foothold in 192.168.0.0/24, so advertising that one address

@@ -21,6 +21,10 @@ When you execute or resume a plan, however the session opens (e.g. `we are runni
 - **Ownership**: steps are `(AI)` or `(User)`. AI steps run to evidence. User steps (external dashboards, `deploy`, system rebuilds/activation, `sops`, `git commit`) are printed as the exact command, then you stop — never simulate them or assume them done. Continue, and check the box, only after the user reports the outcome and you have verified it.
 - **One gate at a time**: finish a step and its verification before starting the next; never batch user steps.
 
+### Spec-first changes
+
+For changes to shared modules, fleet policy, or stateful rollouts, state acceptance criteria before implementation: the affected hosts, what changes, what stays compatible, and the check for each criterion. Match each criterion to an existing gate — eval contracts for resolved options, rendered artifacts for generation, sandbox/VM checks for behavior, live observation only for deployed state. An equivalence refactor captures a green baseline of the rendered artifact first, then proves the gate detects a controlled regression: temporarily delete one route or entry, record the expected failure, restore. Pilot (2026-12): the ingress consolidation — registration moved onto registry records (`services.<name>.proxy`), nginx composed from `yi.ingress.role` — verified by byte-identical rendered `nginx.conf` on both hosts after each phase, contracts and the HTTP-only DR fixture green, with the route-omission probe recorded before implementation (see `docs/src/services/dns-and-proxy.md`, §2).
+
 ## 2. Git
 
 - **The stage belongs to the user**: never run `git add`, `git mv`, `git rm`, `git stage`, `git reset`, `git restore --staged`, or anything else that changes it, except intent-to-add handling of your own paths under File operations. Leave changes in the working tree for the user to review, stage, and commit.

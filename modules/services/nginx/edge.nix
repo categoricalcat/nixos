@@ -1,5 +1,4 @@
 {
-  addresses,
   allAddresses,
   config,
   lib,
@@ -8,6 +7,10 @@
 }:
 
 let
+  # The edge host's own record. Not a module argument: both roles are
+  # statically imported by every ingress host, and the DR fixture supplies
+  # only `allAddresses`.
+  addresses = allAddresses.hosts.${config.networking.hostName};
   inherit (allAddresses) baseDomain;
   restrictTo = cidrs: ''
     ${builtins.concatStringsSep "\n" (map (cidr: "allow ${cidr};") cidrs)}
@@ -28,218 +31,210 @@ let
   centralLan = allAddresses.hosts.${allAddresses.monitoring.centralHost}.network.lan.ipv4.host;
 in
 {
-  # `config.yi.mtls` is read while the vhosts are built, so the module that
-  # declares it must be in scope here rather than only via another import.
-  imports = [ ../mtls ];
+  config = lib.mkIf (config.yi.ingress.role == "edge") {
+    sops.secrets = {
+      cloudflare_api_token = { };
+    };
 
-  sops.secrets = {
-    cloudflare_api_token = { };
-  };
+    security.acme = {
+      acceptTerms = true;
+      defaults.email = allAddresses.email;
 
-  security.acme = {
-    acceptTerms = true;
-    defaults.email = allAddresses.email;
+      certs.${baseDomain} = {
+        domain = "*.${baseDomain}";
+        extraDomainNames = [ baseDomain ];
+        dnsProvider = "cloudflare";
+        environmentFile = config.sops.secrets.cloudflare_api_token.path;
+        extraLegoFlags = acmeResolvers;
+        group = "nginx";
+        # Stage 5a: P-384 leaf (CNSA 2.0); renews on next ACME run after deploy.
+        keyType = "ec384";
+      };
+    };
 
-    certs.${baseDomain} = {
-      domain = "*.${baseDomain}";
-      extraDomainNames = [ baseDomain ];
-      dnsProvider = "cloudflare";
-      environmentFile = config.sops.secrets.cloudflare_api_token.path;
-      extraLegoFlags = acmeResolvers;
+    users.users.adguardhome = {
+      extraGroups = [ "nginx" ];
+      isSystemUser = true;
       group = "nginx";
-      # Stage 5a: P-384 leaf (CNSA 2.0); renews on next ACME run after deploy.
-      keyType = "ec384";
     };
-  };
 
-  users.users.adguardhome = {
-    extraGroups = [ "nginx" ];
-    isSystemUser = true;
-    group = "nginx";
-  };
-
-  systemd.services = {
-    "acme-${baseDomain}" = {
-      # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
-      # via Wants= on every boot, stalling boot for ~80s in serialized lego
-      # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
-      # Wants= while ExecStartPost still triggers initial issuance on a fresh
-      # host. Existing certs, including SAN changes, renew via the daily
-      # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
-      wants = lib.mkForce [ "acme-setup.service" ];
-      serviceConfig.ExecStartPost = lib.mkAfter [
-        "+${
-          lib.getExe (
-            pkgs.writeShellApplication {
-              name = "acme-bootstrap-${baseDomain}";
-              runtimeInputs = [ pkgs.systemd ];
-              text = ''
-                if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${baseDomain}/acme-success"} ]; then
-                  systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${baseDomain}.service"}
-                fi
-              '';
-            }
-          )
-        }"
-      ];
+    systemd.services = {
+      "acme-${baseDomain}" = {
+        # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
+        # via Wants= on every boot, stalling boot for ~80s in serialized lego
+        # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
+        # Wants= while ExecStartPost still triggers initial issuance on a fresh
+        # host. Existing certs, including SAN changes, renew via the daily
+        # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
+        wants = lib.mkForce [ "acme-setup.service" ];
+        serviceConfig.ExecStartPost = lib.mkAfter [
+          "+${
+            lib.getExe (
+              pkgs.writeShellApplication {
+                name = "acme-bootstrap-${baseDomain}";
+                runtimeInputs = [ pkgs.systemd ];
+                text = ''
+                  if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${baseDomain}/acme-success"} ]; then
+                    systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${baseDomain}.service"}
+                  fi
+                '';
+              }
+            )
+          }"
+        ];
+      };
     };
-    nginx.after = [ "network-online.target" ];
-    nginx.wants = [ "network-online.target" ];
-  };
 
-  services.nginx = {
-    enable = true;
-    recommendedGzipSettings = true;
-    recommendedProxySettings = true;
-    # Off: yi.mtls.tls.edgeHttpConfig owns Groups/Ciphersuites/session so we
-    # do not emit a second ssl_conf_command Groups (nixpkgs default prefers
-    # X25519MLKEM768 over SecP384r1MLKEM1024). Open Question #6 still gates
-    # TLSv1.3-only — keep the module default (`TLSv1.2 TLSv1.3`) until
-    # LAN/IoT clients are inventoried.
-    recommendedTlsSettings = false;
-    serverTokens = false;
-    appendHttpConfig = config.yi.mtls.tls.edgeHttpConfig;
+    services.nginx = {
+      recommendedGzipSettings = true;
+      recommendedProxySettings = true;
+      # Off: yi.mtls.tls.edgeHttpConfig owns Groups/Ciphersuites/session so we
+      # do not emit a second ssl_conf_command Groups (nixpkgs default prefers
+      # X25519MLKEM768 over SecP384r1MLKEM1024). Open Question #6 still gates
+      # TLSv1.3-only — keep the module default (`TLSv1.2 TLSv1.3`) until
+      # LAN/IoT clients are inventoried.
+      recommendedTlsSettings = false;
+      appendHttpConfig = config.yi.mtls.tls.edgeHttpConfig;
 
-    virtualHosts = {
-      # One mTLS listener on the LAN address serves the machine-scrape paths;
-      # Prometheus cannot set Host, so it arrives on this default vhost. It is
-      # separate from the public 443 vhosts: those keep browser TLS only.
-      "_mtls-metrics" =
-        proxyLib.mkMachineVhost {
-          inherit allAddresses;
-          accessConfig = ''
-            allow ${centralLan};
-            deny all;
+      virtualHosts = {
+        # One mTLS listener on the LAN address serves the machine-scrape paths;
+        # Prometheus cannot set Host, so it arrives on this default vhost. It is
+        # separate from the public 443 vhosts: those keep browser TLS only.
+        "_mtls-metrics" =
+          proxyLib.mkMachineVhost {
+            inherit allAddresses;
+            accessConfig = ''
+              allow ${centralLan};
+              deny all;
+            '';
+          }
+          // {
+            serverName = "_";
+          };
+
+        # Catch-all: unmatched Host headers land here instead of on the
+        # alphabetically-first vhost (adguardhome), so unknown URLs return 404
+        # rather than the AdGuard UI. add_header does not fire on 404 without
+        # `always`, so the body content type comes from default_type.
+        "_" = {
+          default = true;
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+          locations."/".extraConfig = ''
+            default_type text/plain;
+            return 404 "unknown host\n";
           '';
-        }
-        // {
-          serverName = "_";
         };
 
-      # Catch-all: unmatched Host headers land here instead of on the
-      # alphabetically-first vhost (adguardhome), so unknown URLs return 404
-      # rather than the AdGuard UI. add_header does not fire on 404 without
-      # `always`, so the body content type comes from default_type.
-      "_" = {
-        default = true;
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-        locations."/".extraConfig = ''
-          default_type text/plain;
-          return 404 "unknown host\n";
-        '';
-      };
-
-      # Local test vhost
-      "yirukou.local" = {
-        serverName = "yirukou.local";
-        forceSSL = false;
-        locations."/" = {
-          extraConfig = ''
+        # Local test vhost
+        "yirukou.local" = {
+          serverName = "yirukou.local";
+          forceSSL = false;
+          locations."/".extraConfig = ''
             add_header Content-Type text/plain;
             return 200 "yirukou.local ok";
           '';
         };
-      };
 
-      # Apex aset.love
-      "${allAddresses.baseDomain}" = {
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-        extraConfig = ''
-          add_header Content-Type text/markdown;
-          return 200 "${allAddresses.baseDomain} is ok";
-        '';
-      };
+        # Apex aset.love
+        "${allAddresses.baseDomain}" = {
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+          extraConfig = ''
+            add_header Content-Type text/markdown;
+            return 200 "${allAddresses.baseDomain} is ok";
+          '';
+        };
 
-      # Secure AdGuard Web UI
-      "${addresses.services.adguardhome.domain}" = {
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-        locations = authGate.locations // {
-          "/" = {
-            proxyPass = "http://127.0.0.1:${toString addresses.services.adguardhome.port}";
-            extraConfig = authGate.directives + restrictedProxyConfig;
+        # Secure AdGuard Web UI
+        "${addresses.services.adguardhome.domain}" = {
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+          locations = authGate.locations // {
+            "/" = {
+              proxyPass = "http://127.0.0.1:${toString addresses.services.adguardhome.port}";
+              extraConfig = authGate.directives + restrictedProxyConfig;
+            };
           };
         };
-      };
 
-      # DNS-over-HTTPS Endpoint
-      ${dnsDomain} = {
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-        locations."/dns-query" = {
-          proxyPass = dohProxy;
-          extraConfig = restrictedProxyConfig;
-        };
-      };
-
-      "_doh-ddr" = {
-        serverName = dnsDomain;
-        useACMEHost = allAddresses.baseDomain;
-        onlySSL = true;
-        http2 = true;
-        listen = [
-          {
-            # AdGuard uses this port on loopback for DDR advertisement.
-            addr = addresses.network.lan.ipv4.host;
-            port = addresses.services.adguardhome.dohPort;
-            ssl = true;
-          }
-        ];
-        locations = {
-          "= /dns-query" = {
+        # DNS-over-HTTPS Endpoint
+        ${dnsDomain} = {
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+          locations."/dns-query" = {
             proxyPass = dohProxy;
-            extraConfig = restrictTo allAddresses.ddrDohTrustedCidrs;
-          };
-          "/".return = 404;
-        };
-      };
-
-      # GoAccess real-time web log analyzer — local on yirukou
-      "goaccess.${allAddresses.baseDomain}" = {
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-
-        locations = authGate.locations // {
-          "/" = {
-            root = "/var/lib/goaccess";
-            index = "index.html";
-            extraConfig = authGate.directives + restrictedProxyConfig;
-          };
-
-          "/ws" = {
-            proxyPass = "http://127.0.0.1:7890";
-            proxyWebsockets = true;
-            extraConfig = ''
-              ${authGate.directives}
-              proxy_read_timeout 3600;
-              proxy_send_timeout 3600;
-              ${restrictedProxyConfig}
-            '';
+            extraConfig = restrictedProxyConfig;
           };
         };
-      };
 
-      # The image backend lives on yitaishi rather than behind yifuwuqi's
-      # local ingress, so proxy to its firewall-scoped Tailscale listener.
-      "${sdCpp.domain}" = {
-        useACMEHost = allAddresses.baseDomain;
-        forceSSL = true;
-        locations = authGate.locations // {
-          "/" = {
-            proxyPass = "http://${yitaishi.network.tailscale.ipv4.host}:${toString sdCpp.port}";
-            extraConfig = ''
-              ${authGate.directives}
-              client_max_body_size 128M;
-              proxy_read_timeout 1d;
-              proxy_send_timeout 1d;
-              ${restrictedProxyConfig}
-            '';
+        "_doh-ddr" = {
+          serverName = dnsDomain;
+          useACMEHost = allAddresses.baseDomain;
+          onlySSL = true;
+          http2 = true;
+          listen = [
+            {
+              # AdGuard uses this port on loopback for DDR advertisement.
+              addr = addresses.network.lan.ipv4.host;
+              port = addresses.services.adguardhome.dohPort;
+              ssl = true;
+            }
+          ];
+          locations = {
+            "= /dns-query" = {
+              proxyPass = dohProxy;
+              extraConfig = restrictTo allAddresses.ddrDohTrustedCidrs;
+            };
+            "/".return = 404;
           };
         };
-      };
-    }
-    // proxyLib.mkRemoteVhosts { inherit allAddresses authGate restrictedProxyConfig; };
+
+        # GoAccess real-time web log analyzer — local on yirukou
+        "goaccess.${allAddresses.baseDomain}" = {
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+
+          locations = authGate.locations // {
+            "/" = {
+              root = "/var/lib/goaccess";
+              index = "index.html";
+              extraConfig = authGate.directives + restrictedProxyConfig;
+            };
+
+            "/ws" = {
+              proxyPass = "http://127.0.0.1:7890";
+              proxyWebsockets = true;
+              extraConfig = ''
+                ${authGate.directives}
+                proxy_read_timeout 3600;
+                proxy_send_timeout 3600;
+                ${restrictedProxyConfig}
+              '';
+            };
+          };
+        };
+
+        # The image backend lives on yitaishi rather than behind yifuwuqi's
+        # local ingress, so proxy to its firewall-scoped Tailscale listener.
+        "${sdCpp.domain}" = {
+          useACMEHost = allAddresses.baseDomain;
+          forceSSL = true;
+          locations = authGate.locations // {
+            "/" = {
+              proxyPass = "http://${yitaishi.network.tailscale.ipv4.host}:${toString sdCpp.port}";
+              extraConfig = ''
+                ${authGate.directives}
+                client_max_body_size 128M;
+                proxy_read_timeout 1d;
+                proxy_send_timeout 1d;
+                ${restrictedProxyConfig}
+              '';
+            };
+          };
+        };
+      }
+      // proxyLib.mkRemoteVhosts { inherit allAddresses authGate restrictedProxyConfig; };
+    };
   };
 }

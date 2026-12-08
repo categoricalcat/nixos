@@ -199,6 +199,7 @@ in
           desktopIcon = "utilities-system-monitor.svg";
           domain = "grafana.${baseDomain}";
           socket = "/run/grafana/grafana.sock";
+          proxy = { };
         };
         prometheus.port = 24090;
         cockpit = {
@@ -207,6 +208,10 @@ in
           desktopIcon = "applications-system.svg";
           domain = "cockpit.${baseDomain}";
           port = 24091;
+          proxy = {
+            longTimeouts = true;
+            noBuffering = true;
+          };
         };
         loki.port = 24100;
         postgresql = {
@@ -223,6 +228,10 @@ in
           desktopIcon = "git.svg";
           domain = "forgejo.${baseDomain}";
           httpPort = 24200;
+          proxy = {
+            websockets = false;
+            bodySize = "512M";
+          };
         };
         attic = {
           name = "Attic Cache";
@@ -232,6 +241,10 @@ in
           domain = "attic.${baseDomain}";
           port = 24203;
           cacheName = "yi";
+          proxy = {
+            websockets = false;
+            authExempt = "Nix substituters and attic push use Attic tokens and cannot follow a login redirect";
+          };
         };
         radarr = {
           name = "Radarr";
@@ -239,6 +252,7 @@ in
           desktopIcon = "deepin-movie.svg";
           domain = "radarr.${baseDomain}";
           port = 24878;
+          proxy = { };
         };
         sonarr = {
           name = "Sonarr";
@@ -246,6 +260,7 @@ in
           desktopIcon = "me-tv.svg";
           domain = "sonarr.${baseDomain}";
           port = 24989;
+          proxy = { };
         };
         lidarr = {
           name = "Lidarr";
@@ -253,6 +268,7 @@ in
           desktopIcon = "multimedia-audio-player.svg";
           domain = "lidarr.${baseDomain}";
           port = 24686;
+          proxy = { };
         };
         readarr = {
           name = "Readarr";
@@ -260,6 +276,7 @@ in
           desktopIcon = "accessories-ebook-reader.svg";
           domain = "readarr.${baseDomain}";
           port = 24787;
+          proxy = { };
         };
         prowlarr = {
           name = "Prowlarr";
@@ -267,6 +284,7 @@ in
           desktopIcon = "preferences-system-search.svg";
           domain = "prowlarr.${baseDomain}";
           port = 24696;
+          proxy = { };
         };
         torrent-indexer = {
           name = "Torrent Indexer";
@@ -275,6 +293,7 @@ in
           desktopIcon = "preferences-system-search.svg";
           domain = "torrent-indexer.${baseDomain}";
           port = 24181;
+          proxy = { };
         };
         bazarr = {
           name = "Bazarr";
@@ -282,12 +301,17 @@ in
           desktopIcon = "gnome-subtitles.svg";
           domain = "bazarr.${baseDomain}";
           port = 24767;
+          proxy = { };
         };
         jellyfin = {
           name = "Jellyfin";
           group = "Media";
           domain = "jellyfin.${baseDomain}";
           port = 24096;
+          proxy = {
+            upstreamLan = true;
+            authExempt = "TV and mobile clients authenticate directly and cannot complete a browser login";
+          };
         };
         jellyseerr = {
           name = "Jellyseerr";
@@ -295,6 +319,7 @@ in
           desktopIcon = "multimedia-video-player.svg";
           domain = "jellyseerr.${baseDomain}";
           port = 24055;
+          proxy.upstreamLan = true;
         };
         pinepods = {
           name = "Pinepods";
@@ -302,6 +327,7 @@ in
           desktopIcon = "podcast.svg";
           domain = "pinepods.${baseDomain}";
           port = 24085;
+          proxy.authExempt = "podcast and mobile clients use Pinepods API keys and cannot complete a browser login";
         };
         flaresolverr = {
           domain = "flaresolverr.${baseDomain}";
@@ -321,6 +347,7 @@ in
           group = "Arr Stack";
           domain = "qbittorrent.${baseDomain}";
           port = 24080;
+          proxy = { };
         };
         slskd = {
           name = "Soulseek";
@@ -329,12 +356,14 @@ in
           domain = "slskd.${baseDomain}";
           port = 24530;
           listenPort = 2234;
+          proxy = { };
         };
         homepage = {
           name = "Homepage";
           desktopIcon = "kfm_home.svg";
           domain = "homepage.${baseDomain}";
           port = 24082;
+          proxy.upstreamLan = true;
         };
         searxng = {
           name = "SearXNG";
@@ -342,6 +371,7 @@ in
           desktopIcon = "preferences-system-search.svg";
           domain = "searxng.${baseDomain}";
           port = 24888;
+          proxy.websockets = false;
         };
         opencode = {
           name = "Opencode";
@@ -350,6 +380,10 @@ in
           desktopIcon = "utilities-terminal.svg";
           domain = "opencode.${baseDomain}";
           port = 24010;
+          proxy = {
+            bodySize = "1G";
+            longTimeouts = true;
+          };
         };
         dsh = {
           name = "DeepSeek Harness";
@@ -358,6 +392,7 @@ in
           desktopIcon = "utilities-terminal.svg";
           domain = "dsh.${baseDomain}";
           port = 24011;
+          proxy.longTimeouts = true;
         };
         # One nginx listener on the LAN address fronts every proxied backend
         # (local ingress); yirukou proxies each domain to it over mTLS.
@@ -375,6 +410,10 @@ in
           desktopIcon = "internet-chat.svg";
           domain = "sillytavern.${baseDomain}";
           port = 24000;
+          proxy = {
+            bodySize = "10M";
+            longTimeouts = true;
+          };
         };
         docs = {
           name = "Docs";
@@ -383,6 +422,7 @@ in
           desktopIcon = "devdocs.svg";
           domain = "docs.${baseDomain}";
           port = 24083;
+          proxy.websockets = false;
         };
         authelia = {
           name = "Authelia";
@@ -390,6 +430,7 @@ in
           desktopIcon = "security-high.svg";
           domain = "authelia.${baseDomain}";
           port = 24140;
+          proxy.authExempt = "gating the login portal would loop the redirect";
         };
       };
 

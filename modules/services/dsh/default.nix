@@ -34,7 +34,9 @@ in
   options.services.dsh.enable = lib.mkEnableOption "DeepSeek Harness web UI";
 
   config = lib.mkIf config.services.dsh.enable {
-    services.nginx.virtualHosts.${domain}.locations."/".extraConfig = ''
+    # The generator's location block and this include concatenate; mkBefore
+    # pins the include ahead of it regardless of module import order.
+    services.nginx.virtualHosts.${domain}.locations."/".extraConfig = lib.mkBefore ''
       include /run/${ingressCredential}/*.conf;
     '';
 

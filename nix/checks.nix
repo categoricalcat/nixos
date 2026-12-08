@@ -433,7 +433,18 @@ let
   authGate =
     let
       ingress = addresses.hosts.yifuwuqi;
-      exempt = import ../modules/services/nginx/auth-exemptions.nix addresses;
+      # Exemption reasons live on the registry records (`proxy.authExempt`);
+      # the two DoH listeners are hand-written edge vhosts outside app
+      # registration, so their cases are pinned here.
+      dohReason = "DNS-over-HTTPS clients do not use browser sessions";
+      exempt =
+        lib.mapAttrs' (_: s: lib.nameValuePair s.domain { "/" = s.proxy.authExempt; }) (
+          lib.filterAttrs (_: s: s ? proxy && s.proxy ? authExempt) ingress.services
+        )
+        // {
+          "dns.${addresses.baseDomain}"."/dns-query" = dohReason;
+          "_doh-ddr"."= /dns-query" = dohReason;
+        };
       expectedUpstream = "${
         if edgeConfig.yi.mtls.enable then "https" else "http"
       }://${ingress.network.lan.ipv4.host}:${toString ingress.services.ingress.port}/api/authz/auth-request";

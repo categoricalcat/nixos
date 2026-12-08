@@ -153,7 +153,7 @@ ______________________________________________________________________
 
 - Wildcard ACME certificate for `*.aset.love` and `aset.love` via Cloudflare DNS-01 API challenge.
 - Access control (`restrictedProxyConfig`): Allows only the trusted LAN (`10.42.0.0/24`, `fd75:c55f:6d19:1::/64`) and denies everything else, including direct requests to the Tailscale address `100.69.0.1`. Subnet-route Tailnet clients arrive SNAT'd as `10.42.0.1`.
-- Virtual hosts proxied to `yifuwuqi` all terminate TLS here and forward to one local-ingress listener at `10.42.0.2:24120`, which routes on the preserved `Host` header to the loopback backends. One canonical service list (`modules/services/nginx/proxy-vhosts.nix`) generates both proxy hops: `docs`, `grafana`, `cockpit`, `search`, `cache`, `git`, `agent`, `companion`, `home`, `radarr`, `sonarr`, `lidarr`, `readarr`, `prowlarr`, `torrent-indexer`, `bazarr`, `jellyfin`, `jellyseerr`, `cast`, `qbittorrent`, `slskd`.
+- Virtual hosts proxied to `yifuwuqi` all terminate TLS here and forward to one local-ingress listener at `10.42.0.2:24120`, which routes on the preserved `Host` header to the loopback backends. Both proxy hops generate from each service's `proxy` annotation on its registry record (`modules/addresses/hosts.nix`): `docs`, `grafana`, `cockpit`, `search`, `cache`, `git`, `agent`, `companion`, `home`, `radarr`, `sonarr`, `lidarr`, `readarr`, `prowlarr`, `torrent-indexer`, `bazarr`, `jellyfin`, `jellyseerr`, `cast`, `qbittorrent`, `slskd`.
 - Host-local virtual hosts:
   - `adguardhome.aset.love` $\\to$ Local AdGuard UI (:3333)
   - `dns.aset.love` $\\to$ Local AdGuard DoH (:3333/dns-query)
@@ -189,6 +189,7 @@ ______________________________________________________________________
 - `hosts/yirukou/goaccess.nix`
 - `packages/gateway-failover/default.nix`
 - `modules/networking/sinkhole.nix`
+- `modules/services/nginx/default.nix`
 - `modules/services/nginx/edge.nix`
 - `modules/services/adguardhome.nix`
 - `modules/services/unbound.nix`

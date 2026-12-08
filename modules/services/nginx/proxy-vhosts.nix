@@ -17,62 +17,14 @@ let
   hostName = config.networking.hostName;
   monitoringLib = import ../monitoring/lib.nix;
 
-  # Canonical list of yifuwuqi services yirukou proxies; it generates both
-  # proxy hops. domain/port resolve from allAddresses.hosts.yifuwuqi.services.
-  # websockets defaults to true; upstreamLan fronts a backend that cannot bind
-  # loopback (container-facing, or the app has no bind option), everything
-  # else is loopback. Browser auth exemptions live in auth-exemptions.nix.
-  proxiedServices = {
-    attic = {
-      websockets = false;
-    };
-    authelia = { };
-    bazarr = { };
-    cockpit = {
-      longTimeouts = true;
-      noBuffering = true;
-    };
-    docs = {
-      websockets = false;
-    };
-    dsh = {
-      longTimeouts = true;
-    };
-    forgejo = {
-      websockets = false;
-      bodySize = "512M";
-    };
-    grafana = { };
-    homepage = {
-      upstreamLan = true;
-    };
-    jellyfin = {
-      upstreamLan = true;
-    };
-    jellyseerr = {
-      upstreamLan = true;
-    };
-    lidarr = { };
-    opencode = {
-      bodySize = "1G";
-      longTimeouts = true;
-    };
-    pinepods = { };
-    prowlarr = { };
-    qbittorrent = { };
-    radarr = { };
-    readarr = { };
-    searxng = {
-      websockets = false;
-    };
-    sillytavern = {
-      bodySize = "10M";
-      longTimeouts = true;
-    };
-    slskd = { };
-    sonarr = { };
-    torrent-indexer = { };
-  };
+  # Proxied membership lives on the registry record itself: a yifuwuqi
+  # service with `proxy` gets both proxy hops generated from that single
+  # annotation, and a domain without it exposes no route. `proxy` carries
+  # the route settings: websockets defaults to true; upstreamLan fronts a
+  # backend that cannot bind loopback (container-facing, or the app has no
+  # bind option), everything else is loopback; authExempt holds the reason
+  # a browser login redirect cannot work for that service (the auth-gate
+  # contract in nix/checks.nix pins the two DoH cases by hand).
 
   extraFor = spec: ''
     ${optionalString (spec ? bodySize) "client_max_body_size ${spec.bodySize};"}
@@ -131,17 +83,6 @@ let
           ${optionalString cfg.enable cfg.upstreamTls}
         '';
       };
-    };
-
-  resolve =
-    services: name:
-    let
-      service = services.${name};
-    in
-    {
-      inherit (service) domain;
-      socket = service.socket or null;
-      port = service.port or service.httpPort or null;
     };
 
   # nginx inherits neither the certificate nor client verification from the
@@ -221,13 +162,12 @@ in
     }:
     let
       host = allAddresses.hosts.yifuwuqi;
-      exemptions = import ./auth-exemptions.nix allAddresses;
     in
     mapAttrs' (
-      name: spec:
+      _: service:
       let
-        service = resolve host.services name;
-        gated = !((exemptions.${service.domain} or { }) ? "/");
+        spec = service.proxy;
+        gated = !(spec ? authExempt);
       in
       nameValuePair service.domain {
         useACMEHost = allAddresses.baseDomain;
@@ -245,7 +185,7 @@ in
           };
         };
       }
-    ) proxiedServices;
+    ) (filterAttrs (_: service: service ? proxy) host.services);
 
   # yifuwuqi side: the local ingress. One listener on the LAN address, one
   # vhost per domain proxying to the loopback backend (or the LAN address for
@@ -275,12 +215,15 @@ in
       '';
     in
     mapAttrs' (
-      name: spec:
+      _: service:
       let
-        service = resolve host.services name;
+        spec = service.proxy;
         upstream = if spec.upstreamLan or false then lan else "127.0.0.1";
         upstreamAuthority =
-          if service.socket != null then "unix:${service.socket}" else "${upstream}:${toString service.port}";
+          if service ? socket then
+            "unix:${service.socket}"
+          else
+            "${upstream}:${toString (service.port or service.httpPort)}";
       in
       nameValuePair service.domain (
         {
@@ -307,7 +250,7 @@ in
         }
         // serverTls
       )
-    ) proxiedServices
+    ) (filterAttrs (_: service: service ? proxy) host.services)
     // {
       # Unknown Host headers land on the default vhost; the machine-scrape
       # paths and the Loki push path live there.
