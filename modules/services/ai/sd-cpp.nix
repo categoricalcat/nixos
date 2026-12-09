@@ -64,7 +64,7 @@ let
       inherit (finalAttrs) pname version src;
       pnpm = pkgs.pnpm_10;
       fetcherVersion = 4;
-      hash = "sha256-CFZUdczhW+kIH+Kyt+3QXMbA2nGoVGXcBcC4LVewaDw=";
+      hash = "sha256-JCoPMXjA0mA16EEyXTi4y18jcTeylAzEEuZScTOh/RA=";
     };
 
     buildPhase = ''
