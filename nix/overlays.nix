@@ -1,18 +1,5 @@
 [
   (_final: prev: {
-    # Timing-sensitive like the e2e tests nixpkgs already skips: under parallel CI
-    # load the daemon gives up with "took too long to redact" and the build fails.
-    # an_untouched_session_is_left_alone_until_it_is_updated flakes the same way, and
-    # a failed listener's teardown double-closes an fd, so Rust's io-safety check
-    # aborts the test binary (SIGABRT, "IO Safety violation") before the plain
-    # failure is even reported.
-    atuin = prev.atuin.overrideAttrs (old: {
-      checkFlags = old.checkFlags ++ [
-        "--skip=a_huge_message_reads_back"
-        "--skip=an_untouched_session_is_left_alone_until_it_is_updated"
-      ];
-    });
-
     # Fix reaper segfault on startup (NixOS/patchelf#446, NixOS/patchelf#447):
     # patchelf corrupts non-PIE (ET_EXEC) ELF binaries when inserting/expanding RPATH
     # by creating an overlapping PT_LOAD segment where .dynamic falls within a page
@@ -96,9 +83,10 @@
       ];
     });
 
-    # nixos-unstable c555305 (2026-12-01) ships 1.104.7, which has no
-    # wg-v1-ts-pqh-v1. v1.106.4 negotiates it automatically. The 1.104.7
-    # nixpkgs patches are already in that tag, so they are cleared here.
+    # nixos-unstable (2026-12-06, f13cc22) ships 1.106.3, which still has no
+    # wg-v1-ts-pqh-v1. v1.106.4 negotiates it automatically. 1.106.3 carries
+    # no nixpkgs patches; patches stay cleared so future nixpkgs backports
+    # absent from the 1.106.4 tag cannot leak in.
     # Drop this override once pkgs.tailscale.version is >= 1.106.4.
     tailscale = prev.tailscale.overrideAttrs (_old: {
       version = "1.106.4";
