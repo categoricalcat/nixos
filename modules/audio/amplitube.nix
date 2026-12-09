@@ -15,6 +15,11 @@ let
       substituteInPlace jackbridge.c \
         --replace-fail 'dlopen("libjack.so.0"' 'dlopen("${pkgs.pipewire.jack}/lib/libjack.so.0"'
     '';
+    # winebuild sets the fake PE module's internal name to wineasio.dll (via wineasio.dll.spec),
+    # so Wine 11.23 searches $WINEDLLPATH/x86_64-unix for wineasio.dll.so, not wineasio64.dll.so
+    postInstall = (old.postInstall or "") + ''
+      ln -s wineasio64.dll.so "$out/lib/wine/x86_64-unix/wineasio.dll.so"
+    '';
   });
 
   productManagerVersion = "1.1.16";
@@ -36,11 +41,17 @@ let
       inherit name prefix;
       title = "IK Multimedia";
       runtimeInputs = [ wineAsio ];
-      runtimeEnv.WINEDLLPATH = "${wineAsio}/lib/wine";
+      runtimeEnv = {
+        WINEDLLPATH = "${wineAsio}/lib/wine";
+        # Keep WineASIO locked to PipeWire's quantum rather than letting apps set their own
+        WINEASIO_FIXED_BUFFERSIZE = "on";
+        WINEASIO_AUTOSTART_SERVER = "off";
+      };
       init = ''
-        install -m0644 "$WINEDLLPATH/x86_64-windows/wineasio64.dll" "$WINEPREFIX/drive_c/windows/system32/"
-        # /s suppresses the result dialog; a bare /nix path would resolve against the current drive
-        wine regsvr32 /s "Z:$WINEDLLPATH/x86_64-unix/wineasio64.dll.so"
+        install -m0644 "${wineAsio}/lib/wine/x86_64-windows/wineasio64.dll" "$WINEPREFIX/drive_c/windows/system32/"
+        wine regsvr32 /s wineasio64.dll
+        wine reg add 'HKCU\Software\Wine\WineASIO' /v 'Fixed buffersize' /t REG_DWORD /d 1 /f
+        wine reg add 'HKCU\Software\Wine\WineASIO' /v 'Autostart server' /t REG_DWORD /d 0 /f
       '';
       inherit body;
     };
@@ -60,8 +71,7 @@ let
     exe="$WINEPREFIX/drive_c/Program Files/IK Multimedia/AmpliTube 5/AmpliTube 5.exe"
     need "$exe" "Install AmpliTube 5 from IK Product Manager first."
     init_prefix
-    # xwayland-satellite maps Wine dropdowns as separate windows, so niri's focus changes close them
-    exec wine explorer /desktop=AmpliTube,1920x1080 "$(winepath -w "$exe")"
+    exec wine "$exe" "$@"
   '';
 in
 {

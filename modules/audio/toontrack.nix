@@ -74,9 +74,10 @@ in
 {
   yi.audio.pluginPrefixes.toontrack = {
     inherit vst3Dir;
+    # Single-file legacy .vst3 plugins, not VST3 bundle directories
     watch = [
-      "EZdrummer 3.vst3/Contents/x86_64-win"
-      "Superior Drummer 3.vst3/Contents/x86_64-win"
+      "EZdrummer 3.vst3"
+      "Superior Drummer 3.vst3"
     ];
   };
 
