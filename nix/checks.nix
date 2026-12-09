@@ -7,6 +7,7 @@
 # without building.
 {
   self,
+  inputs,
   lib,
   ...
 }:
@@ -1028,6 +1029,18 @@ in
                 ${self}/docs/src
               touch "$out"
             '';
+
+        # VM test (impermanence plan, Decision 8): boots the yirukou
+        # tmpfs-root + /persist layout with its initrd-critical binds and
+        # reboots twice, proving mount ordering, canary persistence, modes
+        # and machine-id stability before the router is ever touched. The
+        # impermanence module rides the host's mkNixosHost wiring, so the
+        # test receives it explicitly.
+        yirukou-storage = pkgs.testers.runNixOSTest (
+          import ../hosts/yirukou/storage/test.nix {
+            inherit (inputs) impermanence;
+          }
+        );
 
         # Scan the tracked flake tree for leaked secrets (pre-commit's gitleaks
         # hook scans only staged diffs on local commits).

@@ -17,6 +17,8 @@
 
   yi.ingress.role = "edge";
 
+  # Deploy 1 keeps Ext4 "/" (unownedSweepRoot stays default "/");
+  # Deploy 2 switches it to "/persist" alongside the tmpfs root.
   services.security-monitor.enable = true;
   yi.tailscale = {
     routingMode = "both";

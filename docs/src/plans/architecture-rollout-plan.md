@@ -13,9 +13,7 @@ acceptance checks.
 
 ### Repository-Verified
 
-- [Impermanence on yirukou](impermanence-yirukou-plan.md) is not implemented:
-  the flake has no impermanence input or module, and
-  `hosts/yirukou/hardware.nix` still configures an Ext4 root.
+- [Impermanence on yirukou](impermanence-yirukou-plan.md) target layout is implemented and VM-proven 2026-12-08 — impermanence input + module wired to the host, `storage/` layout, sweep-root option, and the `yirukou-storage` VM test green across two reboots. The running router is unchanged; rollout follows the 3-deploy sequence (Deploy 1 prep `switch` → isolated Deploy 2 cutover `boot` + reboot → Deploy 3 cleanup `switch`).
 - The apex `aset.love` vhost is the selected public-edge canary. It already
   serves its static response over HTTPS with the ACME certificate, but is not
   yet Cloudflare-authenticated or reachable from the WAN.

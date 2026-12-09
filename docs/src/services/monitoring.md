@@ -169,6 +169,12 @@ scrape adds the source `host` label. On `yirukou`, primary means its primary
 WAN; on `yifuwuqi`, it means the LAN route through `yirukou` rather than its
 direct fallback.
 
+The security monitor's unowned-file sweep starts at
+`services.security-monitor.unownedSweepRoot` (default `/`): hosts with a tmpfs
+root point it at their persistent disk so the sweep keeps seeing real
+files instead of RAM (`/persist` on `yirukou`, per the [impermanence
+plan](../plans/impermanence-yirukou-plan.md)).
+
 The provisioned **Internet** dashboard is split by scope, not by family: each
 panel (availability, reachability, ICMP/DNS/HTTPS duration, smokeping
 percentiles and loss) plots v4 and v6 of the same peers together, with exporter

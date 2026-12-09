@@ -101,7 +101,7 @@
                 ]
                 ++ stylixModules
               );
-              yirukou = mkNixosHost "yirukou" [ ];
+              yirukou = mkNixosHost "yirukou" [ inputs.impermanence.nixosModules.impermanence ];
               yichuang = mkNixosHost "yichuang" [
                 home-manager.nixosModules.home-manager
                 nixos-wsl.nixosModules.default
@@ -196,6 +196,12 @@
     home-manager = {
       url = "github:nix-community/home-manager/master";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    impermanence = {
+      url = "github:nix-community/impermanence";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
     };
 
     stylix = {

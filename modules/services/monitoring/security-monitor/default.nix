@@ -85,6 +85,7 @@ let
     text = ''
       exec ${pkgs.bash}/bin/bash ${./scripts/cve-scan.sh} \
         --textfile-dir "${nodeTextfileDir}" \
+        --sweep-root ${lib.escapeShellArg cfg.unownedSweepRoot} \
         ${
           lib.optionalString (
             cfg.cveScan.allowlistFile != null
@@ -149,6 +150,12 @@ in
 {
   options.services.security-monitor = {
     enable = lib.mkEnableOption "Security and vulnerability monitoring textfile exporter";
+
+    unownedSweepRoot = lib.mkOption {
+      type = lib.types.externalPath;
+      default = "/";
+      description = "Filesystem root the unowned-file sweep starts at (the tmpfs-root hosts set it to their persistent disk).";
+    };
 
     fastAudit = {
       enable = lib.mkOption {

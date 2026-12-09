@@ -17,7 +17,11 @@
         name = "nxd";
         text = ''
           if [[ $# -eq 0 || "''${1-}" == -* ]]; then
-            set -- "github:categoricalcat/nixos/develop#nxd" "$@"
+            if [[ -f flake.nix ]]; then
+              set -- "." "$@"
+            else
+              set -- "github:categoricalcat/nixos/develop#nxd" "$@"
+            fi
           fi
 
           exec ${lib.escapeShellArg (lib.getExe config.nix.package)} develop "$@"

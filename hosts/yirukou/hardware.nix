@@ -25,10 +25,8 @@
   };
 
   fileSystems = {
-    "/" = {
-      device = "/dev/disk/by-uuid/685d4cb2-aba3-44d5-b9ba-20a9692ff385";
-      fsType = "ext4";
-    };
+    # "/" moved to storage/ (tmpfs root + /persist impermanence layout);
+    # only the generated /boot entry stays here.
 
     "/boot" = {
       device = "/dev/disk/by-uuid/7B94-F350";
