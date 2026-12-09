@@ -7,14 +7,13 @@ api_url="${AUTO_MAINTENANCE_API_URL:-http://127.0.0.1:24200/api/v1}"
 repository="${AUTO_MAINTENANCE_REPOSITORY:-yi/nixos}"
 prompt_file="${AUTO_MAINTENANCE_PROMPT_FILE:-ci/auto-maintenance-prompt.md}"
 drop_to_none="${AUTO_MAINTENANCE_DROP_TO_NONE:-/run/wrappers/bin/drop-to-none}"
-model="${AUTO_MAINTENANCE_MODEL:-gemini-3.8-flash-medium}"
+agent_cmd="${AUTO_MAINTENANCE_AGENT:-auto-maintenance-dsh}"
 # Forgejo CI and the GitHub push mirror's runner execute these as nix-builder,
 # outside the Nix sandbox, as soon as the bot branch is pushed.
 protected_paths='^(\.forgejo|\.gitea|\.github|ci|nix/scripts)/'
 
-agy_token="${AGY_OAUTH_TOKEN:?AGY_OAUTH_TOKEN is empty}"
 forgejo_token="${AUTO_MAINTENANCE_TOKEN:?AUTO_MAINTENANCE_TOKEN is empty}"
-unset AGY_OAUTH_TOKEN AUTO_MAINTENANCE_TOKEN
+unset AUTO_MAINTENANCE_TOKEN
 
 as_none() {
   "$drop_to_none" --reuid=none --regid=none --keep-groups --no-new-privs -- "$@"
@@ -36,6 +35,7 @@ sandbox() {
     --dev /dev \
     --proc /proc \
     --tmpfs /tmp \
+    --dir /tmp/ai \
     --tmpfs /home/none \
     --bind "$work" /work \
     --chdir /work \
@@ -50,6 +50,55 @@ verify() {
     sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --retries 1 --eval-workers 2
 }
 
+format_agent_stream() {
+  jq --unbuffered --null-input --raw-input --raw-output '
+    def trim_result:
+      if length > 1600 then
+        .[0:800] + "\n... [omitted middle] ...\n" + .[-600:]
+      else
+        .
+      end;
+
+    inputs
+    | (fromjson? // { type: "raw", text: . })
+    | if .type == "session" then
+        "auto-maintenance: dsh session \(.sessionId)"
+      elif .type == "thinking" then
+        "[thinking]\n\(.text)"
+      elif .type == "text" then
+        "[assistant]\n\(.text)"
+      elif .type == "tool_call" then
+        if .tool == "bash" and ((.input | type) == "object") and (.input.command != null) then
+          "[tool:bash] \(.input.command)"
+        elif ((.tool == "read") or (.tool == "write") or (.tool == "edit")) and ((.input | type) == "object") and (.input.file_path != null) then
+          "[tool:\(.tool)] \(.input.file_path)"
+        else
+          "[tool:\(.tool // "?")] \((.input // {}) | tojson)"
+        end
+      elif .type == "tool_result" then
+        if .status == "error" then
+          "[tool:error] \(.result // (.error | tojson))"
+        elif (.result // "") != "" then
+          "[tool:ok]\n\(.result | trim_result)"
+        else
+          "[tool:ok]"
+        end
+      elif .type == "status" and .phase == "step_end" and (.usage != null) then
+        "[step \(.step)] tokens: in=\(.usage.inputTokens) out=\(.usage.outputTokens)\(if .usage.reasoningTokens != null then " reasoning=\(.usage.reasoningTokens)" else "" end)"
+      elif .type == "status" and .phase == "turn_end" and ((.reason.kind // "unknown") != "completed") then
+        "[turn \(.turn)] ended: \(.reason | tojson)"
+      elif .type == "final" then
+        "[done] reason=\(.reason.kind // "unknown")"
+      elif .type == "error" then
+        "[error] \(.message // (. | tojson))"
+      elif .type == "raw" then
+        .text
+      else
+        empty
+      end
+  '
+}
+
 api() {
   curl --fail --silent --show-error \
     --header @<(printf 'Authorization: token %s\n' "$forgejo_token") \
@@ -62,11 +111,6 @@ git config user.email "catufuzgu@gmail.com"
 git fetch --quiet --prune origin "+refs/heads/*:refs/remotes/origin/*"
 git switch --quiet --force-create "$bot_branch" "refs/remotes/origin/$base_branch"
 echo "auto-maintenance: $bot_branch reset to $base_branch at $(git rev-parse --short HEAD)"
-
-# Resolved from the reviewed lockfile; the update below only touches the copy.
-# antigravity-cli ships in nixpkgs (`agy`), so flake.lock's nixpkgs pin keeps it
-# as locked as any other input. It is unfree, hence the impure env override.
-agy="$(NIXPKGS_ALLOW_UNFREE=1 nix build --impure --no-link --print-out-paths --inputs-from . "nixpkgs#antigravity-cli")/bin/agy"
 
 work="$(as_none mktemp -d)"
 trap 'as_none rm -rf "$work"' EXIT
@@ -87,16 +131,22 @@ Verification failure output (last 200 lines):
 ~~~text
 $(tail -n 200 <<<"$log")
 ~~~"
-  sandbox \
-    --perms 0600 --file 3 /home/none/.gemini/antigravity-cli/antigravity-oauth-token \
-    -- "$agy" --dangerously-skip-permissions --mode accept-edits --model "$model" --print "$prompt" \
-    3< <(printf '%s' "$agy_token")
+  if ! sandbox -- "$agent_cmd" --json - <<<"$prompt" | format_agent_stream; then
+    echo "auto-maintenance: agent repair failed; worktree changes before abort:" >&2
+    git --work-tree="$work" status --short >&2 || true
+    git --work-tree="$work" diff -- ':!flake.lock' >&2 || true
+    exit 1
+  fi
 fi
 
 git --work-tree="$work" add --all
 # NUL-delimited: newline output C-quotes non-ASCII names, which would slip past
 # the anchored regex.
 mapfile -d '' -t changed < <(git diff --cached --name-only --no-renames -z)
+git diff --cached --stat
+if [ "${changed[*]}" != "flake.lock" ]; then
+  git diff --cached -- ':!flake.lock'
+fi
 for path in "${changed[@]}"; do
   if [[ $path =~ $protected_paths ]]; then
     echo "auto-maintenance: refusing to publish change to runner-executed path: $path" >&2

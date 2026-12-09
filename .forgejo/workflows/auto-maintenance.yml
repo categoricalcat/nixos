@@ -28,6 +28,5 @@ jobs:
           persist-credentials: false
       - name: Summon maintenance agent
         env:
-          AGY_OAUTH_TOKEN: ${{ secrets.AGY_OAUTH_TOKEN }}
           AUTO_MAINTENANCE_TOKEN: ${{ secrets.AUTO_MAINTENANCE_TOKEN }}
         run: bash ci/auto-maintenance.sh

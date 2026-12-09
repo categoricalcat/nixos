@@ -26,6 +26,16 @@ fail() {
   printf 'FAIL: %s\n' "$1" >&2
   exit 1
 }
+wait_tcp() { # port pid
+  local i hex
+  printf -v hex '%04X' "$1"
+  for ((i = 0; i < 100; i++)); do
+    grep -q ":$hex 0*0:0000 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null && return 0
+    kill -0 "$2" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  fail "port $1 never entered LISTEN"
+}
 wait_http() { # url tries
   local i
   for ((i = 0; i < $2; i++)); do
@@ -55,12 +65,18 @@ openssl x509 -req -in mldsa/client.csr -CA mldsa/ca.crt -CAkey mldsa/ca.key -CAc
   -out mldsa/client.crt >/dev/null
 
 # --- leg 1: openssl↔openssl ML-DSA-87 ----------------------------------------
-openssl s_server -accept 19443 -cert mldsa/server.crt -key mldsa/server.key \
+openssl s_server -accept 127.0.0.1:19443 -cert mldsa/server.crt -key mldsa/server.key \
   -CAfile mldsa/ca.crt -Verify 1 -tls1_3 -quiet >/dev/null 2>&1 &
+S1PID=$!
+wait_tcp 19443 "$S1PID"
 leg1=$(timeout 10 openssl s_client -connect 127.0.0.1:19443 -tls1_3 \
   -CAfile mldsa/ca.crt -cert mldsa/client.crt -key mldsa/client.key </dev/null 2>&1 || true)
-printf '%s\n' "$leg1" | grep -q 'Verification: OK' || fail 'leg 1: ML-DSA-87 openssl loopback mTLS broken'
-kill %1 2>/dev/null || true
+if ! printf '%s\n' "$leg1" | grep -q 'Verification: OK'; then
+  printf '%s\n' "$leg1" >&2
+  fail 'leg 1: ML-DSA-87 openssl loopback mTLS broken'
+fi
+kill "$S1PID" 2>/dev/null || true
+wait "$S1PID" 2>/dev/null || true
 
 # --- leg 2: SLH-DSA rejected by the OpenSSL TLS layer -------------------------
 openssl genpkey -algorithm SLH-DSA-SHA2-256f -out slhdsa/ca.key 2>/dev/null
@@ -71,11 +87,14 @@ openssl req -new -key slhdsa/server.key -subj /CN=server -out slhdsa/server.csr
 openssl x509 -req -in slhdsa/server.csr -CA slhdsa/ca.crt -CAkey slhdsa/ca.key -CAcreateserial \
   -days 5 -extfile <(printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n') \
   -out slhdsa/server.crt >/dev/null
-openssl s_server -accept 19444 -cert slhdsa/server.crt -key slhdsa/server.key \
+openssl s_server -accept 127.0.0.1:19444 -cert slhdsa/server.crt -key slhdsa/server.key \
   -CAfile slhdsa/ca.crt -Verify 1 -tls1_3 -quiet >slh-server.log 2>&1 &
+S2PID=$!
+wait_tcp 19444 "$S2PID"
 leg2=$(timeout 10 openssl s_client -connect 127.0.0.1:19444 -tls1_3 \
   -CAfile slhdsa/ca.crt -cert slhdsa/server.crt -key slhdsa/server.key </dev/null 2>&1 || true)
-kill %2 2>/dev/null || true
+kill "$S2PID" 2>/dev/null || true
+wait "$S2PID" 2>/dev/null || true
 leg2all=$(printf '%s\n%s\n' "$(cat slh-server.log)" "$leg2")
 printf '%s\n' "$leg2all" | grep -q 'unknown certificate type' ||
   fail 'leg 2: SLH-DSA no longer rejected by OpenSSL TLS — revisit plan 5c'
@@ -109,7 +128,7 @@ http {
 EOF
 "$nginx_bin" -p "$PWD/ngx" -c nginx.conf >ngx/stdout.log 2>&1 &
 NPID=$!
-wait_http https://127.0.0.1:19445/ 5 >/dev/null 2>&1 || true
+wait_tcp 19445 "$NPID"
 
 # --- leg 3: curl client, mTLS + IP SAN + $ssl_client_s_dn ----------------------
 body=$(curl -sS --cacert mldsa/ca.crt --cert mldsa/client.crt --key mldsa/client.key \
@@ -178,11 +197,16 @@ mkdir -p tsdb
   --web.listen-address=127.0.0.1:19099 >prom2.log 2>&1 &
 P5PID=$!
 wait_http http://127.0.0.1:19099/-/ready 10 || fail 'leg 5b: prometheus never became ready'
-sleep 5
-targets=$(curl -fsS http://127.0.0.1:19099/api/v1/targets)
+for ((i = 0; i < 30; i++)); do
+  targets=$(curl -fsS http://127.0.0.1:19099/api/v1/targets)
+  health=$(printf '%s' "$targets" | jq -r '.data.activeTargets[0].health // "unknown"')
+  if [ "$health" != unknown ]; then
+    break
+  fi
+  sleep 0.5
+done
 kill "$P5PID" 2>/dev/null || true
 wait "$P5PID" 2>/dev/null || true
-health=$(printf '%s' "$targets" | jq -r '.data.activeTargets[0].health')
 err=$(printf '%s' "$targets" | jq -r '.data.activeTargets[0].lastError')
 if [ "$health" = up ]; then
   fail 'leg 5b: prometheus scraped ML-DSA-87 mTLS successfully — Go fixed issue 82536, re-run plan Stage 5b/5c'

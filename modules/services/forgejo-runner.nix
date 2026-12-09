@@ -40,7 +40,8 @@ in
   # Confine both the auto-maintenance `none` user and `nixbld` fixed-output
   # derivation workers (which run in the host network namespace when `none`
   # submits an `outputHash` build to nix-daemon) away from loopback, LAN, and
-  # tailnet endpoints while preserving local stub DNS resolution.
+  # tailnet endpoints while preserving local stub DNS resolution and letting
+  # `none` (never `nixbld`) reach yifuwuqi's loopback llama-cpp router.
   networking.nftables.tables.sandbox-egress = {
     family = "inet";
     content = ''
@@ -53,6 +54,7 @@ in
 
       chain output {
         type filter hook output priority filter; policy accept;
+        meta skuid ${noneUid} ip daddr 127.0.0.1 tcp dport ${toString services.llama-cpp.port} accept
         meta skuid ${noneUid} jump sandbox
         meta skgid ${nixbldGid} jump sandbox
       }
@@ -120,6 +122,50 @@ in
             makeWrapper $out/libexec/ci/build.sh $out/bin/ci-build
           ''
         )
+        # Headless dsh bound to yifuwuqi's local Ornith preset for ci/auto-maintenance.sh.
+        # Outer drop-to-none + bwrap owns kernel isolation, so dsh skips nested bwrap.
+        (pkgs.writeShellApplication {
+          name = "auto-maintenance-dsh";
+          runtimeInputs = [
+            pkgs.fd
+            pkgs.ripgrep
+          ];
+          text = ''
+            export DSH_TELEMETRY_DISABLED=1
+            export DSH_PERMISSION_MODE=danger-full-access
+            export LLAMA_CPP_API_KEY=local
+            exec ${lib.getExe pkgs.deepseek-harness} \
+              --profile headless \
+              --patch ${
+                import ./dsh/patch.nix { inherit lib pkgs; } {
+                  name = "auto-maintenance-dsh.patch.yml";
+                  hostName = "yifuwuqi";
+                  localOnly = true;
+                  extraRows = [
+                    # Throwaway tmpfs session: skip the auxiliary title request so
+                    # llama-cpp's single `--parallel 1` slot serves only the repair turn.
+                    {
+                      id = "session-title-llm";
+                      disabled = true;
+                    }
+                    {
+                      id = "session-log-deepseek";
+                      disabled = true;
+                    }
+                    # Nix evaluations and builds routinely exceed dsh's 60s default.
+                    {
+                      id = "bash-sandbox";
+                      config = {
+                        timeoutMs = 300000;
+                        maxTimeoutMs = 1800000;
+                      };
+                    }
+                  ];
+                }
+              } \
+              "$@"
+          '';
+        })
       ];
       settings = {
         # Build matrix jobs only run thin `nix build <drv>` clients; `ci/build.sh eval`
