@@ -1,6 +1,6 @@
 # Architecture Security Rollout
 
-## Status: ACTIVE — remaining lanes: impermanence, conditional edge
+## Status: ACTIVE — remaining lane: conditional edge
 
 ## Objective
 
@@ -13,7 +13,7 @@ acceptance checks.
 
 ### Repository-Verified
 
-- [Impermanence on yirukou](impermanence-yirukou-plan.md) Deploy 2 cutover is live and verified across two reboots 2026-12-09 (`system-243-link`: `/` tmpfs `2G`, `/persist` ext4, canary passed, zero failed units, single-ID continuous journald); burning in through the ~7-day `nix-gc` rollback window before Deploy 3 (cleanup & plan retirement).
+- Impermanence on `yirukou` (`hosts/yirukou/storage/default.nix`, [yirukou](../hosts/yirukou.md)) is deployed and verified 2026-12-09: `/` tmpfs `2 GiB`, `/persist` Ext4, initrd binds (`/nix`, `/var/log`, `/var/lib/nixos`), stage-2 persistence including `/var/lib/logrotate`, `unownedSweepRoot = "/persist"`, `yirukou-storage` VM test green, legacy Ext4 generations GC'd and `/persist/persist` removed.
 - The apex `aset.love` vhost is the selected public-edge canary. It already
   serves its static response over HTTPS with the ACME certificate, but is not
   yet Cloudflare-authenticated or reachable from the WAN.
@@ -86,8 +86,9 @@ runtime gates pass.
 - [ ] From a LAN client other than `yifuwuqi`, confirm that
   `curl http://10.42.0.1:9100/metrics` fails (the Service Security Phase 1
   negative probe).
-- [ ] At a separate safe point, schedule and complete the
-  [impermanence maintenance release](impermanence-yirukou-plan.md#rollout-order).
+- [x] At a separate safe point, schedule and complete the impermanence
+  maintenance release on `yirukou` (completed 2026-12-09; live layout in
+  [yirukou](../hosts/yirukou.md) and `hosts/yirukou/storage/default.nix`).
 - [ ] Deploy `aset.love` as the public Cloudflare canary with Authenticated
   Origin Pulls: pin Cloudflare's Origin Pull CA, add `ssl_client_certificate`
   and `ssl_verify_client on` through `extraConfig` on the public listener, and

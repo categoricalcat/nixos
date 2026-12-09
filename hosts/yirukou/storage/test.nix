@@ -1,12 +1,12 @@
-# VM proof for the yirukou storage layout (impermanence plan, Decisions 2
-# and 8): the initrd-critical binds declared as `fileSystems` must order
-# against /persist inside the initrd, and impermanence's persistence must
-# survive reboots with the declared modes, a stable bound machine-id, and
-# uninterrupted persistent journald history (Open Question Q1). The VM's
-# root disk plays the router's ext4: the runtime disk is a CoW overlay of
-# the full-install system image (closure and all) and mounts at /persist
-# wholesale, mirroring the in-place cutover, so the /nix bind carries a
-# real store exactly like the router will.
+# VM proof for the yirukou storage layout: the initrd-critical binds declared
+# as `fileSystems` must order against /persist inside the initrd, and
+# impermanence's persistence must survive reboots with the declared modes, a
+# stable bound machine-id, uninterrupted persistent journald history, working
+# atomic logrotate state updates, and safe legacy /persist/persist cleanup.
+# The VM's root disk plays the router's ext4: the runtime disk is a CoW
+# overlay of the full-install system image (closure and all) and mounts at
+# /persist wholesale, mirroring the in-place cutover, so the /nix bind
+# carries a real store exactly like the router will.
 {
   impermanence,
 }:
@@ -21,9 +21,10 @@
         ./default.nix
       ];
 
-      # Match yirukou (modules/server-settings.nix) so the VM verifies
-      # persistent journald continuity across reboots under one machine-id.
+      # Match yirukou so the VM verifies persistent journald continuity and
+      # atomic logrotate state renames inside /var/lib/logrotate.
       services.journald.settings.Journal.Storage = "persistent";
+      services.logrotate.enable = true;
 
       # environment.persistence.users.* and /var/lib/ai-ssh require yi:yi.
       users = {
@@ -82,10 +83,16 @@
         machine.succeed("grep -q key /home/yi/.ssh/canary")
         machine.succeed('test "$(stat -c %a /home/yi/.ssh)" = 700')
         machine.succeed('test "$(stat -c %a /var/lib/private)" = 700')
+        machine.succeed('test "$(stat -c %a /var/lib/logrotate)" = 750')
         machine.succeed('test "$(stat -c %a:%U:%G /var/lib/ai-ssh)" = 700:yi:yi')
         assert machine.succeed("cat /etc/machine-id").strip() == machine_id
-        for bound_file in ["/etc/machine-id", "/var/lib/logrotate.status"]:
-            assert machine.succeed(f"findmnt -no FSTYPE {bound_file}").strip() == "ext4"
+        assert machine.succeed("findmnt -no FSTYPE /etc/machine-id").strip() == "ext4"
+        assert machine.succeed("findmnt -no FSTYPE /var/lib/logrotate").strip() == "ext4"
+        machine.succeed("test -f /var/lib/logrotate/status")
+        machine.succeed('test "$(stat -c %a /var/lib/logrotate/status)" = 640')
+        machine.succeed("systemctl start logrotate.service")
+        machine.fail("test -e /persist/persist")
+        machine.succeed("test -f /persist/keys/active-canary")
         journal_dirs = machine.succeed("ls -1 /var/log/journal").strip().splitlines()
         assert journal_dirs == [machine_id], journal_dirs
         boots = json.loads(machine.succeed("journalctl --list-boots -o json --no-pager"))
@@ -94,22 +101,32 @@
 
     assert_layout()
 
-    # Bootstrap state the router's live disk already carries (or Deploy 1
-    # pre-creates) that the freshly built image lacks. Building the image ran
-    # the node's own impermanence activation, which left self-symlinks where
-    # the persisted state files belong; replace them here and let the file
-    # units re-run (mount-file.bash only binds or links, it never creates a
-    # missing source).
+    # Bootstrap state the router's live disk already carries that the freshly
+    # built image lacks. Building the image ran the node's own impermanence
+    # activation, which left self-symlinks where the persisted state files
+    # belong; replace them here and let the file units re-run.
     machine.succeed(
         "rm -f /persist/home/yi/.bash_history /persist/root/.bash_history"
-        " /persist/var/lib/logrotate.status /persist/var/lib/systemd/random-seed"
+        " /persist/var/lib/systemd/random-seed"
         " && : > /persist/home/yi/.bash_history"
         " && : > /persist/root/.bash_history"
-        " && : > /persist/var/lib/logrotate.status"
         " && : > /persist/var/lib/systemd/random-seed"
     )
     machine.succeed("systemctl restart 'persist-persist-*' systemd-random-seed.service")
     machine.succeed("systemctl reset-failed || true")
+
+    # Prove R /persist/persist removes legacy nested keys without touching
+    # active /persist/keys, and logrotate writes its persisted status cleanly.
+    machine.succeed(
+        "mkdir -p /persist/persist/keys /persist/keys"
+        " && touch /persist/persist/keys/legacy /persist/keys/active-canary"
+        " && : > /persist/var/lib/logrotate.status"
+        " && systemctl restart systemd-tmpfiles-resetup.service"
+    )
+    machine.fail("test -e /persist/persist")
+    machine.fail("test -e /persist/var/lib/logrotate.status")
+    machine.succeed("test -f /persist/keys/active-canary")
+    machine.succeed("systemctl start logrotate.service")
 
     # Canary baseline: one per persistence lane plus one volatile file.
     machine.succeed(
@@ -121,9 +138,8 @@
     machine_id = machine.succeed("cat /etc/machine-id").strip()
     assert len(machine_id) == 32 and machine_id != "uninitialized", machine_id
 
-    # Two reboots (Deploy 2 discipline: one boot cannot distinguish a correct
-    # bind order from a lucky one). Volatility, persistence, modes, bound
-    # machine-id, single-ID journald continuity, and a clean unit state must
+    # Two reboots: volatility, persistence, modes, bound machine-id, single-ID
+    # journald continuity, logrotate state renames, and a clean unit state must
     # hold every time.
     for cycle in range(2):
         machine.reboot()

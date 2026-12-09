@@ -172,8 +172,8 @@ direct fallback.
 The security monitor's unowned-file sweep starts at
 `services.security-monitor.unownedSweepRoot` (default `/`): hosts with a tmpfs
 root point it at their persistent disk so the sweep keeps seeing real
-files instead of RAM (`/persist` on `yirukou`, per the [impermanence
-plan](../plans/impermanence-yirukou-plan.md)).
+files instead of RAM (`/persist` on `yirukou`, declared in
+`hosts/yirukou/services.nix`).
 
 The provisioned **Internet** dashboard is split by scope, not by family: each
 panel (availability, reachability, ICMP/DNS/HTTPS duration, smokeping

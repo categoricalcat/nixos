@@ -1,9 +1,8 @@
-# yirukou storage layout (impermanence plan, Decisions 1-3/6): tmpfs root
-# wiped every boot, the whole existing Ext4 disk mounted at /persist, and
-# the initrd-critical binds declared as fileSystems so the fstab generator
-# emits x-systemd.requires-mounts-for=/sysroot/persist (the initrd mounts
-# them in order, before impermanence's stage-2 persistence). Not deployed
-# until the maintenance window stages /keys and a --boot generation.
+# yirukou storage layout: tmpfs root wiped every boot, the whole existing
+# Ext4 disk mounted at /persist, and the initrd-critical binds declared as
+# fileSystems so the fstab generator emits
+# x-systemd.requires-mounts-for=/sysroot/persist (the initrd mounts them in
+# order, before impermanence's stage-2 persistence).
 { lib, ... }:
 {
   fileSystems = {
@@ -38,6 +37,22 @@
         depends = [ "/persist" ];
       });
 
+  # logrotate replaces its state file via atomic rename (.tmp -> status),
+  # which fails with EBUSY on a single-file bind mount; keep it inside a
+  # persisted directory instead (0750 + logrotate's UMask=0027 also satisfies
+  # logrotate's non-world-readable lock check).
+  services.logrotate.extraArgs = [
+    "--state"
+    "/var/lib/logrotate/status"
+  ];
+
+  # Enforce that legacy pre-cutover /persist/persist (duplicate keys) and the
+  # superseded single-file logrotate status never linger on /persist.
+  systemd.tmpfiles.rules = [
+    "R /persist/persist - - - -"
+    "r /persist/var/lib/logrotate.status - - - -"
+  ];
+
   environment.persistence."/persist" = {
     directories = [
       "/var/lib/acme"
@@ -46,6 +61,10 @@
         user = "yi";
         group = "yi";
         mode = "0700";
+      }
+      {
+        directory = "/var/lib/logrotate";
+        mode = "0750";
       }
       "/var/lib/tailscale"
       # AdGuardHome, kea and vector keep data here; /var/lib/<name> is a
@@ -65,7 +84,6 @@
     ];
     files = [
       "/etc/machine-id"
-      "/var/lib/logrotate.status"
       "/var/lib/systemd/random-seed"
     ];
     users.yi = {
