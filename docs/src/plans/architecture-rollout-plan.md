@@ -13,7 +13,7 @@ acceptance checks.
 
 ### Repository-Verified
 
-- [Impermanence on yirukou](impermanence-yirukou-plan.md) target layout is implemented and VM-proven 2026-12-08 — impermanence input + module wired to the host, `storage/` layout, sweep-root option, and the `yirukou-storage` VM test green across two reboots. The running router is unchanged; rollout follows the 3-deploy sequence (Deploy 1 prep `switch` → isolated Deploy 2 cutover `boot` + reboot → Deploy 3 cleanup `switch`).
+- [Impermanence on yirukou](impermanence-yirukou-plan.md) Deploy 2 cutover is live and verified across two reboots 2026-12-09 (`system-243-link`: `/` tmpfs `2G`, `/persist` ext4, canary passed, zero failed units, single-ID continuous journald); burning in through the ~7-day `nix-gc` rollback window before Deploy 3 (cleanup & plan retirement).
 - The apex `aset.love` vhost is the selected public-edge canary. It already
   serves its static response over HTTPS with the ACME certificate, but is not
   yet Cloudflare-authenticated or reachable from the WAN.

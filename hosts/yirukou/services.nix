@@ -17,9 +17,11 @@
 
   yi.ingress.role = "edge";
 
-  # Deploy 1 keeps Ext4 "/" (unownedSweepRoot stays default "/");
-  # Deploy 2 switches it to "/persist" alongside the tmpfs root.
-  services.security-monitor.enable = true;
+  # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).
+  services.security-monitor = {
+    enable = true;
+    unownedSweepRoot = "/persist";
+  };
   yi.tailscale = {
     routingMode = "both";
     advertiseRoutes = [ "10.42.0.0/24" ];

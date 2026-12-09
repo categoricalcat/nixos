@@ -10,7 +10,7 @@
     ./boot.nix
     ./services.nix
     ./hardware.nix
-    ./storage/prep.nix
+    ./storage
     ./networking.nix
     ../../users/users.nix
     ../../secrets/sops.nix

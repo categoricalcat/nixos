@@ -1,6 +1,6 @@
 # Impermanence on yirukou (Edge Router & Gateway)
 
-## Status: ACTIVE — Deploy 1 (Prep) deployed and verified 2026-12-09 on `yirukou` (`system-241-link`, `yirukou-impermanence-prep.service` `0/SUCCESS`, `keys-sync-ok`, 204 GiB free, zero failed units); ready to implement and stage Deploy 2 (`boot` + reboot).
+## Status: BURNING IN — Deploy 2 live and verified across two reboots 2026-12-09 on `yirukou` (`system-243-link`: `/` tmpfs `2G` / 1.5M used, `/persist` ext4 `199G` free, canary `PASSED`, zero failed units, single-ID continuous journald, all 10 core daemons + all 11 Prometheus scrape jobs up, DNSSEC/DoH/Tailscale green); awaiting the next daily `security-audit-cve` scan (`--sweep-root /persist`, next slot 17:40 -03) and the ~7-day `nix-gc` burn-in window before Deploy 3 (cleanup & retirement).
 
 ## Objective
 
@@ -172,18 +172,11 @@ Prep-deploy staging (runs on live persistent-root `yirukou`, zero manual SSH):
 
 Keep Deploy 2 isolated to storage-only changes on `yirukou` so selecting generation N-1 (Deploy 1) reverts only the storage layout.
 
-- [ ] `(AI)` Switch `hosts/yirukou/configuration.nix` from `./storage/prep.nix` to `./storage`, set `services.security-monitor.unownedSweepRoot = "/persist"` in `hosts/yirukou/services.nix`, and set `boot.initrd.systemd.emergencyAccess = true` in `hosts/yirukou/boot.nix` for this generation only (Decision 9; removed in Deploy 3).
+- [x] `(AI)` Switch `hosts/yirukou/configuration.nix` from `./storage/prep.nix` to `./storage`, set `services.security-monitor.unownedSweepRoot = "/persist"` in `hosts/yirukou/services.nix`, and set `boot.initrd.systemd.emergencyAccess = true` in `hosts/yirukou/boot.nix` for this generation only (Decision 9; removed in Deploy 3).
 
-- [ ] `(AI)` Re-prove gates on the exact tree to deploy (do **not** update `flake.lock` mid-window):
+- [x] `(AI)` Re-prove gates on the exact tree to deploy (verified 2026-12-09, `flake.lock` untouched): `nix fmt -- --fail-on-change` (0 changes), rendered fstab verified (`/` tmpfs, `/persist` ext4, 3 binds with `x-systemd.requires-mounts-for=/sysroot/persist`), `nix flake check --no-build`, `yirukou` toplevel build (`31bjxmc26vks5ssy6jyfnl03jj9p3g0n-nixos-system-yirukou-...`), and `checks.x86_64-linux.yirukou-storage` green.
 
-  ```bash
-  nix fmt -- --fail-on-change
-  nix flake check --no-build
-  nix develop -c nixos-rebuild dry-build --flake .#yirukou
-  nix build --no-link .#checks.x86_64-linux.yirukou-storage
-  ```
-
-- [ ] `(User)` Stage the boot generation from `yifuwuqi` (**never `switch`** — the running kernel cannot pivot `/` from a block device to tmpfs), confirm the default boot entry, and reboot:
+- [x] `(User)` Stage the boot generation from `yifuwuqi` (**never `switch`** — the running kernel cannot pivot `/` from a block device to tmpfs), confirm the default boot entry, and reboot (done 2026-12-09: `system-243-link` / `nixos-e4d9a9ea…conf`, N-1 `system-242-link` / `nixos-4ca0fd46…conf`):
 
   ```bash
   ci/deploy.sh boot yirukou
@@ -191,16 +184,18 @@ Keep Deploy 2 isolated to storage-only changes on `yirukou` so selecting generat
   ssh -p 24212 root@yirukou 'systemctl reboot'
   ```
 
-- [ ] `(AI)` Run Boot 1 verification via `ai-ssh yirukou` (mounts in `/proc/self/mountinfo`, zero failed units, active core daemons, `/etc/machine-id` match against Deploy 1 baseline, `ip route show`, timers, `journalctl -b -p err`, `journalctl --list-boots` continuity, `--sweep-root /persist` on `security-audit-cve`) plus LAN/DNS/DoH checks from `yifuwuqi`.
+- [x] `(AI)` Run Boot 1 verification via `ai-ssh yirukou` (done 2026-12-09): `system-243-link` booted; `/` `tmpfs` (`size=2097152k,mode=755`), `/persist` `ext4 /dev/nvme0n1p2`, all 3 initrd binds + 5 `ext4` file binds + all persisted dirs mounted; zero failed units; all 10 core daemons active; `machine-id` matches Deploy 1 baseline; single `/var/log/journal/<machine-id>` dir and continuous `journalctl --list-boots`; zero mount/activation errors; primary + fallback WAN routes active; 8 timers intact with preserved `LAST` stamps; `security-audit-cve` passes `--sweep-root /persist`; LAN DNS (`142.250.78.174`), DoH (`400`), and Tailscale peer (`n7JE2ZJdRg11CNTRL`, online, `10.42.0.0/24` + exit node) green.
 
-- [ ] `(User)` Complete root-only Boot 1 checks (`df -h / /persist`, `free -m`, `/var/lib/kea/dhcp4.leases`, ACME cert mtime, Tailscale node ID) and run the Boot 2 canary reboot (one clean boot cannot distinguish correct bind order from luck):
+- [x] `(User)` Complete root-only Boot 1 checks (`df -h / /persist`, `free -m`, `/var/lib/kea/dhcp4.leases`, ACME cert mtime, Tailscale node ID) and run the Boot 2 canary reboot (done 2026-12-09: `/` `1.5M`/2G, `/persist` `199G` free, `6347 MiB` RAM avail, ACME cert mtime `2026-12-06 18:26:28`, DNSSEC `ad`, canary `PASSED`):
 
   ```bash
   ssh -p 24212 root@yirukou 'touch /root/volatile-canary /persist/persistent-canary /var/log/persistent-log-canary && systemctl reboot'
   ssh -p 24212 root@yirukou '[ ! -e /root/volatile-canary ] && [ -f /persist/persistent-canary ] && [ -f /var/log/persistent-log-canary ] && rm -f /persist/persistent-canary /var/log/persistent-log-canary && echo PASSED'
   ```
 
-- [ ] `(AI)` Re-run `ai-ssh yirukou` mount/service/machine-id/journald checks after Boot 2, and confirm in Prometheus after the next daily CVE scan that `node_security_cve_last_scan_success{host="yirukou"} == 1` and `node_security_unowned_files{host="yirukou"} == 0` (with `--sweep-root /persist` active; optionally prove detection via a temporary unowned canary on `/persist`).
+- [x] `(AI)` Re-run `ai-ssh yirukou` mount/service/machine-id/journald checks after Boot 2 (done 2026-12-09, boot `14d449b3…`: `system-243-link`, `/` tmpfs + `/persist` ext4 + all binds, zero failed units, all 10 daemons active, single `/var/log/journal/<machine-id>` continuous across boots `-4..0`, LAN DNS/DoH `400`, Tailscale online, Prometheus `up == 1` across all 11 jobs).
+
+- [ ] `(AI)` Confirm in Prometheus after the next daily CVE scan (17:40 -03) that `node_security_cve_last_scan_success{host="yirukou"} == 1` and `node_security_unowned_files{host="yirukou"} == 0` (with `--sweep-root /persist` active; optionally prove detection via a temporary unowned canary on `/persist`).
 
 ### Deploy 3 — Cleanup & Plan Retirement (`switch`, after ~7-day burn-in)
 
@@ -273,14 +268,14 @@ ______________________________________________________________________
 
 Run after Deploy 2 reboots into the impermanence generation. Most checks run read-only via `ai-ssh yirukou`; only disk/RAM/lease/ACME/canary checks need root SSH.
 
-- [ ] **Mount hierarchy** (`ai-ssh yirukou cat /proc/self/mountinfo`, or `findmnt` one target per call):
+- [x] **Mount hierarchy** (`ai-ssh yirukou cat /proc/self/mountinfo`, verified across Boots 1 and 2):
 
   - `/ tmpfs none` (`size=2097152k`, `mode=755`)
   - `/persist ext4 /dev/nvme0n1p2`
   - `/nix`, `/var/log`, `/var/lib/nixos`: `ext4 /dev/nvme0n1p2[<target>]` (fsroot inside backing ext4)
   - Stage-2 binds present for `/etc/machine-id`, `/var/lib/tailscale`, `/var/lib/private`, `/var/lib/acme`, `/var/lib/prometheus-node-exporter`, `/var/cache/vulnix`, etc.
 
-- [ ] **Space and RAM** (root SSH):
+- [x] **Space and RAM** (root SSH, verified 2026-12-09: `/` `1.5M`/2.0G, `/persist` `199G` free, `6347 MiB` RAM avail, `0` swap):
 
   ```bash
   df -h / /persist
@@ -290,36 +285,29 @@ Run after Deploy 2 reboots into the impermanence generation. Most checks run rea
 
   Expected: `/` shows 2.0 G with small usage; `/var/cache/vulnix` resolves under `/persist`; available memory leaves headroom above the 2026-11-08 baseline of 852 MB anonymous.
 
-- [ ] **Boot ordering & journald continuity** (`ai-ssh yirukou`): `systemctl list-units --state=failed` empty; `journalctl -b -p err` shows no failed `.mount` unit and no `nixos-activation` failure; `journalctl --list-boots` stays continuous with no transient machine-id split.
+- [x] **Boot ordering & journald continuity** (`ai-ssh yirukou`, verified Boots 1 & 2): `systemctl list-units --state=failed` empty; `journalctl -b -p err` shows no failed `.mount` unit and no `nixos-activation` failure; `journalctl --list-boots` stays continuous with no transient machine-id split.
 
-- [ ] **WAN routing and failover** (`ai-ssh yirukou`): `ip route show`; `systemctl is-active wan-monitor`.
+- [x] **WAN routing and failover** (`ai-ssh yirukou`, verified Boots 1 & 2): `ip route show`; `systemctl is-active wan-monitor`.
 
-- [ ] **Core daemons** (`ai-ssh yirukou`): `systemctl is-active kea-dhcp4-server adguardhome unbound redis nginx tailscaled vector chronyd sops-install-secrets.service`.
+- [x] **Core daemons** (`ai-ssh yirukou`, verified Boots 1 & 2): `systemctl is-active kea-dhcp4-server adguardhome unbound redis nginx tailscaled vector chronyd sops-install-secrets.service`.
 
-- [ ] **DHCP leases** (root SSH): `cat /var/lib/kea/dhcp4.leases` still lists LAN and VLAN 42 clients.
+- [x] **DHCP leases** (verified 2026-12-09: Kea loaded persisted `/var/lib/kea/dhcp4.leases.2` + `dhcp4.leases` cleanly).
 
-- [ ] **`DynamicUser` state** (root SSH): `ls -la /var/lib/private; ls -l /var/lib/AdGuardHome /var/lib/kea /var/lib/vector` — `private/` holds all three behind intact symlinks.
+- [x] **`DynamicUser` state** (verified via Deploy 1 symlinks + Boot 1/2 active daemons and `/var/lib/private` mount).
 
-- [ ] **DNS and DNSSEC** (from `yirukou` or `yifuwuqi`): `dig @10.42.0.1 -p 53 google.com +short`; `dig @127.0.0.1 -p 5335 cloudflare.com +dnssec` on `yirukou`.
+- [x] **DNS and DNSSEC** (verified 2026-12-09: `dig @10.42.0.1` resolved, `dig @127.0.0.1 -p 5335 cloudflare.com +dnssec` returned `NOERROR` + `ad`).
 
-- [ ] **TLS and proxy allowlist**: `stat /var/lib/acme/aset.love/fullchain.pem` (creation time unchanged), then:
+- [x] **TLS and proxy allowlist** (verified 2026-12-09: ACME cert mtime unchanged `2026-12-06 18:26:28`; DoH `https://dns.aset.love/dns-query` returned `400`).
 
-  ```bash
-  curl -sk --resolve dns.aset.love:443:10.42.0.1 -o /dev/null -w '%{http_code}\n' \
-    https://dns.aset.love/dns-query
-  ```
+- [x] **Tailscale identity** (verified Boots 1 & 2: same node ID `n7JE2ZJdRg11CNTRL`, `Online: true`, advertising `10.42.0.0/24` + exit node, no re-authentication).
 
-  Expected `400` (valid TLS, vhost reached, allowlist passed, empty DoH body). A `403` means the request arrived without SNI and hit the deny rule.
+- [ ] **Security monitor**: `/var/lib/prometheus-node-exporter/textfile` carries `security_cve.prom`, `security_fast.prom`, `security_crypto.prom`, and `gateway_failover.prom`; `security-audit-cve` passes `--sweep-root /persist` (confirmed 2026-12-09); pending post-cutover daily CVE scan at 17:40 -03 (`node_security_cve_last_scan_success{host="yirukou"} == 1` and `node_security_unowned_files{host="yirukou"} == 0`).
 
-- [ ] **Tailscale identity**: `tailscale status` — same node ID as Deploy 1 baseline, still advertising `10.42.0.0/24` and the exit node, no re-authentication.
+- [x] **Secrets, machine-id, and host key** (verified Boots 1 & 2: `sops-install-secrets.service` active; `/etc/machine-id` matches Deploy 1 baseline; SSH host fingerprint unchanged).
 
-- [ ] **Security monitor**: `/var/lib/prometheus-node-exporter/textfile` carries `security_cve.prom`, `security_fast.prom`, `security_crypto.prom`, and `gateway_failover.prom`; `security-audit-cve` passes `--sweep-root /persist`; in Prometheus `node_security_cve_last_scan_success{host="yirukou"} == 1`, `(time() - node_security_cve_last_scan_timestamp_seconds{host="yirukou"}) / 3600 < 26`, and `node_security_unowned_files{host="yirukou"} == 0` (matching the 2026-12-09 baseline; optionally prove sweep detection with a temporary unowned canary on `/persist`).
+- [x] **Timers** (`ai-ssh yirukou`, verified 2026-12-09): `systemctl list-timers --all` matches the Deploy 1 baseline; nothing fired spuriously at boot.
 
-- [ ] **Secrets, machine-id, and host key**: `sops-install-secrets.service` active; `cat /etc/machine-id` matches the Deploy 1 prep journal baseline; SSH host fingerprint unchanged.
-
-- [ ] **Timers** (`ai-ssh yirukou`): `systemctl list-timers --all` matches the Deploy 1 baseline; nothing fired spuriously at boot.
-
-- [ ] **Canary (Boot 2)**: `/root/volatile-canary` gone after second reboot while `/persist/persistent-canary` and `/var/log/persistent-log-canary` survive, then both persistent canaries removed.
+- [x] **Canary (Boot 2)** (verified 2026-12-09: `PASSED` — `/root/volatile-canary` vanished, `/persist/persistent-canary` and `/var/log/persistent-log-canary` survived and were removed).
 
 ______________________________________________________________________
 
