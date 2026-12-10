@@ -139,7 +139,6 @@ in
               --patch ${
                 import ./dsh/patch.nix { inherit lib pkgs; } {
                   name = "auto-maintenance-dsh.patch.yml";
-                  hostName = "yifuwuqi";
                   localOnly = true;
                   extraRows = [
                     # Throwaway tmpfs session: skip the auxiliary title request so

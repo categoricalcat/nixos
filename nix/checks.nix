@@ -896,6 +896,120 @@ let
     inherit lib addresses exporterMatrix;
   };
 
+  # --- ai-orchestrator-placement ---------------------------------------------
+  # Only yifuwuqi orchestrates AI agents (opencode and dsh). Client hosts, edge
+  # hosts, and standalone homeConfigurations.yijia carry no opencode/dsh
+  # daemons, CLI packages, Home Manager files, or agent secrets; yifuwuqi keeps
+  # both daemons, both secrets, and exposes yi's profile plus
+  # /run/current-system/sw on opencode.service and dsh.service PATHs (for ai-ssh
+  # and nix).
+  aiOrchestratorPlacement =
+    let
+      leakedAgentPkgs =
+        pkgsList:
+        lib.filter (
+          n:
+          lib.elem n [
+            "opencode"
+            "deepseek-harness"
+          ]
+        ) (map lib.getName pkgsList);
+      hmAgentFiles =
+        hm:
+        lib.concatMap (
+          f:
+          lib.optional (
+            f.enable && builtins.match "^(\\.config/opencode|\\.opencode|\\.dsh)(/.*)?$" f.target != null
+          ) f.target
+        ) (lib.attrValues hm.home.file);
+      hmNonOrchestratorIssues =
+        hm:
+        let
+          leakedPkgs = leakedAgentPkgs hm.home.packages;
+          files = hmAgentFiles hm;
+        in
+        lib.optional (hm.programs.opencode.enable or false) "yi programs.opencode.enable must be false"
+        ++ lib.optional (
+          leakedPkgs != [ ]
+        ) "yi home.packages carries agent packages: ${toString leakedPkgs}"
+        ++ lib.optional (files != [ ]) "yi home.file carries opencode/dsh files: ${toString files}";
+    in
+    lib.map (
+      host:
+      let
+        cfg = self.nixosConfigurations.${host}.config;
+        opencodeSvc = cfg.services.opencode.enable or false;
+        dshSvc = cfg.services.dsh.enable or false;
+        hmYi = lib.attrByPath [ "home-manager" "users" "yi" ] null cfg;
+        hasDeepseekSecret = cfg.sops.secrets ? "tokens/deepseek";
+        hasOpencodeSecret = cfg.sops.secrets ? "passwords/opencode";
+        issues =
+          if host == "yifuwuqi" then
+            let
+              files = if hmYi == null then [ ] else hmAgentFiles hmYi;
+              deepseekSecret = cfg.sops.secrets."tokens/deepseek";
+            in
+            lib.optional (!opencodeSvc) "services.opencode.enable must be true"
+            ++ lib.optional (!dshSvc) "services.dsh.enable must be true"
+            ++ lib.optional (
+              hmYi == null || !(hmYi.programs.opencode.enable or false)
+            ) "yi programs.opencode.enable must be true"
+            ++ lib.optional (
+              hmYi == null || !lib.any (p: lib.getName p == "deepseek-harness") hmYi.home.packages
+            ) "yi home.packages missing deepseek-harness"
+            ++ lib.optional (
+              !lib.all (f: lib.elem f files) [
+                ".config/opencode/AGENTS.md"
+                ".config/opencode/opencode.json"
+                ".dsh/AGENTS.md"
+                ".dsh/cordis.patch.yml"
+              ]
+            ) "yi home.file missing expected opencode/dsh configs (${toString files})"
+            ++ lib.optional (!hasDeepseekSecret) "sops.secrets.\"tokens/deepseek\" missing"
+            ++ lib.optional (
+              hasDeepseekSecret
+              && (deepseekSecret.owner != "yi" || deepseekSecret.group != "yi" || deepseekSecret.mode != "0400")
+            ) "sops.secrets.\"tokens/deepseek\" must be 0400 yi:yi"
+            ++ lib.optional (!hasOpencodeSecret) "sops.secrets.\"passwords/opencode\" missing"
+            ++
+              lib.concatMap
+                (
+                  unit:
+                  let
+                    unitPath = cfg.systemd.services.${unit}.environment.PATH or "";
+                  in
+                  lib.optional (
+                    !lib.hasInfix "/run/current-system/sw/bin" unitPath
+                  ) "${unit}.service PATH missing /run/current-system/sw/bin"
+                  ++ lib.optional (
+                    hmYi == null || !lib.hasInfix "${hmYi.home.profileDirectory}/bin" unitPath
+                  ) "${unit}.service PATH missing yi profileDirectory"
+                )
+                [
+                  "opencode"
+                  "dsh"
+                ]
+          else
+            let
+              leakedSysPkgs = leakedAgentPkgs cfg.environment.systemPackages;
+            in
+            lib.optional opencodeSvc "services.opencode.enable must be false"
+            ++ lib.optional dshSvc "services.dsh.enable must be false"
+            ++ lib.optional (
+              leakedSysPkgs != [ ]
+            ) "environment.systemPackages carries agent packages: ${toString leakedSysPkgs}"
+            ++ lib.optionals (hmYi != null) (hmNonOrchestratorIssues hmYi)
+            ++ lib.optional hasDeepseekSecret "sops.secrets.\"tokens/deepseek\" must not exist"
+            ++ lib.optional hasOpencodeSecret "sops.secrets.\"passwords/opencode\" must not exist";
+      in
+      contractIssues "ai-orchestrator-placement" host issues
+    ) (lib.attrNames self.nixosConfigurations)
+    ++ [
+      (contractIssues "ai-orchestrator-placement" "yijia" (
+        hmNonOrchestratorIssues self.homeConfigurations.yijia.config
+      ))
+    ];
+
   contractResults =
     fleetBaseline
     ++ sshdHardening
@@ -906,6 +1020,7 @@ let
     ++ cryptoTls
     ++ cryptoLan
     ++ cryptoSops
+    ++ aiOrchestratorPlacement
     ++ [
       gateCoverage
       proxyAllowlist
@@ -922,9 +1037,10 @@ let
   nixUnitFailures =
     let
       parseIdentity = import ../modules/virtualisation/container-identity.nix { inherit lib; };
-      addresses = import ../modules/addresses.nix;
       aiModels = import ../modules/services/ai/models.nix { inherit lib; };
       opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
+      opencodeAgents =
+        self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
     in
     lib.debug.runTests {
       testContainerUserPair = {
@@ -983,6 +1099,42 @@ let
       testImageWidth = {
         expr = (aiModels.imageModelsForHost "yitaishi").noobai.width;
         expected = 832;
+      };
+      testOpencodeOffloadAgents = {
+        expr = {
+          title = opencodeAgents.title.model;
+          summary = opencodeAgents.summary.model;
+          explore = {
+            inherit (opencodeAgents.explore) model steps;
+          };
+          ornith = {
+            inherit (opencodeAgents.ornith) mode model steps;
+          };
+          smaug = {
+            inherit (opencodeAgents.smaug) mode model;
+          };
+          research = opencodeAgents.research.model;
+          hasCompactionOverride = opencodeAgents ? compaction;
+        };
+        expected = {
+          title = "local/ornith-1.5-9b-uncensored#fast";
+          summary = "local/ornith-1.5-9b-uncensored#fast";
+          explore = {
+            model = "local/ornith-1.5-9b-uncensored";
+            steps = 4;
+          };
+          ornith = {
+            mode = "subagent";
+            model = "local/ornith-1.5-9b-uncensored";
+            steps = 4;
+          };
+          smaug = {
+            mode = "subagent";
+            model = "yitaishi/smaug-27b-uncensored";
+          };
+          research = "local/ornith-1.5-9b-uncensored#research";
+          hasCompactionOverride = false;
+        };
       };
     };
 in
@@ -1168,6 +1320,81 @@ in
             }
             ''
               node --test ${src}/auto-continue-max-tokens.test.mjs
+              touch "$out"
+            '';
+
+        # Verify both DSH patch consumers on yifuwuqi compose without `not found`
+        # warnings on stderr:
+        # 1. Home Manager `.dsh/cordis.patch.yml` into `--profile web` (emitting
+        #    both cross-GPU offload rows: `session-title-llm` and
+        #    `subagent-model-selection-settings`).
+        # 2. `auto-maintenance-dsh` into `--profile headless` (`localOnly = true`:
+        #    `session-title-llm` disabled, `local` present, `yitaishi` absent).
+        dsh-patch-compose =
+          let
+            yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
+            patch = yifuwuqiCfg.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source;
+            autoMaintenanceDsh =
+              lib.findFirst (p: lib.getName p == "auto-maintenance-dsh")
+                (throw "dsh-patch-compose: auto-maintenance-dsh missing from yifuwuqi runner hostPackages")
+                yifuwuqiCfg.services.forgejo-runner.instances.yifuwuqi.hostPackages;
+            expectedTitle = pkgs.writeText "expected-session-title-llm.yml" ''
+              - id: session-title-llm
+                name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
+                config:
+                  maxInputBytes: 4096
+                  maxOutputTokens: 4096
+                  model: ornith-1.5-9b-uncensored
+                  provider: local
+                  targetCjkCharacters: 10
+                  targetWords: 5
+                  timeoutMs: 60000
+            '';
+            expectedSubagent = pkgs.writeText "expected-subagent-model-selection-settings.yml" ''
+              - id: subagent-model-selection-settings
+                name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
+                config:
+                  allowedModels:
+                    - model: ornith-1.5-9b-uncensored
+                      provider: local
+                    - model: smaug-27b-uncensored
+                      provider: yitaishi
+                  enabled: true
+            '';
+          in
+          pkgs.runCommand "check-dsh-patch-compose"
+            {
+              nativeBuildInputs = [
+                pkgs.diffutils
+                pkgs.gawk
+              ];
+            }
+            ''
+              extract_row() {
+                awk -v target="- id: $1" '$0 == target { p=1; print; next } /^(- |# )/ { p=0 } p' "$2"
+              }
+              check_no_stderr() {
+                if [ -s "$1" ]; then
+                  cat "$1" >&2
+                  exit 1
+                fi
+              }
+
+              mkdir -p "$TMPDIR/web-home" "$TMPDIR/headless-home"
+              HOME="$TMPDIR/web-home" ${lib.getExe pkgs.deepseek-harness} \
+                --profile web --patch ${patch} --dump-config >web.yml 2>web.err
+              check_no_stderr web.err
+              extract_row session-title-llm web.yml >title.yml
+              extract_row subagent-model-selection-settings web.yml >subagent.yml
+              diff -u ${expectedTitle} title.yml
+              diff -u ${expectedSubagent} subagent.yml
+
+              HOME="$TMPDIR/headless-home" ${lib.getExe autoMaintenanceDsh} \
+                --dump-config >headless.yml 2>headless.err
+              check_no_stderr headless.err
+              extract_row session-title-llm headless.yml | awk '/^  disabled: true$/ { ok=1 } END { exit !ok }'
+              extract_row llm-pi-ai headless.yml | awk '/^      local:$/ { loc=1 } /^      yitaishi:$/ { rem=1 } END { exit !(loc && !rem) }'
+
               touch "$out"
             '';
 

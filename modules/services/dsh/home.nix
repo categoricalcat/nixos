@@ -6,10 +6,12 @@
   ...
 }:
 let
-  hostName = if osConfig == null then null else osConfig.networking.hostName;
+  ai = import ../ai/models.nix { inherit lib; };
 in
 {
-  config = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+  # yifuwuqi is the sole agent orchestrator; client hosts access dsh through
+  # https://dsh.aset.love and run zero local harnesses.
+  config = lib.mkIf (osConfig != null && osConfig.networking.hostName == "yifuwuqi") {
     home = {
       packages = [ pkgs.deepseek-harness ];
 
@@ -27,11 +29,9 @@ in
       #
       # The web bundle mounts dsh-mcp-manager as row `mcp-manager` with no
       # servers; a patch replaces its whole `servers` map. Same source of
-      # truth as OpenCode/Cursor/Claude (users/home/mcp.nix), so the row exists
-      # only where that module enables it (yifuwuqi: Firecrawl/SearXNG are
-      # loopback there). Only stdio entries are declared.
+      # truth as OpenCode/Cursor/Claude (users/home/mcp.nix). Only stdio
+      # entries are declared.
       file.".dsh/cordis.patch.yml".source = import ./patch.nix { inherit lib pkgs; } {
-        inherit hostName;
         extraRows = [
           # bwrap mounts a fresh `--tmpfs /tmp` before binding each extra root;
           # granting `/tmp/ai` lets native file tools and sandboxed bash share
@@ -44,6 +44,40 @@ in
               additionalWritableRoots = [ "/tmp/ai" ];
             };
           }
+          # Route first-prompt titles to yifuwuqi's 24/7 Ornith (selected at its
+          # lowest effort, `off`) so Smaug sessions never queue a 5-word title
+          # behind yitaishi's `--parallel 1` slot. Restates dsh-base's required
+          # execution bounds because a Cordis row patch replaces `config`.
+          {
+            id = "session-title-llm";
+            config = {
+              targetWords = 5;
+              targetCjkCharacters = 10;
+              maxInputBytes = 4096;
+              maxOutputTokens = 4096;
+              timeoutMs = 60000;
+              inherit (ai.defaultModels.opencodeResearch) provider;
+              model = ai.defaultModels.opencodeResearch.name;
+            };
+          }
+          # Authorize cross-GPU subagent model selection in web sessions
+          # (`preset-standard` already mounts `tool-subagent` with
+          # `modelSelection = true` and `modelDiscovery = true`).
+          {
+            id = "subagent-model-selection-settings";
+            config = {
+              enabled = true;
+              allowedModels = lib.concatLists (
+                lib.mapAttrsToList (
+                  host: p:
+                  lib.mapAttrsToList (model: _: {
+                    provider = p.id;
+                    inherit model;
+                  }) (ai.toolModelsForHost host)
+                ) ai.llamaProviders
+              );
+            };
+          }
         ]
         ++ lib.optional config.programs.mcp.enable {
           id = "mcp-manager";
@@ -52,87 +86,89 @@ in
             inherit (s) command args env;
           }) (lib.filterAttrs (_: s: s.command != null) config.programs.mcp.servers);
         };
-        extraInserts = lib.optional (hostName == "yifuwuqi") {
-          id = "preset-research";
-          name = "@deepseek-ai/dsh-agent-preset";
-          config = {
-            id = "research";
-            name = "Research";
-            description = "Read-only, evidence-first research through Firecrawl";
-            order = 5;
-            plugins = [
-              {
-                id = "persona";
-                name = "@deepseek-ai/dsh-persona";
-                config.prefix = builtins.readFile ../ai/research-prompt.md;
-              }
-              {
-                id = "agent-instructions";
-                name = "@deepseek-ai/dsh-agent-instructions";
-                config.maxBytes = 65536;
-              }
-              {
-                id = "time-context";
-                name = "@deepseek-ai/dsh-time-context";
-              }
-              {
-                id = "tool-fs";
-                name = "@deepseek-ai/dsh-tool-fs";
-                config = {
-                  readImage = false;
-                  write = false;
-                  edit = false;
-                  applyPatch = false;
-                };
-              }
-              {
-                id = "tool-fs-search";
-                name = "@deepseek-ai/dsh-tool-fs-search";
-                config.sampleOverCapGlobResults = false;
-              }
-              {
-                id = "skill-filesystem";
-                name = "@deepseek-ai/dsh-skill-filesystem";
-              }
-              {
-                id = "tool-skill";
-                name = "@deepseek-ai/dsh-tool-skill";
-              }
-              {
-                id = "compaction";
-                name = "cordis:group";
-                group = true;
-                isolate = {
-                  compaction = true;
-                  toolResultPruner = true;
-                };
-                config = [
-                  {
-                    id = "compaction-basic";
-                    name = "@deepseek-ai/dsh-compaction-basic";
-                  }
-                  {
-                    id = "command-compact";
-                    name = "@deepseek-ai/dsh-command-compact";
-                  }
-                  {
-                    id = "tool-result-pruner";
-                    name = "@deepseek-ai/dsh-compaction-tool-result-pruner";
-                    config = {
-                      thresholdChars = 8192;
-                      headChars = 4096;
-                      tailChars = 1024;
-                    };
-                  }
-                ];
-              }
-              {
-                id = "tool-ask-user";
-                name = "@deepseek-ai/dsh-tool-ask-user";
-              }
-            ];
-          };
-        };
+        extraInserts = [
+          {
+            id = "preset-research";
+            name = "@deepseek-ai/dsh-agent-preset";
+            config = {
+              id = "research";
+              name = "Research";
+              description = "Read-only, evidence-first research through Firecrawl";
+              order = 5;
+              plugins = [
+                {
+                  id = "persona";
+                  name = "@deepseek-ai/dsh-persona";
+                  config.prefix = builtins.readFile ../ai/research-prompt.md;
+                }
+                {
+                  id = "agent-instructions";
+                  name = "@deepseek-ai/dsh-agent-instructions";
+                  config.maxBytes = 65536;
+                }
+                {
+                  id = "time-context";
+                  name = "@deepseek-ai/dsh-time-context";
+                }
+                {
+                  id = "tool-fs";
+                  name = "@deepseek-ai/dsh-tool-fs";
+                  config = {
+                    readImage = false;
+                    write = false;
+                    edit = false;
+                    applyPatch = false;
+                  };
+                }
+                {
+                  id = "tool-fs-search";
+                  name = "@deepseek-ai/dsh-tool-fs-search";
+                  config.sampleOverCapGlobResults = false;
+                }
+                {
+                  id = "skill-filesystem";
+                  name = "@deepseek-ai/dsh-skill-filesystem";
+                }
+                {
+                  id = "tool-skill";
+                  name = "@deepseek-ai/dsh-tool-skill";
+                }
+                {
+                  id = "compaction";
+                  name = "cordis:group";
+                  group = true;
+                  isolate = {
+                    compaction = true;
+                    toolResultPruner = true;
+                  };
+                  config = [
+                    {
+                      id = "compaction-basic";
+                      name = "@deepseek-ai/dsh-compaction-basic";
+                    }
+                    {
+                      id = "command-compact";
+                      name = "@deepseek-ai/dsh-command-compact";
+                    }
+                    {
+                      id = "tool-result-pruner";
+                      name = "@deepseek-ai/dsh-compaction-tool-result-pruner";
+                      config = {
+                        thresholdChars = 8192;
+                        headChars = 4096;
+                        tailChars = 1024;
+                      };
+                    }
+                  ];
+                }
+                {
+                  id = "tool-ask-user";
+                  name = "@deepseek-ai/dsh-tool-ask-user";
+                }
+              ];
+            };
+          }
+        ];
       };
     };
   };

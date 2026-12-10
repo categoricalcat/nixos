@@ -1,9 +1,11 @@
 {
   pkgs,
   lib,
+  osConfig ? null,
   ...
 }:
 let
+  onYifuwuqi = osConfig != null && osConfig.networking.hostName == "yifuwuqi";
   policyRoot = ../../modules/services/ai/policies;
 
   policies = {
@@ -74,8 +76,8 @@ let
     ".cursor/skills"
     ".agents/skills"
     ".claude/skills"
-    ".opencode/skills"
-  ];
+  ]
+  ++ lib.optional onYifuwuqi ".opencode/skills";
 
   skillFiles = skill: file: map (target: "${target}/${skill}/${file}") agentSkillDirs;
   skillPaths = name: skillFiles name "SKILL.md";
@@ -136,17 +138,15 @@ let
     skill: policy: distribute (ref: skillFiles skill "references/${ref}") (_: lib.id) policy.references
   ) skillPolicies;
 
-  # One markdown document from the always-on rule policies, shared by every
-  # agent runner that takes a single global AGENTS.md (Zed, OpenCode 2, and
-  # DeepSeek Harness). OpenCode 2 (~/.config/opencode/AGENTS.md) and dsh
-  # (~/.dsh/AGENTS.md, via dsh-agent-instructions) load it into every session
-  # without a tool call, so always-on rules apply even when an agent has no
-  # `read` access; skills reach Zed and dsh via ~/.agents/skills (see
-  # agentSkillDirs).
-  globalAgentsFile = pkgs.writeText "AGENTS.md" (
-    lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: policy: "# ${name}\n\n${policy.body}") rulePolicies
-    )
+  # Always-on rule policies assembled into a single markdown document for
+  # runners that load one global AGENTS.md (Zed everywhere; OpenCode 2 and
+  # DeepSeek Harness on yifuwuqi, with the cross-GPU orchestration prompt
+  # appended). Skills reach Zed and dsh via ~/.agents/skills (agentSkillDirs).
+  rulesMarkdown = lib.concatMapAttrsStringSep "\n" (
+    name: policy: "# ${name}\n\n${policy.body}"
+  ) rulePolicies;
+  orchestratorAgentsFile = pkgs.writeText "orchestrator-AGENTS.md" (
+    rulesMarkdown + "\n" + builtins.readFile ../../modules/services/ai/orchestration-prompt.md
   );
 
   agentFiles =
@@ -154,11 +154,15 @@ let
     // (distribute rulePaths makeRuleFile rulePolicies)
     // referenceFiles
     // lib.optionalAttrs (rulePolicies != { }) (
-      lib.genAttrs [
-        ".config/zed/AGENTS.md"
-        ".config/opencode/AGENTS.md"
-        ".dsh/AGENTS.md"
-      ] (_: globalAgentsFile)
+      {
+        ".config/zed/AGENTS.md" = pkgs.writeText "AGENTS.md" rulesMarkdown;
+      }
+      // lib.optionalAttrs onYifuwuqi (
+        lib.genAttrs [
+          ".config/opencode/AGENTS.md"
+          ".dsh/AGENTS.md"
+        ] (_: orchestratorAgentsFile)
+      )
     );
 in
 {
@@ -168,23 +172,33 @@ in
       force = true;
     }) agentFiles;
 
-    activation.realizeAgentPolicies = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      files=(
-      ${lib.concatMapStringsSep "\n" (f: "  ${lib.escapeShellArg f}") (builtins.attrNames agentFiles)}
-      )
-      for relPath in "''${files[@]}"; do
-        target="$HOME/$relPath"
-        if [ -e "$target.bkp" ]; then
-          run rm -f "$target.bkp"
-        fi
-        if [ -L "$target" ]; then
-          src="$(readlink -f "$target")"
-          dir="$(dirname "$target")"
-          run install -d -m 0755 "$dir"
-          run rm -f "$target"
-          run install -m 0444 "$src" "$target"
-        fi
-      done
-    '';
+    activation.realizeAgentPolicies = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+      ''
+        files=(
+        ${lib.concatMapStringsSep "\n" (f: "  ${lib.escapeShellArg f}") (builtins.attrNames agentFiles)}
+        )
+        for relPath in "''${files[@]}"; do
+          target="$HOME/$relPath"
+          if [ -e "$target.bkp" ]; then
+            run rm -f "$target.bkp"
+          fi
+          if [ -L "$target" ]; then
+            src="$(readlink -f "$target")"
+            dir="$(dirname "$target")"
+            run install -d -m 0755 "$dir"
+            run rm -f "$target"
+            run install -m 0444 "$src" "$target"
+          fi
+        done
+      ''
+      + lib.optionalString (!onYifuwuqi) ''
+        # Replacing HM symlinks with 0444 regular files prevents linkGeneration
+        # from pruning retired orchestrator-only paths on client hosts.
+        run rm -rf \
+          "$HOME/.opencode/skills" \
+          "$HOME/.config/opencode/AGENTS.md" \
+          "$HOME/.dsh/AGENTS.md"
+      ''
+    );
   };
 }

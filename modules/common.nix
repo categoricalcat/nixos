@@ -21,7 +21,6 @@
     ./host.nix
     ./maintenance.nix
     ./server-mode.nix
-    ./services/ai/opencode.nix
     ./services/chrony.nix
     ./services/kmscon.nix
     ../docs/service.nix

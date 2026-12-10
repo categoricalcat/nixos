@@ -20,7 +20,14 @@ in
   };
 
   config = lib.mkIf config.services.opencode.enable {
-    sops.secrets."passwords/opencode" = { };
+    sops.secrets = {
+      "passwords/opencode" = { };
+      "tokens/deepseek" = {
+        owner = config.users.users.yi.name;
+        inherit (config.users.users.yi) group;
+        mode = "0400";
+      };
+    };
     # Both readers take the password: the daemon from the template, the ingress
     # credential from the secret file itself. Rotating it must restart both.
     sops.templates."opencode.env" = {
@@ -79,10 +86,12 @@ in
       ]
       ++ lib.optional config.services.searx.enable "searx.service";
 
-      # The unit runs as yi but only sees the system PATH, not the user
-      # profile, so the search tools the agent policies rely on, and rtk for
-      # the RTK plugin, are pinned here.
+      # Expose yi's profile and the system profile (matching dsh.service, so
+      # sessions reach ai-ssh, nix, and distributed builds) alongside pinned
+      # search tools and rtk for the RTK plugin.
       path = [
+        config.home-manager.users.yi.home.profileDirectory
+        "/run/current-system/sw"
         pkgs.fd
         pkgs.ripgrep
         pkgs.jq

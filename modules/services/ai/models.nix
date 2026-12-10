@@ -19,10 +19,31 @@
 #        VAE; trivial headroom in 24 GiB)
 { lib }:
 let
+  inherit (import ../../addresses.nix) hosts;
+
   defaultModelIds = {
     opencodeResearch = "ornith-1.5-9b-uncensored";
+    workstationAgent = "smaug-27b-uncensored";
     sillytavern = "starry-ocean-12b-uncensored";
   };
+
+  llamaProviders =
+    lib.mapAttrs
+      (
+        host: name:
+        let
+          addr = if host == "yifuwuqi" then "127.0.0.1" else hosts.${host}.network.vpn.ipv4.host;
+        in
+        {
+          id = if host == "yifuwuqi" then "local" else host;
+          inherit name;
+          baseURL = "http://${addr}:${toString hosts.${host}.services.llama-cpp.port}/v1";
+        }
+      )
+      {
+        yifuwuqi = "Local (yifuwuqi)";
+        yitaishi = "Workstation (yitaishi)";
+      };
 
   models = {
     ${defaultModelIds.opencodeResearch} = {
@@ -67,7 +88,7 @@ let
       };
     };
 
-    "smaug-27b-uncensored" = {
+    ${defaultModelIds.workstationAgent} = {
       targetHost = "yitaishi";
       tools = true;
       reasoning = true;
@@ -83,9 +104,26 @@ let
     };
   };
 
-  defaultModels = lib.mapAttrs (_: name: models.${name} // { inherit name; }) defaultModelIds;
+  defaultModels = lib.mapAttrs (
+    _: name:
+    let
+      m = models.${name};
+      provider = llamaProviders.${m.targetHost}.id;
+    in
+    m
+    // {
+      inherit name provider;
+      route = "${provider}/${name}";
+    }
+  ) defaultModelIds;
 
-  modelsForHost = host: lib.filterAttrs (_: m: m.targetHost == host) models;
+  modelsForHost =
+    host:
+    lib.mapAttrs (_: m: m // { maxOutputTokens = if m.reasoning then 32768 else 8192; }) (
+      lib.filterAttrs (_: m: m.targetHost == host) models
+    );
+
+  toolModelsForHost = host: lib.filterAttrs (_: m: m.tools && m.reasoning) (modelsForHost host);
 
   imageModelsForHost =
     host:
@@ -120,8 +158,9 @@ let
   # OpenCode 2 model shape: `limit` bounds the request, `capabilities` decides
   # which tool calls the client may emit. Every local build runs --no-mmproj,
   # so input is text only; llama-server takes `max_tokens` and answers with
-  # `reasoning_content` only for reasoning-enabled models (setting
-  # `reasoningField` unconditionally implies `requireReasoning` in OpenCode 2).
+  # `reasoning_content` only for reasoning-enabled models (`requireReasoning = false`
+  # overrides OpenCode 2's implicit `true` when `reasoningField` is set so
+  # non-thinking `#fast` variant responses omitting `reasoning_content` stay valid).
   # llama-server sets no n_predict ceiling. OpenCode fits `max_tokens` to the
   # room left in the window, then clamps it to `output`, and compaction packs
   # the transcript up to that same clamp. Below its 16k reserve the summary is
@@ -132,13 +171,14 @@ let
     lib.mapAttrs (_: m: {
       limit = {
         context = m.contextLength;
-        output = if m.reasoning then 32768 else 8192;
+        output = m.maxOutputTokens;
       };
       compatibility = {
         maxTokensField = "max_tokens";
       }
       // lib.optionalAttrs m.reasoning {
         reasoningField = "reasoning_content";
+        requireReasoning = false;
       };
       capabilities = {
         inherit (m) tools;
@@ -154,7 +194,9 @@ in
   inherit
     defaultModels
     imageModelsForHost
+    llamaProviders
     modelsForHost
     opencodeModelsForHost
+    toolModelsForHost
     ;
 }

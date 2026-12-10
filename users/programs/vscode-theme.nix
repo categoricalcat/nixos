@@ -338,7 +338,7 @@ in
 {
   config = lib.mkIf hasStylix {
     # opencode has no --install-extension CLI; keep a plain folder symlink
-    home.file = {
+    home.file = lib.mkIf config.programs.opencode.enable {
       ".opencode/extensions/${extUniqueId}-${extVersion}".source =
         "${stylixThemeExt}/share/vscode/extensions/${extUniqueId}";
     };

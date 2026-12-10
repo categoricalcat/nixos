@@ -49,14 +49,22 @@ let
       reasoningTemplate = "Blank";
     };
     "paintedfantasy-v4.1-24b-uncensored" = {
-      # Hold the v3 samplers steady when comparing v4.1's repetition changes.
-      temperature = 0.75;
+      # v4.1's card admits residual pattern repetition. Its DPO did not remove
+      # verbatim phrase reuse, so use DRY to break repeated n-grams without the
+      # flat prose a high repetition penalty causes.
+      temperature = 0.9;
       topP = 0.95;
       topK = 0;
-      minP = 0.075;
+      minP = 0.05;
       presencePenalty = 0.0;
       promptPostProcessing = "merge";
       reasoningTemplate = "Blank";
+      dry = {
+        multiplier = 0.8;
+        base = 1.75;
+        allowedLength = 2;
+        penaltyLastN = 4096;
+      };
     };
     "ornith-1.5-9b-uncensored" = {
       # Qwen3.5 post-train: use its thinking samplers and normalize unsupported

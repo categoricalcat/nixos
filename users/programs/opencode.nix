@@ -7,26 +7,12 @@
 }:
 let
   ai = import ../../modules/services/ai/models.nix { inherit lib; };
-  inherit (import ../../modules/addresses.nix) hosts;
-  hostName = if osConfig == null then null else osConfig.networking.hostName;
-  # Firecrawl's API listens on yifuwuqi's localhost only, so the MCP (declared
-  # in users/home/mcp.nix via programs.mcp) and the research agent exist there
-  # alone; other hosts keep only the built-in agents.
-  onYifuwuqi = hostName == "yifuwuqi";
-
-  # yifuwuqi's router listens on loopback only, so only yifuwuqi can reach it.
-  llamaProviders = lib.filterAttrs (host: _: host != "yifuwuqi" || onYifuwuqi) {
-    yifuwuqi = {
-      id = "local";
-      name = "Local (yifuwuqi)";
-    };
-    yitaishi = {
-      id = "yitaishi";
-      name = "Workstation (yitaishi)";
-    };
-  };
   researchModel = ai.defaultModels.opencodeResearch;
+  localModel = researchModel.route;
+  fastVariant = "fast";
   researchVariant = "research";
+  # Max 3 tool rounds + 1 final text response on yifuwuqi's single-slot APU.
+  lightWorkerSteps = 4;
   cloudModel = "deepseek/deepseek-flash";
 
   rule = action: resource: effect: { inherit action resource effect; };
@@ -36,9 +22,17 @@ let
   # explore/general's built-in `subagent * deny`. `ask` would park the
   # background job before `jobs.start` until someone approves it.
   subagentAllow = [ (allow "subagent" "*") ];
+  # Match built-in `general` subagent bounds; global `policies` enforce
+  # secret, websearch, and privileged-shell denies on top.
+  workerPermissions = [
+    (deny "question" "*")
+    (deny "subagent" "*")
+  ];
 in
 {
-  config = {
+  # yifuwuqi is the sole agent orchestrator; client hosts access OpenCode
+  # through https://opencode.aset.love and run zero local harnesses.
+  config = lib.mkIf (osConfig != null && osConfig.networking.hostName == "yifuwuqi") {
     programs.opencode = {
       enable = true;
       package = pkgs.opencode;
@@ -52,8 +46,8 @@ in
         # Research is read-only/web-only and cannot edit or run shell commands,
         # so it is opt-in rather than the default for every session.
         default_agent = "build";
-        # Built-in websearch ships Exa (mcp.exa.ai); disable it on all hosts
-        # (yifuwuqi serves local SearXNG via firecrawl_search).
+        # Built-in websearch ships Exa (mcp.exa.ai); disable it and serve local
+        # SearXNG via firecrawl_search instead.
         websearch = false;
 
         # Ordered policies: `tool.use` runs as a post-evaluation hook in
@@ -66,7 +60,7 @@ in
           (deny "tool.use" "websearch:*")
         ]
         ++ lib.map (id: allow "provider.use" id) (
-          [ "deepseek" ] ++ lib.mapAttrsToList (_: p: p.id) llamaProviders
+          [ "deepseek" ] ++ lib.mapAttrsToList (_: p: p.id) ai.llamaProviders
         )
         # OpenCode 2's wildcard matcher turns `*` into `.*` with no globstar
         # semantics, and FileAccess resolves interior paths relative without a
@@ -131,11 +125,13 @@ in
           }
         );
 
-        # Plain values only: settings is a JSON option, so host-conditional
-        # agents use `lib.optionalAttrs` rather than `mkIf`. `build` and `plan`
-        # inherit built-in `* * allow` (covering MCP `firecrawl_*` on yifuwuqi)
-        # and only add `subagent * allow`; omitting top-level `permissions` keeps
-        # `summary`, `title`, `explore`, and `general` at their built-in bounds.
+        # `build` and `plan` inherit built-in `* * allow` (covering MCP
+        # `firecrawl_*`) and only add `subagent * allow`. Auxiliary built-in
+        # agents (`title`, `summary`, `explore`) pin `localModel` so Smaug
+        # sessions never queue titles, short summaries, or codebase searches on
+        # yitaishi's `--parallel 1` slot (`title` and `summary` disable thinking
+        # via `#fast`; `compaction` stays unpinned so a 96k Smaug transcript
+        # compacts on Smaug rather than overflowing 64k Ornith).
         agents = {
           build.permissions = subagentAllow;
           # `#max` selects the model variant; v2 dropped the agent-level `variant` key.
@@ -143,8 +139,26 @@ in
             model = "${cloudModel}#max";
             permissions = subagentAllow;
           };
-        }
-        // lib.optionalAttrs onYifuwuqi {
+          title.model = "${localModel}#${fastVariant}";
+          summary.model = "${localModel}#${fastVariant}";
+          explore = {
+            description = "Read-only search subagent on yifuwuqi's slow single-slot APU (Ornith 9B, ~8.5 tok/s). Use ONLY with \"quick\" thoroughness for small 1-3 step pattern/keyword lookups (one at a time); never fan out parallel calls or use \"medium\"/\"very thorough\", which stalls the session";
+            model = localModel;
+            steps = lightWorkerSteps;
+          };
+          ornith = {
+            description = "Light-work-only worker on yifuwuqi's slow APU (Ornith 9B, ~8.5 tok/s, single slot, 24/7). Use ONLY for small, bounded 1-3 step lookups or short checks (one at a time); never delegate multi-file analysis, coding, or heavy tasks or the session will stall waiting to finish";
+            mode = "subagent";
+            model = localModel;
+            steps = lightWorkerSteps;
+            permissions = workerPermissions;
+          };
+          smaug = {
+            description = "Cross-GPU worker on yitaishi (Smaug 27B, 96k, xhigh reasoning) for deep architecture, debugging, and diff review offload when yitaishi is online";
+            mode = "subagent";
+            model = ai.defaultModels.workstationAgent.route;
+            permissions = workerPermissions;
+          };
           research = {
             description = "Rigorous evidence-first research through local SearXNG and Firecrawl";
             # `all` lets build/plan delegate to it as a subagent too.
@@ -152,7 +166,7 @@ in
             # Follow the registry default so model upgrades do not require a
             # second agent edit. Agent `request.body` is never sent in v2, so
             # sampling lives on the model variant.
-            model = "${llamaProviders.${researchModel.targetHost}.id}/${researchModel.name}#${researchVariant}";
+            model = "${localModel}#${researchVariant}";
             system = builtins.readFile ../../modules/services/ai/research-prompt.md;
             # OpenCode 2 evaluates agent permissions last-match-wins, so the
             # blanket deny comes first and explicit allows follow; invariant
@@ -186,12 +200,14 @@ in
           lib.nameValuePair p.id {
             inherit (p) name;
             package = "@opencode/ai/providers/openai-compatible";
-            settings.baseURL = "http://${
-              if hostName == host then "127.0.0.1" else hosts.${host}.network.vpn.ipv4.host
-            }:${toString hosts.${host}.services.llama-cpp.port}/v1";
+            settings.baseURL = p.baseURL;
             models = lib.recursiveUpdate (ai.opencodeModelsForHost host) (
               lib.optionalAttrs (host == researchModel.targetHost) {
                 ${researchModel.name}.variants = [
+                  {
+                    id = fastVariant;
+                    body.chat_template_kwargs.enable_thinking = false;
+                  }
                   {
                     id = researchVariant;
                     body.temperature = 0.2;
@@ -200,7 +216,7 @@ in
               }
             );
           }
-        ) llamaProviders;
+        ) ai.llamaProviders;
       }
       # Shared servers from programs.mcp (users/home/mcp.nix) in the v2
       # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still
