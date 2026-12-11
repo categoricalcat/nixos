@@ -107,6 +107,7 @@ in
   desktop = {
     inherit greeter monitors;
     hdr = true;
+    autologinUser = "yi";
     keyboard = "us";
 
     mouse = {

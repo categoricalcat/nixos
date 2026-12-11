@@ -233,6 +233,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    noctalia-plugins = {
+      url = "github:noctalia-dev/official-plugins";
+      flake = false;
+    };
+
     umbriel = {
       url = "github:noctalia-dev/umbriel";
       inputs.nixpkgs.follows = "nixpkgs";

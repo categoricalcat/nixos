@@ -2,6 +2,7 @@
 { themeAssets }:
 
 {
+  outputName = m: if m.connector != null then m.connector else m.name;
   gap = 6;
   struts = {
     left = 16;

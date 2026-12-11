@@ -21,8 +21,7 @@ in
         "mango"
         "umbriel"
       ];
-      default =
-        if config.host.desktopEnvironment != null then config.host.desktopEnvironment else "gnome";
+      default = lib.defaultTo "gnome" config.host.desktopEnvironment;
       description = "Desktop environment to use";
     };
 
@@ -36,6 +35,12 @@ in
       ];
       default = if config.desktop.environment == "gnome" then "gdm" else "tuigreet";
       description = "Greeter to use";
+    };
+
+    autologinUser = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "User logged in at boot without a prompt (greetd initial_session; requires tuigreet and niri).";
     };
 
     shell = lib.mkOption {

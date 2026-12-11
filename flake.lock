@@ -795,6 +795,22 @@
         "type": "github"
       }
     },
+    "noctalia-plugins": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796868217,
+        "narHash": "sha256-UciP/JwjtaLmFbA068uchjrnXwHeRIFeWnrGg4u97xM=",
+        "owner": "noctalia-dev",
+        "repo": "official-plugins",
+        "rev": "4d299c298adda811d188f34f139eb0aa722a4614",
+        "type": "github"
+      },
+      "original": {
+        "owner": "noctalia-dev",
+        "repo": "official-plugins",
+        "type": "github"
+      }
+    },
     "nur": {
       "inputs": {
         "flake-parts": [
@@ -861,6 +877,7 @@
         "nixpkgs": "nixpkgs_3",
         "nixvim": "nixvim",
         "noctalia": "noctalia",
+        "noctalia-plugins": "noctalia-plugins",
         "smithay-spicy": "smithay-spicy",
         "sops-nix": "sops-nix",
         "stylix": "stylix",

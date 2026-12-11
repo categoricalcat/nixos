@@ -112,11 +112,10 @@ in
     graphics = {
       enable = true;
       enable32Bit = true;
-      extraPackages = with pkgs; [
-        intel-media-driver
-        intel-compute-runtime
-        vpl-gpu-rt
-        intel-media-driver
+      extraPackages = [
+        pkgs.intel-media-driver
+        pkgs.intel-compute-runtime
+        pkgs.vpl-gpu-rt
       ];
     };
   };

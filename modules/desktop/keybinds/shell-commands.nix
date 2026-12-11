@@ -1,4 +1,4 @@
-_:
+{ lib, ... }:
 
 {
   # Returns resolved shell commands for launchers, screenshots, audio, and session controls.
@@ -10,78 +10,63 @@ _:
       emojiCommand ? "smile",
     }:
     let
-      # Shell-specific application commands
-      appCommands =
-        if desktopShell == "dms" then
-          {
-            launcher = [
-              "dms"
-              "ipc"
-              "call"
+      dmsCall =
+        args:
+        [
+          "dms"
+          "ipc"
+          "call"
+        ]
+        ++ args;
+      noctaliaMsg =
+        args:
+        [
+          "noctalia"
+          "msg"
+        ]
+        ++ args;
+
+      byShell = {
+        dms = {
+          appCommands = {
+            launcher = dmsCall [
               "spotlight"
               "toggle"
             ];
-            launcherBar = [
-              "dms"
-              "ipc"
-              "call"
+            launcherBar = dmsCall [
               "spotlight-bar"
               "toggle"
             ];
-            clipboard = [
-              "dms"
-              "ipc"
-              "call"
+            clipboard = dmsCall [
               "clipboard"
               "toggle"
             ];
-            settings = [
-              "dms"
-              "ipc"
-              "call"
+            settings = dmsCall [
               "settings"
               "focusOrToggle"
             ];
-            notifications = [
-              "dms"
-              "ipc"
-              "call"
+            notifications = dmsCall [
               "notifications"
               "toggle"
             ];
-            notepad = [
-              "dms"
-              "ipc"
-              "call"
+            notepad = dmsCall [
               "notepad"
               "toggle"
             ];
-            notepadExpand = [
-              "dms"
-              "ipc"
-              "call"
+            notepadExpand = dmsCall [
               "notepad"
               "toggleExpand"
             ];
-            wallpapers = [
-              "dms"
-              "ipc"
-              "call"
+            wallpapers = dmsCall [
               "dash"
               "toggle"
               "wallpaper"
             ];
-            powerMenu = [
-              "dms"
-              "ipc"
-              "call"
+            powerMenu = dmsCall [
               "powermenu"
               "toggle"
             ];
-            taskManager = [
-              "dms"
-              "ipc"
-              "call"
+            taskManager = dmsCall [
               "processlist"
               "focusOrToggle"
             ];
@@ -91,184 +76,223 @@ _:
               "outputs"
               "cycleProfile"
             ];
-            lockScreen = [
-              "dms"
-              "ipc"
-              "call"
+            lockScreen = dmsCall [
               "lock"
               "lock"
             ];
-            keybindsHelp = [
-              "dms"
-              "ipc"
-              "call"
+            keybindsHelp = dmsCall [
               "keybinds"
               "toggle"
               "niri"
             ];
-            keybindsHelpMango = [
-              "dms"
-              "ipc"
-              "call"
+            keybindsHelpMango = dmsCall [
               "keybinds"
               "toggle"
               "mangowc"
             ];
-            windowRules = [
-              "dms"
-              "ipc"
-              "call"
+            windowRules = dmsCall [
               "window-rules"
               "toggle"
             ];
-            mediaDashboard = [
-              "dms"
-              "ipc"
-              "call"
+            mediaDashboard = dmsCall [
               "dash"
               "toggle"
               "media"
             ];
-            colorPicker = [
-              "dms"
-              "ipc"
-              "call"
+            colorPicker = dmsCall [
               "color-picker"
               "toggle"
             ];
-            nightMode = [
-              "dms"
-              "ipc"
-              "call"
+            nightMode = dmsCall [
               "night"
               "toggle"
             ];
-            idleInhibit = [
-              "dms"
-              "ipc"
-              "call"
+            idleInhibit = dmsCall [
               "inhibit"
               "toggle"
             ];
-            workspaceRename = [
-              "dms"
-              "ipc"
-              "call"
+            workspaceRename = dmsCall [
               "workspace-rename"
               "open"
             ];
-            controlCenter = [
-              "dms"
-              "ipc"
-              "call"
+            controlCenter = dmsCall [
               "control-center"
               "toggle"
             ];
-            dash = [
-              "dms"
-              "ipc"
-              "call"
+            dash = dmsCall [
               "dash"
               "toggle"
               ""
             ];
-          }
-        else if desktopShell == "noctalia" then
-          {
-            launcher = [
-              "noctalia"
-              "msg"
+          };
+          screenshots = {
+            interactive = [
+              "dms"
+              "screenshot"
+            ];
+            full = [
+              "dms"
+              "screenshot"
+              "full"
+            ];
+            window = [
+              "dms"
+              "screenshot"
+              "window"
+            ];
+          };
+          audio = {
+            volumeUp = dmsCall [
+              "audio"
+              "increment"
+              "3"
+            ];
+            volumeDown = dmsCall [
+              "audio"
+              "decrement"
+              "3"
+            ];
+            volumeMute = dmsCall [
+              "audio"
+              "mute"
+            ];
+            micMute = dmsCall [
+              "audio"
+              "micmute"
+            ];
+            mediaPlay = dmsCall [
+              "mpris"
+              "playPause"
+            ];
+            mediaPrev = dmsCall [
+              "mpris"
+              "previous"
+            ];
+            mediaNext = dmsCall [
+              "mpris"
+              "next"
+            ];
+          };
+          brightness = {
+            brightnessUp = dmsCall [
+              "brightness"
+              "increment"
+              "5"
+              ""
+            ];
+            brightnessDown = dmsCall [
+              "brightness"
+              "decrement"
+              "5"
+              ""
+            ];
+          };
+        };
+
+        noctalia = {
+          appCommands = {
+            launcher = noctaliaMsg [
               "panel-toggle"
               "launcher"
             ];
-            launcherBar = [
-              "noctalia"
-              "msg"
+            launcherBar = noctaliaMsg [
               "panel-toggle"
               "launcher"
             ];
-            clipboard = [
-              "noctalia"
-              "msg"
+            clipboard = noctaliaMsg [
               "panel-toggle"
               "clipboard"
             ];
-            settings = [
-              "noctalia"
-              "msg"
-              "settings-toggle"
-            ];
-            notifications = [
-              "noctalia"
-              "msg"
+            settings = noctaliaMsg [ "settings-toggle" ];
+            notifications = noctaliaMsg [
               "panel-toggle"
               "control-center"
               "notifications"
             ];
-            notepad = null;
+            notepad = noctaliaMsg [
+              "panel-toggle"
+              "noctalia/notes:panel"
+            ];
             notepadExpand = null;
-            wallpapers = [
-              "noctalia"
-              "msg"
+            wallpapers = noctaliaMsg [
               "panel-toggle"
               "wallpaper"
             ];
-            powerMenu = [
-              "noctalia"
-              "msg"
+            powerMenu = noctaliaMsg [
               "panel-toggle"
               "session"
             ];
-            taskManager = [
-              "noctalia"
-              "msg"
+            taskManager = noctaliaMsg [
               "panel-toggle"
               "control-center"
               "system"
             ];
             displayProfile = null;
-            lockScreen = [
-              "noctalia"
-              "msg"
+            lockScreen = noctaliaMsg [
               "session"
               "lock"
             ];
             keybindsHelp = null;
             keybindsHelpMango = null;
             windowRules = null;
-            mediaDashboard = [
-              "noctalia"
-              "msg"
+            mediaDashboard = noctaliaMsg [
               "panel-toggle"
               "control-center"
               "media"
             ];
-            colorPicker = [
-              "noctalia"
-              "msg"
-              "color-pick"
-            ];
-            nightMode = [
-              "noctalia"
-              "msg"
-              "nightlight-toggle"
-            ];
-            idleInhibit = [
-              "noctalia"
-              "msg"
-              "caffeine-toggle"
-            ];
+            colorPicker = noctaliaMsg [ "color-pick" ];
+            nightMode = noctaliaMsg [ "nightlight-toggle" ];
+            idleInhibit = noctaliaMsg [ "caffeine-toggle" ];
             workspaceRename = null;
-            controlCenter = [
-              "noctalia"
-              "msg"
+            controlCenter = noctaliaMsg [
               "panel-toggle"
               "control-center"
             ];
             dash = null;
-          }
-        else
-          {
+          };
+          screenshots = {
+            interactive = noctaliaMsg [ "screenshot-region" ];
+            full = noctaliaMsg [ "screenshot-fullscreen" ];
+            window = noctaliaMsg [ "screenshot-window" ];
+          };
+          audio = {
+            volumeUp = noctaliaMsg [
+              "volume-up"
+              "3"
+            ];
+            volumeDown = noctaliaMsg [
+              "volume-down"
+              "3"
+            ];
+            volumeMute = noctaliaMsg [ "volume-mute" ];
+            micMute = noctaliaMsg [ "mic-mute" ];
+            mediaPlay = noctaliaMsg [
+              "media"
+              "toggle"
+            ];
+            mediaPrev = noctaliaMsg [
+              "media"
+              "previous"
+            ];
+            mediaNext = noctaliaMsg [
+              "media"
+              "next"
+            ];
+          };
+          brightness = {
+            brightnessUp = noctaliaMsg [
+              "brightness-up"
+              "5%"
+            ];
+            brightnessDown = noctaliaMsg [
+              "brightness-down"
+              "5%"
+            ];
+          };
+        };
+
+        none = {
+          appCommands = {
             launcher = [ "fuzzel" ];
             launcherBar = [ "fuzzel" ];
             clipboard = null;
@@ -292,183 +316,41 @@ _:
             controlCenter = null;
             dash = null;
           };
-
-      # Screenshots
-      screenshots = {
-        interactive =
-          if desktopShell == "dms" then
-            [
-              "dms"
-              "screenshot"
-            ]
-          else if desktopShell == "noctalia" then
-            [
-              "noctalia"
-              "msg"
-              "screenshot-region"
-            ]
-          else if hdr then
-            [
-              "shot"
-              "area"
-            ]
-          else
-            [
-              "grimshot"
-              "copy"
-              "area"
-            ];
-        full =
-          if desktopShell == "dms" then
-            [
-              "dms"
-              "screenshot"
-              "full"
-            ]
-          else if desktopShell == "noctalia" then
-            [
-              "noctalia"
-              "msg"
-              "screenshot-fullscreen"
-            ]
-          else if hdr then
-            [
-              "shot"
-              "full"
-            ]
-          else
-            [
-              "grimshot"
-              "copy"
-              "screen"
-            ];
-        window =
-          if desktopShell == "dms" then
-            [
-              "dms"
-              "screenshot"
-              "window"
-            ]
-          else if desktopShell == "noctalia" then
-            [
-              "noctalia"
-              "msg"
-              "screenshot-window"
-            ]
-          else if hdr then
-            [
-              "shot"
-              "window"
-            ]
-          else
-            [
-              "grimshot"
-              "copy"
-              "window"
-            ];
-      };
-
-      # Audio controls
-      audio =
-        if desktopShell == "dms" then
-          {
-            volumeUp = [
-              "dms"
-              "ipc"
-              "call"
-              "audio"
-              "increment"
-              "3"
-            ];
-            volumeDown = [
-              "dms"
-              "ipc"
-              "call"
-              "audio"
-              "decrement"
-              "3"
-            ];
-            volumeMute = [
-              "dms"
-              "ipc"
-              "call"
-              "audio"
-              "mute"
-            ];
-            micMute = [
-              "dms"
-              "ipc"
-              "call"
-              "audio"
-              "micmute"
-            ];
-            mediaPlay = [
-              "dms"
-              "ipc"
-              "call"
-              "mpris"
-              "playPause"
-            ];
-            mediaPrev = [
-              "dms"
-              "ipc"
-              "call"
-              "mpris"
-              "previous"
-            ];
-            mediaNext = [
-              "dms"
-              "ipc"
-              "call"
-              "mpris"
-              "next"
-            ];
-          }
-        else if desktopShell == "noctalia" then
-          {
-            volumeUp = [
-              "noctalia"
-              "msg"
-              "volume-up"
-              "3"
-            ];
-            volumeDown = [
-              "noctalia"
-              "msg"
-              "volume-down"
-              "3"
-            ];
-            volumeMute = [
-              "noctalia"
-              "msg"
-              "volume-mute"
-            ];
-            micMute = [
-              "noctalia"
-              "msg"
-              "mic-mute"
-            ];
-            mediaPlay = [
-              "noctalia"
-              "msg"
-              "media"
-              "toggle"
-            ];
-            mediaPrev = [
-              "noctalia"
-              "msg"
-              "media"
-              "previous"
-            ];
-            mediaNext = [
-              "noctalia"
-              "msg"
-              "media"
-              "next"
-            ];
-          }
-        else
-          {
+          screenshots =
+            if hdr then
+              {
+                interactive = [
+                  "shot"
+                  "area"
+                ];
+                full = [
+                  "shot"
+                  "full"
+                ];
+                window = [
+                  "shot"
+                  "window"
+                ];
+              }
+            else
+              {
+                interactive = [
+                  "grimshot"
+                  "copy"
+                  "area"
+                ];
+                full = [
+                  "grimshot"
+                  "copy"
+                  "screen"
+                ];
+                window = [
+                  "grimshot"
+                  "copy"
+                  "window"
+                ];
+              };
+          audio = {
             volumeUp = [
               "wpctl"
               "set-volume"
@@ -506,47 +388,7 @@ _:
               "next"
             ];
           };
-
-      # Brightness controls
-      brightness =
-        if desktopShell == "dms" then
-          {
-            brightnessUp = [
-              "dms"
-              "ipc"
-              "call"
-              "brightness"
-              "increment"
-              "5"
-              ""
-            ];
-            brightnessDown = [
-              "dms"
-              "ipc"
-              "call"
-              "brightness"
-              "decrement"
-              "5"
-              ""
-            ];
-          }
-        else if desktopShell == "noctalia" then
-          {
-            brightnessUp = [
-              "noctalia"
-              "msg"
-              "brightness-up"
-              "5%"
-            ];
-            brightnessDown = [
-              "noctalia"
-              "msg"
-              "brightness-down"
-              "5%"
-            ];
-          }
-        else
-          {
+          brightness = {
             brightnessUp = [
               "brightnessctl"
               "set"
@@ -558,7 +400,17 @@ _:
               "5%-"
             ];
           };
-
+        };
+      };
+    in
+    {
+      inherit terminalCommand emojiCommand;
+      inherit (byShell.${lib.defaultTo "none" desktopShell} or byShell.none)
+        appCommands
+        screenshots
+        audio
+        brightness
+        ;
       zellij = {
         inbox = [
           terminalCommand
@@ -569,16 +421,5 @@ _:
           "--sessions"
         ];
       };
-    in
-    {
-      inherit
-        terminalCommand
-        emojiCommand
-        appCommands
-        screenshots
-        audio
-        brightness
-        zellij
-        ;
     };
 }

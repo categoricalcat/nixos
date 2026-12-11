@@ -34,7 +34,12 @@ let
         action.spawn = cmd;
       };
 
-      spawnScreenshots = desktopShell == "dms" || hdr;
+      spawnScreenshots =
+        lib.elem desktopShell [
+          "dms"
+          "noctalia"
+        ]
+        || hdr;
 
       actions = {
         terminal = spawnTitleBind "Open Terminal" [ terminalCommand ];

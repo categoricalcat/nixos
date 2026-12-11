@@ -15,7 +15,7 @@ ______________________________________________________________________
 | **Filesystems**         | Ext4 root (`8e1677d4-bc8f-4aa0-ba94-4a52aeead21e`), VFAT `/boot` (`3412-16F4`)    |
 | **Swap & Hibernate**    | Dedicated Swap partition (`287e3d76-e122-4a82-bb39-ca2f5c42cc41`) for hibernation |
 | **Power Strategy**      | TLP battery optimization, Thinkfan ACPI fan curve, Suspend-then-Hibernate         |
-| **Secrets Integration** | Sops-nix with host ED25519 SSH key (`/persist/keys/ssh/ssh_host_ed25519_key`)     |
+| **Secrets Integration** | Sops-nix with post-quantum age key (`/persist/keys/sops/age-pq.key`)              |
 
 ______________________________________________________________________
 
@@ -83,7 +83,7 @@ ______________________________________________________________________
 │ 2. TPM2-FIDO2 Virtual Token  │ Optional (disabled by        │
 │                              │ default for Chrome QR keys)  │
 ├──────────────────────────────┼──────────────────────────────┤
-│ 3. Host ED25519 Age Key      │ Decrypts Sops secrets        │
+│ 3. Post-Quantum Age Key      │ Decrypts Sops secrets        │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
@@ -109,15 +109,17 @@ ______________________________________________________________________
 ## 6. Key Source Files
 
 - `hosts/yixiaoqing/configuration.nix`
-- `hosts/yixiaoqing/services.nix`
 - `hosts/yixiaoqing/hardware.nix`
 - `hosts/yixiaoqing/boot.nix`
 - `hosts/yixiaoqing/power.nix`
 - `hosts/yixiaoqing/networking.nix`
 - `modules/desktop/umbriel.nix`
 - `modules/desktop/noctalia.nix`
+- `modules/desktop/scrolling.nix`
+- `modules/desktop/keybinds/umbriel.nix`
 - `users/programs/umbriel.nix`
 - `users/programs/noctalia/default.nix`
+- `users/programs/noctalia/config.toml`
 - `modules/desktop/greetd.nix`
 - `modules/services/tlp.nix`
 - `modules/services/tpm-fido2.nix`

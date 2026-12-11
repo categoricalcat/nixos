@@ -12,6 +12,16 @@
   # ];
 
   config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion =
+            config.desktop.autologinUser == null
+            || (config.desktop.greeter == "tuigreet" && config.desktop.environment == "niri");
+          message = ''desktop.autologinUser starts niri-session through greetd; it requires desktop.greeter = "tuigreet" and desktop.environment = "niri".'';
+        }
+      ];
+    }
     (lib.mkIf (config.desktop.greeter == "tuigreet") {
       services.greetd = {
         enable = true;
@@ -55,6 +65,12 @@
                 "--power-reboot 'systemctl reboot'"
               ];
             user = "greeter";
+          };
+        }
+        // lib.optionalAttrs (config.desktop.autologinUser != null) {
+          initial_session = {
+            command = lib.getExe' config.programs.niri.package "niri-session";
+            user = config.desktop.autologinUser;
           };
         };
       };

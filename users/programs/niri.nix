@@ -56,11 +56,9 @@ let
     flipped = lib.hasPrefix "flipped" t;
   };
 
-  outputName = m: if m.connector != null then m.connector else m.name;
-
   typedOutputs = builtins.listToAttrs (
     map (m: {
-      name = outputName m;
+      name = common.outputName m;
       value = {
         mode = parseMode m.mode;
         inherit (m) scale;
@@ -244,7 +242,7 @@ in
               let
                 hdrByOutput = builtins.listToAttrs (
                   map (m: {
-                    name = outputName m;
+                    name = common.outputName m;
                     value = kdl.node "hdr" [ { mode = m.hdrMode; } ] (
                       lib.optional (m.hdrReferenceLuminance != null) (
                         kdl.leaf "reference-luminance" m.hdrReferenceLuminance

@@ -1041,6 +1041,8 @@ let
       opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
       opencodeAgents =
         self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
+      noctaliaSettings =
+        self.nixosConfigurations.yixiaoqing.config.home-manager.users.yi.programs.noctalia.settings;
     in
     lib.debug.runTests {
       testContainerUserPair = {
@@ -1134,6 +1136,74 @@ let
           };
           research = "local/ornith-1.5-9b-uncensored#research";
           hasCompactionOverride = false;
+        };
+      };
+      testNoctaliaDmsParity = {
+        expr = {
+          inherit (noctaliaSettings.bar.main)
+            thickness
+            margin_edge
+            margin_ends
+            margin_opposite_edge
+            padding
+            scale
+            capsule_padding
+            capsule_radius
+            ;
+          barTextPx = builtins.floor (
+            14.0 * noctaliaSettings.bar.main.scale * noctaliaSettings.bar.main.font_scale + 0.5
+          );
+          ccMembers = (lib.head noctaliaSettings.bar.main.capsule_group).members;
+          taskbarPlacement = noctaliaSettings.widget.taskbar.workspace_label_placement;
+          taskbarInnerCapsule = noctaliaSettings.widget.taskbar.workspace_group_capsule;
+          batteryMode = noctaliaSettings.widget.battery.display_mode;
+          activeWindowMax = noctaliaSettings.widget.active_window.max_length;
+          cornerScaleRounded = builtins.floor (noctaliaSettings.shell.corner_radius_scale * 300.0 + 0.5);
+          idleFade = noctaliaSettings.idle.pre_action_fade_seconds;
+          lockBeforeSuspend = noctaliaSettings.lockscreen.lock_before_suspend;
+          sessionActions = map (a: a.action) noctaliaSettings.shell.session.actions;
+          ddcutil = noctaliaSettings.brightness.enable_ddcutil;
+          calendar = noctaliaSettings.calendar.enabled;
+          gpuPoll = noctaliaSettings.system.monitor.gpu_poll_seconds;
+          umbrielAudio = noctaliaSettings.shell.umbriel_audio_provider_enabled;
+        };
+        expected = {
+          thickness = 22;
+          margin_edge = 4;
+          margin_ends = 4;
+          margin_opposite_edge = 0;
+          padding = 0;
+          scale = 0.75;
+          capsule_padding = 8.0;
+          capsule_radius = 8.0;
+          barTextPx = 11;
+          ccMembers = [
+            "network"
+            "bluetooth"
+            "input_volume"
+            "brightness"
+            "privacy"
+          ];
+          taskbarPlacement = "inside";
+          taskbarInnerCapsule = false;
+          batteryMode = "graphic";
+          activeWindowMax = 248;
+          cornerScaleRounded = 200;
+          idleFade = 0.0;
+          lockBeforeSuspend = true;
+          sessionActions = [
+            "reboot"
+            "logout"
+            "shutdown"
+            "lock"
+            "lock_and_suspend"
+            "command"
+            "command"
+          ];
+          ddcutil = true;
+          calendar = true;
+          gpuPoll = 5.0;
+          umbrielAudio = true;
         };
       };
     };

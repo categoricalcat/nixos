@@ -9,9 +9,10 @@
 let
   inherit (config.desktop) hdr mouse;
   animRate = config.desktop.animationRate;
-  color = alpha: name: "#${(import ../../modules/theme.nix).${name}}${alpha}";
-  opaque = color "ff";
-  themeAssets = import ../../modules/theme-assets.nix { inherit inputs pkgs; };
+  dmsTheme = (import ./dms/theme.nix).dark;
+  withAlpha = alpha: hex: "${hex}${alpha}";
+  opaque = withAlpha "ff";
+  themeAssets = import ../../modules/theme-assets.nix { inherit pkgs; };
   common = import ../../modules/desktop/scrolling.nix { inherit themeAssets; };
   keyboard = import ../../modules/keyboard/profiles.nix;
   keyboardProfiles = map (name: keyboard.profiles.${name}) (keyboard.order config.desktop.keyboard);
@@ -44,7 +45,7 @@ in
               hdrOn = hdr && m.hdr;
             in
             {
-              name = if m.connector != null then m.connector else m.name;
+              name = common.outputName m;
               value = {
                 inherit (m) scale transform;
                 vrr = if m.vrr then "always" else "disabled";
@@ -97,25 +98,50 @@ in
         };
 
         colors = {
-          background = opaque "base00";
-          text_primary = opaque "base05";
-          text_muted = opaque "base04";
-          accent_primary = opaque "base0D";
-          accent_secondary = opaque "base0E";
-          warning = opaque "base0A";
-          error = opaque "base08";
-          insert_hint = color "80" "base0D";
-          backdrop = opaque "base00";
-          shadow = opaque "base00";
+          background = opaque dmsTheme.background;
+          text_primary = opaque dmsTheme.surfaceText;
+          text_muted = opaque dmsTheme.outlineVariant;
+          accent_primary = opaque dmsTheme.primary;
+          accent_secondary = opaque dmsTheme.secondary;
+          warning = opaque dmsTheme.warning;
+          error = opaque dmsTheme.error;
+          insert_hint = withAlpha "80" dmsTheme.primary;
+          backdrop = opaque dmsTheme.background;
+          shadow = opaque dmsTheme.background;
           border = {
-            focused = opaque "base0D";
-            unfocused = opaque "base03";
-            outer = opaque "base01";
+            focused = opaque dmsTheme.primary;
+            unfocused = opaque dmsTheme.outline;
+            outer = opaque dmsTheme.surfaceContainer;
           };
           overview = {
-            background_tint = color "80" "base00";
-            workspace_background = color "88" "base01";
-            badge = opaque "base0D";
+            background_tint = withAlpha "80" dmsTheme.background;
+            workspace_background = withAlpha "88" dmsTheme.surfaceContainer;
+            badge = opaque dmsTheme.primary;
+          };
+          tab_bar = {
+            background = opaque dmsTheme.surfaceContainer;
+            text = opaque dmsTheme.outlineVariant;
+            active = opaque dmsTheme.primary;
+            active_text = opaque dmsTheme.primaryText;
+            active_unfocused = opaque dmsTheme.outline;
+            active_unfocused_text = opaque dmsTheme.surfaceText;
+            urgent = opaque dmsTheme.error;
+            urgent_text = opaque dmsTheme.primaryText;
+          };
+          title_bar = {
+            background = opaque dmsTheme.surfaceContainer;
+            background_unfocused = opaque dmsTheme.surface;
+            text = opaque dmsTheme.surfaceText;
+            text_unfocused = opaque dmsTheme.outlineVariant;
+            close = opaque dmsTheme.error;
+            close_glyph = opaque dmsTheme.primaryText;
+            close_glyph_hover = opaque dmsTheme.primaryText;
+            maximize = opaque dmsTheme.primary;
+            maximize_glyph = opaque dmsTheme.primaryText;
+            maximize_glyph_hover = opaque dmsTheme.primaryText;
+            minimize = opaque dmsTheme.secondary;
+            minimize_glyph = opaque dmsTheme.primaryText;
+            minimize_glyph_hover = opaque dmsTheme.primaryText;
           };
         };
 
@@ -160,6 +186,11 @@ in
             blur = true;
           }
           {
+            match.is_scratchpad = true;
+            border_color_focused = opaque dmsTheme.tertiary;
+            border_color_unfocused = opaque dmsTheme.tertiaryContainer;
+          }
+          {
             match.app_id = "^dev.noctalia.Noctalia$";
             default_floating = true;
             default_floating_size_px = {
@@ -197,13 +228,13 @@ in
 
         layer_rule = [
           {
-            match.namespace = ''^noctalia-(bar-[^"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^"]*)$'';
+            match.namespace = ''^noctalia-(bar-[^"]+|notification|dock|panel|attached-panel|osd|window-switcher|desktop-widget-[^"]*)$'';
             blur = true;
             blur_ignore_alpha = 0.4;
             blur_popups = true;
           }
           {
-            match.namespace = "^noctalia-(notification|dock|panel|attached-panel|osd)$";
+            match.namespace = "^noctalia-(notification|dock|panel|attached-panel|osd|window-switcher)$";
             blur_optimized = false;
           }
         ];
