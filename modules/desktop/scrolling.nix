@@ -26,11 +26,8 @@
     };
   };
 
+  # Session-wide Wayland/Qt/Electron env vars live in modules/desktop/stylix.nix.
   environment = {
-    QT_QPA_PLATFORM = "wayland";
-    ELECTRON_OZONE_PLATFORM_HINT = "auto";
-    QT_QPA_PLATFORMTHEME = "qt6ct";
-    QT_QPA_PLATFORMTHEME_QT6 = "qt6ct";
     TERMINAL = themeAssets.terminalCommand;
   };
 }

@@ -19,13 +19,6 @@ in
         };
       };
 
-      displayManager = {
-        gdm = {
-          enable = config.desktop.greeter == "gdm";
-          banner = config.desktop.greeting;
-        };
-      };
-
       gnome = {
         core-apps.enable = false;
         core-developer-tools.enable = false;
@@ -53,29 +46,28 @@ in
 
     systemd.user.services."org.freedesktop.IBus.session.GNOME".enable = false;
 
-    environment.gnome.excludePackages = with pkgs; [
-      gnome-tour
-      gnome-user-docs
-      nautilus
+    environment.gnome.excludePackages = [
+      pkgs.gnome-tour
+      pkgs.gnome-user-docs
+      pkgs.nautilus
     ];
 
     home-manager.sharedModules = [ ./home.nix ];
 
-    environment.systemPackages =
-      (with pkgs; [
-        dconf2nix
-        dconf-editor
+    environment.systemPackages = [
+      pkgs.dconf2nix
+      pkgs.dconf-editor
 
-        loupe
-        showtime
-        snapshot
-        decibels
-        gnome-weather
-        gnome-calendar
-        gnome-calculator
-        gnome-disk-utility
-        gnome-system-monitor
-      ])
-      ++ extensions;
+      pkgs.loupe
+      pkgs.showtime
+      pkgs.snapshot
+      pkgs.decibels
+      pkgs.gnome-weather
+      pkgs.gnome-calendar
+      pkgs.gnome-calculator
+      pkgs.gnome-disk-utility
+      pkgs.gnome-system-monitor
+    ]
+    ++ extensions;
   };
 }

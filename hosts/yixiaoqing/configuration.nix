@@ -8,7 +8,6 @@
 }:
 
 let
-  greeter = "tuigreet";
   monitors = [
     {
       name = "eDP-1";
@@ -70,7 +69,6 @@ in
   };
 
   desktop = {
-    inherit greeter;
     keyboard = "br";
     inherit monitors;
   };

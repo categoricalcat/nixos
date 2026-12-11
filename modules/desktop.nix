@@ -15,32 +15,17 @@ in
     environment = lib.mkOption {
       type = lib.types.enum [
         "gnome"
-        "hyprland"
         "niri"
-        "cosmic"
-        "mango"
         "umbriel"
       ];
       default = lib.defaultTo "gnome" config.host.desktopEnvironment;
       description = "Desktop environment to use";
     };
 
-    greeter = lib.mkOption {
-      type = lib.types.enum [
-        "tuigreet"
-        "dms"
-        "gdm"
-        "ly"
-        "none"
-      ];
-      default = if config.desktop.environment == "gnome" then "gdm" else "tuigreet";
-      description = "Greeter to use";
-    };
-
     autologinUser = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "User logged in at boot without a prompt (greetd initial_session; requires tuigreet and niri).";
+      description = "User logged in at boot without a prompt (greetd initial_session; requires niri or umbriel).";
     };
 
     shell = lib.mkOption {
@@ -65,18 +50,14 @@ in
     ./options/desktop.nix
     ./stylix.nix
     ./desktop/gnome
-    #./desktop/hyprland.nix
     ./desktop/niri.nix
     ./desktop/umbriel.nix
-    # ./desktop/mango.nix
-    #./desktop/cosmic.nix
     ./desktop/stylix.nix
     ./desktop/dms.nix
     ./desktop/noctalia.nix
     ./desktop/apps.nix
     ./desktop/web-apps.nix
     ./desktop/greetd.nix
-    ./desktop/ly.nix
     ./desktop/valent.nix
   ];
 

@@ -47,6 +47,8 @@ let
     "Mod+Period" = "emojiPicker";
     "Mod+Escape" = "toggleShortcutsInhibit";
     "Mod+Shift+P" = "powerOffMonitors";
+    "Mod+Alt+L" = "lockScreen";
+    "Mod+Alt+S" = "orca";
 
     # Focus column / window
     "Mod+Left" = "focusColumnLeft";
@@ -217,8 +219,6 @@ let
   };
 in
 {
-  inherit toNiriKey;
-
   bindIntents = actions: extraKeys: lib.mapAttrs (_: intent: actions.${intent}) (keys // extraKeys);
 
   workspaceBinds =
@@ -247,7 +247,7 @@ in
       lib.mapAttrs (
         key: names:
         let
-          name = lib.findFirst (n: app.${n} != null) null names;
+          name = lib.findFirst (n: (app.${n} or null) != null) null names;
         in
         if name != null then spawn name app.${name} else fallbacks.${key} or null
       ) apps

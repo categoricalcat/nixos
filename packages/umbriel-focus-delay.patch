@@ -1,0 +1,42 @@
+--- a/src/input/cursor.cpp
++++ b/src/input/cursor.cpp
+@@ -1505,7 +1505,38 @@
+     if (entered && alreadyFocused) {
+       m_server->notePointerHover(view, true);
+     } else if (entered) {
+-      m_server->focusView(view, FocusReason::PointerHover);
++      struct Pending {
++        Cursor* cursor = nullptr;
++        View* view = nullptr;
++        wlr_surface* focused = nullptr;
++        wl_event_source* timer = nullptr;
++      };
++      static Pending pending;
++      pending.cursor = this;
++      pending.view = view;
++      pending.focused = seat->keyboard_state.focused_surface;
++      if (pending.timer == nullptr) {
++        pending.timer = wl_event_loop_add_timer(
++            wl_display_get_event_loop(m_server->display()),
++            [](void* data) {
++              auto* p = static_cast<Pending*>(data);
++              wl_event_source_remove(p->timer);
++              p->timer = nullptr;
++              if (config().input.focus.followsMouseEnabled()
++                  && p->cursor->m_server->seat()->wlr()->keyboard_state.focused_surface == p->focused
++                  && p->cursor->hoverRaiseTarget() == p->view && p->view->mapped()
++                  && !p->view->placementRoot()->inputDelegate()->activated()
++                  && !p->cursor->hoverKeepsFocus(*p->view, false)) {
++                p->cursor->m_server->focusView(p->view, FocusReason::PointerHover);
++              }
++              return 0;
++            },
++            &pending
++        );
++      }
++      if (pending.timer != nullptr) {
++        wl_event_source_timer_update(pending.timer, 500);
++      }
+       // Scroll may have moved another surface under the cursor; refresh hit-test for
+       // pointer notify only. Keyboard focus stays on the entered view until a real enter.
+       view = m_server->viewAt(m_cursor->x, m_cursor->y, surface, sx, sy, layer);

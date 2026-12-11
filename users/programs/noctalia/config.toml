@@ -252,7 +252,7 @@ builtin = "Noctalia"
 community_palette = "Oxocarbon"
 
 [theme.templates]
-builtin_ids = []
+builtin_ids = ["luciole"]
 community_ids = []
 enable_builtin_templates = true
 enable_community_templates = true

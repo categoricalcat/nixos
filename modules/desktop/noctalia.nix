@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  inputs,
   ...
 }:
 
@@ -9,7 +10,13 @@ let
   canSleep = config.systemd.targets.sleep.enable or false;
 in
 {
+  imports = [
+    inputs.luciole.nixosModules.default
+  ];
+
   config = lib.mkIf (config.desktop.shell == "noctalia") {
+    programs.luciole.enable = true;
+
     home-manager.users.yi = {
       imports = [
         ../../users/programs/noctalia
@@ -82,7 +89,20 @@ in
     };
 
     # Required at runtime for Noctalia's freedesktop notification/OSD sounds.
-    xdg.sounds.enable = true;
+    xdg = {
+      sounds.enable = true;
+      mime.defaultApplications."inode/directory" = "dev.noctalia.luciole.desktop";
+      portal = {
+        extraPortals = [ config.programs.luciole.package ];
+        # xdg-desktop-portal-umbriel already prefers luciole; set common and niri to match.
+        config = lib.genAttrs [ "common" "niri" ] (_: {
+          "org.freedesktop.impl.portal.FileChooser" = [
+            "luciole"
+            "gtk"
+          ];
+        });
+      };
+    };
 
     # Noctalia provides the session polkit agent; concurrent agents race for prompts.
     systemd.user.services.polkit-gnome-agent.enable = false;

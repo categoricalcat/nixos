@@ -5,6 +5,7 @@
   getShellCommands =
     {
       desktopShell ? "dms",
+      compositor ? "niri",
       hdr ? false,
       terminalCommand,
       emojiCommand ? "smile",
@@ -25,6 +26,7 @@
           "msg"
         ]
         ++ args;
+      noctaliaPanel = args: noctaliaMsg ([ "panel-toggle" ] ++ args);
 
       byShell = {
         dms = {
@@ -80,16 +82,6 @@
               "lock"
               "lock"
             ];
-            keybindsHelp = dmsCall [
-              "keybinds"
-              "toggle"
-              "niri"
-            ];
-            keybindsHelpMango = dmsCall [
-              "keybinds"
-              "toggle"
-              "mangowc"
-            ];
             windowRules = dmsCall [
               "window-rules"
               "toggle"
@@ -123,6 +115,13 @@
               "dash"
               "toggle"
               ""
+            ];
+          }
+          // lib.optionalAttrs (compositor == "niri") {
+            keybindsHelp = dmsCall [
+              "keybinds"
+              "toggle"
+              "niri"
             ];
           };
           screenshots = {
@@ -191,64 +190,42 @@
 
         noctalia = {
           appCommands = {
-            launcher = noctaliaMsg [
-              "panel-toggle"
-              "launcher"
-            ];
-            launcherBar = noctaliaMsg [
-              "panel-toggle"
-              "launcher"
-            ];
-            clipboard = noctaliaMsg [
-              "panel-toggle"
-              "clipboard"
-            ];
+            launcher = noctaliaPanel [ "launcher" ];
+            launcherBar = noctaliaPanel [ "launcher" ];
+            clipboard = noctaliaPanel [ "clipboard" ];
             settings = noctaliaMsg [ "settings-toggle" ];
-            notifications = noctaliaMsg [
-              "panel-toggle"
+            notifications = noctaliaPanel [
               "control-center"
               "notifications"
             ];
-            notepad = noctaliaMsg [
-              "panel-toggle"
-              "noctalia/notes:panel"
-            ];
-            notepadExpand = null;
-            wallpapers = noctaliaMsg [
-              "panel-toggle"
-              "wallpaper"
-            ];
-            powerMenu = noctaliaMsg [
-              "panel-toggle"
-              "session"
-            ];
-            taskManager = noctaliaMsg [
-              "panel-toggle"
+            notepad = noctaliaPanel [ "noctalia/notes:panel" ];
+            wallpapers = noctaliaPanel [ "wallpaper" ];
+            powerMenu = noctaliaPanel [ "session" ];
+            taskManager = noctaliaPanel [
               "control-center"
               "system"
             ];
-            displayProfile = null;
             lockScreen = noctaliaMsg [
               "session"
               "lock"
             ];
-            keybindsHelp = null;
-            keybindsHelpMango = null;
-            windowRules = null;
-            mediaDashboard = noctaliaMsg [
-              "panel-toggle"
+            mediaDashboard = noctaliaPanel [
               "control-center"
               "media"
             ];
             colorPicker = noctaliaMsg [ "color-pick" ];
             nightMode = noctaliaMsg [ "nightlight-toggle" ];
             idleInhibit = noctaliaMsg [ "caffeine-toggle" ];
-            workspaceRename = null;
-            controlCenter = noctaliaMsg [
-              "panel-toggle"
-              "control-center"
+            controlCenter = noctaliaPanel [ "control-center" ];
+            windowSwitcher = noctaliaMsg [
+              "window-switcher"
+              "hold"
             ];
-            dash = null;
+            windowSwitcherPrev = noctaliaMsg [
+              "window-switcher"
+              "hold"
+              "reverse"
+            ];
           };
           screenshots = {
             interactive = noctaliaMsg [ "screenshot-region" ];
@@ -295,26 +272,8 @@
           appCommands = {
             launcher = [ "fuzzel" ];
             launcherBar = [ "fuzzel" ];
-            clipboard = null;
-            settings = null;
-            notifications = null;
-            notepad = null;
-            notepadExpand = null;
-            wallpapers = null;
-            powerMenu = null;
             taskManager = [ "btop" ];
-            displayProfile = null;
             lockScreen = [ "swaylock" ];
-            keybindsHelp = null;
-            keybindsHelpMango = null;
-            windowRules = null;
-            mediaDashboard = null;
-            colorPicker = null;
-            nightMode = null;
-            idleInhibit = null;
-            workspaceRename = null;
-            controlCenter = null;
-            dash = null;
           };
           screenshots =
             if hdr then

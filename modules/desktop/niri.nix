@@ -21,10 +21,10 @@ in
       ../../users/programs/niri.nix
     ];
 
-    environment.systemPackages = with pkgs; [
-      gnome-screenshot
-      awww
-      xwayland-satellite
+    environment.systemPackages = [
+      pkgs.gnome-screenshot
+      pkgs.awww
+      pkgs.xwayland-satellite
       inputs.niri-float-sticky.packages.${pkgs.stdenv.hostPlatform.system}.default
     ];
 

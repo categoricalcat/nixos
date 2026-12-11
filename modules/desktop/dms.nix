@@ -83,9 +83,21 @@ in
 
     xdg = {
       mime.defaultApplications."inode/directory" = "dev.duxlabs.files.desktop";
-      portal.config = lib.genAttrs [ "common" "niri" "mango" ] (_: {
-        "org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
-      });
+      portal.config =
+        lib.genAttrs [ "common" "niri" ] (_: {
+          "org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
+        })
+        // {
+          # xdg-desktop-portal-umbriel ships umbriel-portals.conf (default=umbriel;gtk, FileChooser=luciole;gtk);
+          # repeating default preserves screen sharing when DMS is paired with Umbriel.
+          umbriel = {
+            default = [
+              "umbriel"
+              "gtk"
+            ];
+            "org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
+          };
+        };
     };
   };
 }

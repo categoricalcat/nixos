@@ -1043,6 +1043,21 @@ let
         self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
       noctaliaSettings =
         self.nixosConfigurations.yixiaoqing.config.home-manager.users.yi.programs.noctalia.settings;
+      desktopWith =
+        {
+          env ? "umbriel",
+          shell ? "noctalia",
+          rate ? 0.5,
+        }:
+        self.nixosConfigurations.yixiaoqing.extendModules {
+          modules = [
+            {
+              host.desktopEnvironment = lib.mkForce env;
+              host.desktopShell = lib.mkForce shell;
+              desktop.animationRate = lib.mkForce rate;
+            }
+          ];
+        };
     in
     lib.debug.runTests {
       testContainerUserPair = {
@@ -1206,6 +1221,144 @@ let
           umbrielAudio = true;
         };
       };
+      testDesktopWiring =
+        let
+          checkHost =
+            host:
+            let
+              cfg = self.nixosConfigurations.${host}.config;
+              hm = cfg.home-manager.users.yi;
+              n = hm.programs.noctalia.settings;
+              center = n.bar.main.center;
+            in
+            {
+              hasFocusPatch = lib.any (p: lib.hasSuffix "umbriel-focus-delay.patch" (toString p)) (
+                hm.programs.umbriel.package.patches or [ ]
+              );
+              unifiedMediaLyrics =
+                lib.elem "media" center
+                && !(lib.elem "lyrics" center)
+                && n.widget.media.type == "tranzem/media-lyrics:now-playing"
+                && n.widget.media.show_lyric_line
+                && lib.elem "tranzem/media-lyrics" n.plugins.enabled
+                && !(lib.elem "noctalia/lyrics" n.plugins.enabled);
+              mediaInRange = n.widget.media.max_length >= 40 && n.widget.media.max_length <= 800;
+              lucioleTemplate = lib.elem "luciole" n.theme.templates.builtin_ids;
+              lucioleMime = cfg.xdg.mime.defaultApplications."inode/directory" == "dev.noctalia.luciole.desktop";
+              luciolePortal =
+                cfg.xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" == "luciole;gtk";
+            };
+          ok = {
+            hasFocusPatch = true;
+            unifiedMediaLyrics = true;
+            mediaInRange = true;
+            lucioleTemplate = true;
+            lucioleMime = true;
+            luciolePortal = true;
+          };
+        in
+        {
+          expr = {
+            yitaishi = checkHost "yitaishi";
+            yixiaoqing = checkHost "yixiaoqing";
+          };
+          expected = {
+            yitaishi = ok;
+            yixiaoqing = ok;
+          };
+        };
+      testAnimationRateLaws =
+        let
+          rates = [
+            0.0
+            0.05
+            0.5
+            1.0
+            10.0
+          ];
+          un = map (r: (desktopWith { rate = r; }).config.home-manager.users.yi) rates;
+          nd0 =
+            (desktopWith {
+              env = "niri";
+              shell = "dms";
+              rate = 0.0;
+            }).config.home-manager.users.yi;
+          ndHalf =
+            (desktopWith {
+              env = "niri";
+              shell = "dms";
+              rate = 0.5;
+            }).config.home-manager.users.yi;
+          un0 = lib.head un;
+          unHalf = lib.elemAt un 2;
+        in
+        {
+          expr = {
+            noctaliaSpeedBounded = lib.all (
+              hm:
+              let
+                s = hm.programs.noctalia.settings.shell.animation.speed;
+              in
+              s >= 0.1 && s <= 4.0
+            ) un;
+            zeroDisablesAll =
+              !un0.programs.umbriel.settings.animation.enabled
+              && un0.programs.umbriel.settings.animation.duration_ms == 0
+              && !un0.programs.noctalia.settings.shell.animation.enabled
+              && un0.programs.noctalia.settings.shell.animation.speed == 1.0
+              && un0.programs.luciole.settings.browser.reduce_animations
+              && !nd0.programs.niri.settings.animations.enable
+              && nd0.programs.niri.settings.animations.slowdown == 1.0
+              && nd0.programs.dank-material-shell.settings.animationDuration == 0;
+            sharedBaseDuration =
+              ndHalf.programs.dank-material-shell.settings.animationDuration
+              == unHalf.programs.umbriel.settings.animation.duration_ms;
+          };
+          expected = {
+            noctaliaSpeedBounded = true;
+            zeroDisablesAll = true;
+            sharedBaseDuration = true;
+          };
+        };
+      testKeptDesktopMatrix =
+        let
+          gnome =
+            (desktopWith {
+              env = "gnome";
+              shell = "none";
+            }).config;
+          niriDms =
+            (desktopWith {
+              env = "niri";
+              shell = "dms";
+            }).config;
+          umbrielDms =
+            (desktopWith {
+              env = "umbriel";
+              shell = "dms";
+            }).config;
+        in
+        {
+          expr = {
+            gnomeEvaluates =
+              builtins.length gnome.environment.systemPackages > 0
+              && gnome.home-manager.users.yi.dconf.settings."org/gnome/desktop/interface".enable-animations;
+            niriSharesOsPackage =
+              niriDms.home-manager.users.yi.programs.niri.package == niriDms.programs.niri.package;
+            umbrielDmsPortal = umbrielDms.xdg.portal.config.umbriel;
+            umbrielDmsHelpFallback =
+              umbrielDms.home-manager.users.yi.programs.umbriel.settings.keybinds."Mod+Shift+Slash".action;
+          };
+          expected = {
+            gnomeEvaluates = true;
+            niriSharesOsPackage = true;
+            umbrielDmsPortal = {
+              default = "umbriel;gtk";
+              "org.freedesktop.impl.portal.FileChooser" = "dfiles";
+            };
+            umbrielDmsHelpFallback = "cheatsheet-toggle";
+          };
+        };
     };
 in
 {

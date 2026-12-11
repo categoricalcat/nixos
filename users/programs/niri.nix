@@ -2,6 +2,7 @@
   lib,
   pkgs,
   config,
+  osConfig,
   options,
   inputs,
   ...
@@ -15,7 +16,6 @@ let
   colors = import ../../modules/theme.nix;
   themeAssets = import ../../modules/theme-assets.nix { inherit pkgs; };
   common = import ../../modules/desktop/scrolling.nix { inherit themeAssets; };
-  animRate = config.desktop.animationRate;
   mouse = config.desktop.mouse;
   keybinds = import ../../modules/desktop/keybinds { inherit lib; };
 
@@ -84,18 +84,7 @@ in
     xdg.enable = true;
 
     programs.niri = {
-      package =
-        if hdr then
-          pkgs.callPackage ../../packages/niri-spicy.nix {
-            niri-spicy = inputs.niri-spicy.packages.${pkgs.stdenv.hostPlatform.system}.niri;
-            inherit (inputs) smithay-spicy;
-          }
-        else
-          inputs.niri-unstable.packages.${pkgs.stdenv.hostPlatform.system}.niri.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [
-              ../../packages/niri-focus-delay.patch
-            ];
-          });
+      inherit (osConfig.programs.niri) package;
       settings = {
         prefer-no-csd = true;
 
@@ -127,8 +116,8 @@ in
         overview.backdrop-color = "#${colors.base00}";
 
         animations = {
-          enable = animRate > 0.0;
-          slowdown = if animRate > 0.0 then animRate else 1.0;
+          enable = config.desktop.animation.enabled;
+          inherit (config.desktop.animation) slowdown;
         };
 
         input = {

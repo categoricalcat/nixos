@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ lib, config, ... }:
 
 {
   options.desktop = {
@@ -122,6 +122,26 @@
       type = lib.types.float;
       default = 0.5;
       description = "global animation rate";
+    };
+
+    animation = lib.mkOption {
+      type = lib.types.raw;
+      readOnly = true;
+      internal = true;
+      default =
+        let
+          rate = config.desktop.animationRate;
+          enabled = rate > 0.0;
+        in
+        {
+          inherit enabled;
+          # Shells animate for baseMs at rate 1.0; every consumer scales from this one value.
+          baseMs = 250;
+          scaleMs = ms: if enabled then lib.max 1 (builtins.floor (ms * rate)) else 0;
+          # Compositors that take a multiplier (niri) instead of a duration.
+          slowdown = if enabled then rate else 1.0;
+        };
+      description = "Derived animation helpers (enabled, baseMs, scaleMs, slowdown); the only place animationRate is interpreted.";
     };
 
     mouse = {

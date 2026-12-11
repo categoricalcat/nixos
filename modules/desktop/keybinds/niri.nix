@@ -21,6 +21,7 @@ let
           terminalCommand
           emojiCommand
           ;
+        compositor = "niri";
       };
       app = cmds.appCommands;
 
@@ -51,6 +52,11 @@ let
           action."toggle-keyboard-shortcuts-inhibit" = [ ];
         };
         powerOffMonitors.action."power-off-monitors" = [ ];
+        lockScreen = spawnTitleBind "Lock Screen" app.lockScreen;
+        orca = {
+          allow-when-locked = true;
+          action."spawn-sh" = [ "pkill orca || exec orca" ];
+        };
 
         focusColumnLeft.action."focus-column-left" = [ ];
         focusColumnRight.action."focus-column-right" = [ ];
@@ -180,11 +186,6 @@ let
     // {
       "Mod+Ctrl+R".action."reset-window-height" = [ ];
       "Mod+Ctrl+C".action."center-visible-columns" = [ ];
-      "Super+Alt+L" = spawnTitleBind "Lock Screen" app.lockScreen;
-      "Super+Alt+S" = {
-        allow-when-locked = true;
-        action."spawn-sh" = [ "pkill orca || exec orca" ];
-      };
     }
     // scrolling.appBinds {
       inherit app;

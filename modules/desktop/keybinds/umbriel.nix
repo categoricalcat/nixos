@@ -35,6 +35,7 @@ let
           terminalCommand
           emojiCommand
           ;
+        compositor = "umbriel";
       };
       app = cmds.appCommands;
 
@@ -48,6 +49,8 @@ let
           repeat = false;
         } "shortcuts-inhibit-toggle";
         powerOffMonitors = once "dpms-off";
+        lockScreen = spawnOnce app.lockScreen;
+        orca = lockedOnce "spawn pkill orca || exec orca";
 
         focusColumnLeft = "window-focus-left";
         focusColumnRight = "window-focus-right";
@@ -144,32 +147,10 @@ let
     // {
       "Mod+Alt+J" = once "workspace-set-layout toggle";
       "Mod+Alt+Space" = once "keyboard-layout-next";
-      "Mod+Alt+L" = spawnOnce app.lockScreen;
-      "Mod+Alt+S" = lockedOnce "spawn pkill orca || exec orca";
+      "Mod+Tab" = if app ? windowSwitcher then spawnOnce app.windowSwitcher else "window-focus-next";
+      "Mod+Shift+Tab" =
+        if app ? windowSwitcherPrev then spawnOnce app.windowSwitcherPrev else "window-focus-previous";
     }
-    // (
-      if desktopShell == "noctalia" then
-        {
-          "Mod+Tab" = spawnOnce [
-            "noctalia"
-            "msg"
-            "window-switcher"
-            "hold"
-          ];
-          "Mod+Shift+Tab" = spawnOnce [
-            "noctalia"
-            "msg"
-            "window-switcher"
-            "hold"
-            "reverse"
-          ];
-        }
-      else
-        {
-          "Mod+Tab" = "window-focus-next";
-          "Mod+Shift+Tab" = "window-focus-previous";
-        }
-    )
     // scrolling.appBinds {
       inherit app;
       spawn = _: spawnOnce;

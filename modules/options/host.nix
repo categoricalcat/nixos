@@ -7,7 +7,6 @@
         lib.types.enum [
           "gnome"
           "niri"
-          "mango"
           "umbriel"
         ]
       );
@@ -27,7 +26,6 @@
         if
           lib.elem config.host.desktopEnvironment [
             "niri"
-            "mango"
             "umbriel"
           ]
         then

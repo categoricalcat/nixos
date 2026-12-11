@@ -7,7 +7,6 @@
 }:
 
 let
-  greeter = "tuigreet";
   monitors = [
     {
       name = "GSM-0x000083cb";
@@ -90,8 +89,8 @@ in
   system.stateVersion = version;
 
   host = {
-    desktopEnvironment = "niri";
-    desktopShell = "dms";
+    desktopEnvironment = "umbriel";
+    desktopShell = "noctalia";
     barScreenPreferences = [ "DP-1" ];
     vr = true;
     workd = true;
@@ -105,7 +104,7 @@ in
   };
 
   desktop = {
-    inherit greeter monitors;
+    inherit monitors;
     hdr = true;
     autologinUser = "yi";
     keyboard = "us";

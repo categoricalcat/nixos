@@ -2,13 +2,14 @@
   lib,
   pkgs,
   config,
+  osConfig,
   inputs,
   ...
 }:
 
 let
   inherit (config.desktop) hdr mouse;
-  animRate = config.desktop.animationRate;
+  animation = config.desktop.animation;
   dmsTheme = (import ./dms/theme.nix).dark;
   withAlpha = alpha: hex: "${hex}${alpha}";
   opaque = withAlpha "ff";
@@ -27,6 +28,7 @@ in
 
     programs.umbriel = {
       enable = true;
+      inherit (osConfig.programs.umbriel) package;
 
       settings = {
         general = {
@@ -146,8 +148,8 @@ in
         };
 
         animation = {
-          enabled = animRate > 0.0;
-          duration_ms = if animRate <= 0.0 then 0 else lib.max 1 (builtins.floor (250 * animRate));
+          inherit (animation) enabled;
+          duration_ms = animation.scaleMs animation.baseMs;
           # Noctalia animates its own layer surfaces; compositor layer animations cause double-animation glitches.
           layers.enabled = false;
         };

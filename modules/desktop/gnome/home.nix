@@ -13,8 +13,7 @@ let
 
   colors = import ../../theme.nix;
   themeAssets = import ../../theme-assets.nix { inherit pkgs; };
-  animRate = config.desktop.animationRate;
-  scale = ms: if animRate <= 0.0 then 0 else lib.trivial.max 1 (builtins.floor (ms * animRate));
+  inherit (config.desktop) animation;
   panelElements = [
     {
       element = "showAppsButton";
@@ -97,7 +96,7 @@ lib.mkIf (config.home.username != "root") {
         clock-show-date = true;
         clock-show-seconds = false;
         clock-show-weekday = true;
-        enable-animations = animRate > 0.0;
+        enable-animations = animation.enabled;
       };
 
       "org/gnome/desktop/wm/preferences" = {
@@ -126,8 +125,7 @@ lib.mkIf (config.home.username != "root") {
       };
 
       "org/gnome/shell/extensions/vertical-workspaces" = {
-        animation-speed-factor =
-          if animRate <= 0.0 then 0 else lib.trivial.max 1 (builtins.floor (50 * animRate));
+        animation-speed-factor = animation.scaleMs 50;
         ws-max-spacing = 16;
         ws-switcher-mode = 1;
         panel-module = false;
@@ -224,20 +222,20 @@ lib.mkIf (config.home.username != "root") {
       };
 
       "org/gnome/shell/extensions/dash-to-panel" = {
-        animate-app-switch = animRate > 0.0;
-        animate-appicon-hover = animRate > 0.0;
+        animate-app-switch = animation.enabled;
+        animate-appicon-hover = animation.enabled;
         animate-appicon-hover-animation-duration = [
           (lib.hm.gvariant.mkDictionaryEntry [
             "RIPPLE"
-            (scale 70)
+            (animation.scaleMs 70)
           ])
           (lib.hm.gvariant.mkDictionaryEntry [
             "PLANK"
-            (scale 60)
+            (animation.scaleMs 60)
           ])
           (lib.hm.gvariant.mkDictionaryEntry [
             "SIMPLE"
-            (scale 80)
+            (animation.scaleMs 80)
           ])
         ];
         animate-appicon-hover-animation-extent = [
@@ -254,7 +252,7 @@ lib.mkIf (config.home.username != "root") {
             1
           ])
         ];
-        animate-window-launch = animRate > 0.0;
+        animate-window-launch = animation.enabled;
         appicon-margin = 0;
         appicon-padding = 6;
         appicon-style = "NORMAL";
@@ -268,7 +266,7 @@ lib.mkIf (config.home.username != "root") {
         global-border-radius = 8;
         hotkeys-overlay-combo = "TEMPORARILY";
         intellihide = false;
-        intellihide-animation-time = scale 80;
+        intellihide-animation-time = animation.scaleMs 80;
         leftbox-padding = 4;
         location-clock = "BUTTONSLEFT";
         multi-monitors = false;
@@ -303,7 +301,7 @@ lib.mkIf (config.home.username != "root") {
         trans-use-custom-opacity = true;
         trans-use-dynamic-opacity = false;
         tray-padding = 4;
-        window-preview-animation-time = scale 80;
+        window-preview-animation-time = animation.scaleMs 80;
         window-preview-title-position = "TOP";
       };
 

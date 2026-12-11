@@ -18,8 +18,7 @@ let
     nightModeTemperature = nightlight.temperature_night;
     nightModeHighTemperature = nightlight.temperature_day;
   };
-  animRate = config.desktop.animationRate;
-  scale = ms: if animRate <= 0.0 then 0 else lib.trivial.max 1 (builtins.floor (ms * animRate));
+  inherit (config.desktop.animation) baseMs scaleMs;
 in
 {
   systemd.user.services.awww = {
@@ -30,7 +29,7 @@ in
     };
 
     Service = {
-      ExecStart = "${pkgs.awww}/bin/awww-daemon";
+      ExecStart = lib.getExe' pkgs.awww "awww-daemon";
       Restart = "on-failure";
       RestartSec = 1;
     };
@@ -111,9 +110,9 @@ in
       barConfigs = map (
         bar: bar // { screenPreferences = config.host.barScreenPreferences; }
       ) dmsSettings.barConfigs;
-      animationDuration = scale 250;
-      popoutAnimationDuration = scale 150;
-      modalAnimationDuration = scale 150;
+      animationDuration = scaleMs baseMs;
+      popoutAnimationDuration = scaleMs 150;
+      modalAnimationDuration = scaleMs 150;
     };
   };
 }

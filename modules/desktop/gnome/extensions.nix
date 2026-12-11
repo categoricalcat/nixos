@@ -25,5 +25,4 @@
   # this bitch crashing: gnomeExtensions.tiling-assistant
   pkgs.gnomeExtensions.clipboard-indicator
   pkgs.gnomeExtensions.vertical-workspaces
-  pkgs.gnomeExtensions.switch-workspaces-on-active-monitor
 ]
