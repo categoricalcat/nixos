@@ -1,0 +1,219 @@
+{
+  lib,
+  pkgs,
+  config,
+  inputs,
+  ...
+}:
+
+let
+  inherit (config.desktop) hdr mouse;
+  animRate = config.desktop.animationRate;
+  color = alpha: name: "#${(import ../../modules/theme.nix).${name}}${alpha}";
+  opaque = color "ff";
+  themeAssets = import ../../modules/theme-assets.nix { inherit inputs pkgs; };
+  common = import ../../modules/desktop/scrolling.nix { inherit themeAssets; };
+  keyboard = import ../../modules/keyboard/profiles.nix;
+  keyboardProfiles = map (name: keyboard.profiles.${name}) (keyboard.order config.desktop.keyboard);
+in
+{
+  imports = [
+    inputs.umbriel.homeModules.default
+  ];
+
+  config = {
+    xdg.enable = true;
+
+    programs.umbriel = {
+      enable = true;
+
+      settings = {
+        general = {
+          mod_key = "Super";
+          xwayland = true;
+          show_cheatsheet = false;
+          attach_modal_dialogs = true;
+        };
+
+        inherit (common) environment;
+
+        output = builtins.listToAttrs (
+          map (
+            m:
+            let
+              hdrOn = hdr && m.hdr;
+            in
+            {
+              name = if m.connector != null then m.connector else m.name;
+              value = {
+                inherit (m) scale transform;
+                vrr = if m.vrr then "always" else "disabled";
+                hdr = if hdrOn then m.hdrMode else "off";
+              }
+              // lib.optionalAttrs (m.mode != null) {
+                inherit (m) mode;
+              }
+              // lib.optionalAttrs (m.position != null) {
+                position = [
+                  m.position.x
+                  m.position.y
+                ];
+              }
+              // lib.optionalAttrs (hdrOn && m.hdrReferenceLuminance != null) {
+                sdr_white = m.hdrReferenceLuminance;
+              };
+            }
+          ) config.desktop.monitors
+        );
+
+        layout = {
+          mode = "scrolling";
+          inherit (common) gap struts;
+          extent_presets = common.presetWidths;
+          scrolling = {
+            default_extent_fraction = common.defaultWidth;
+            center_focused = common.centerFocused;
+            center_underfull_strip = common.centerSingleColumn;
+          };
+        };
+
+        appearance = {
+          prefer_no_csd = true;
+          border_width = 1;
+          outer_border_width = 0;
+          corner_radius = common.cornerRadius;
+          blur = {
+            enabled = true;
+            optimized = true;
+            passes = 2;
+            radius = 3;
+          };
+          shadow = {
+            enabled = true;
+            inherit (common.shadow) softness;
+            offset_x = common.shadow.offset.x;
+            offset_y = common.shadow.offset.y;
+          };
+        };
+
+        colors = {
+          background = opaque "base00";
+          text_primary = opaque "base05";
+          text_muted = opaque "base04";
+          accent_primary = opaque "base0D";
+          accent_secondary = opaque "base0E";
+          warning = opaque "base0A";
+          error = opaque "base08";
+          insert_hint = color "80" "base0D";
+          backdrop = opaque "base00";
+          shadow = opaque "base00";
+          border = {
+            focused = opaque "base0D";
+            unfocused = opaque "base03";
+            outer = opaque "base01";
+          };
+          overview = {
+            background_tint = color "80" "base00";
+            workspace_background = color "88" "base01";
+            badge = opaque "base0D";
+          };
+        };
+
+        animation = {
+          enabled = animRate > 0.0;
+          duration_ms = if animRate <= 0.0 then 0 else lib.max 1 (builtins.floor (250 * animRate));
+          # Noctalia animates its own layer surfaces; compositor layer animations cause double-animation glitches.
+          layers.enabled = false;
+        };
+
+        input = {
+          keyboard = {
+            layout = lib.concatMapStringsSep "," (profile: profile.layout) keyboardProfiles;
+            variant = lib.concatMapStringsSep "," (profile: profile.variant) keyboardProfiles;
+            numlock_toggle = true;
+          };
+          mouse = {
+            accel_profile = mouse.accelProfile;
+            sensitivity = mouse.accelSpeed;
+            scroll_factor = mouse.scrollFactor;
+            natural_scroll = mouse.naturalScrolling;
+            left_handed = mouse.leftHanded;
+          };
+          touchpad = {
+            tap = true;
+            natural_scroll = true;
+            scroll_factor = mouse.scrollFactor;
+            left_handed = mouse.leftHanded;
+          };
+          focus = {
+            follows_mouse = "sloppy";
+          };
+          cursor = {
+            theme = themeAssets.cursor.name;
+            inherit (themeAssets.cursor) size;
+            follows_focus = true;
+          };
+        };
+
+        window_rule = [
+          {
+            blur = true;
+          }
+          {
+            match.app_id = "^dev.noctalia.Noctalia$";
+            default_floating = true;
+            default_floating_size_px = {
+              width = 1020;
+              height = 900;
+            };
+          }
+          {
+            match.app_id = "^dev.noctalia.UmbrielSharePicker$";
+            default_floating = true;
+            default_floating_size_px = {
+              width = 800;
+              height = 600;
+            };
+          }
+          {
+            match.app_id = "^dev.noctalia.UmbrielShortcuts$";
+            default_floating = true;
+            default_floating_size_px = {
+              width = 940;
+              height = 640;
+            };
+          }
+          {
+            match.title = "[Pp]icture[- ][Ii]n[- ][Pp]icture";
+            default_floating = true;
+            default_maximize = false;
+            default_position = {
+              x = 20;
+              y = 20;
+              anchor = "bottom_right";
+            };
+          }
+        ];
+
+        layer_rule = [
+          {
+            match.namespace = ''^noctalia-(bar-[^"]+|notification|dock|panel|attached-panel|osd|desktop-widget-[^"]*)$'';
+            blur = true;
+            blur_ignore_alpha = 0.4;
+            blur_popups = true;
+          }
+          {
+            match.namespace = "^noctalia-(notification|dock|panel|attached-panel|osd)$";
+            blur_optimized = false;
+          }
+        ];
+
+        keybinds = (import ../../modules/desktop/keybinds { inherit lib; }).getUmbrielBinds {
+          inherit (config.host) desktopShell;
+          inherit hdr;
+          inherit (themeAssets) terminalCommand;
+        };
+      };
+    };
+  };
+}

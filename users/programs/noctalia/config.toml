@@ -15,34 +15,15 @@ tint_intensity = 0.30000001192092896
 order = ["main"]
 
 [bar.main]
-auto_hide = false
-background_opacity = 0.0
-border = "outline"
-border_width = 0.0
+border = "outline_variant"
 capsule = true
-capsule_fill = "surface_variant"
-capsule_opacity = 0.4
 capsule_padding = 8.0
 capsule_radius = 8.0
 capsule_thickness = 1.0
-center = ["media", "clock", "weather"]
-compositor_blur = false
+compositor_blur = true
 contact_shadow = false
 enabled = true
-end = [
-  "temp",
-  "cpu",
-  "ram",
-  "battery",
-  "spacer",
-  "tray",
-  "notifications",
-  "clipboard",
-  "group:control_center_group",
-  "session",
-]
 font_scale = 1.05
-font_weight = 400
 hover_highlight = true
 layer = "top"
 margin_edge = 4
@@ -50,7 +31,6 @@ margin_ends = 4
 margin_opposite_edge = 0
 padding = 0
 panel_overlap = 0
-position = "top"
 radius = 80
 radius_bottom_left = 80
 radius_bottom_right = 80
@@ -58,25 +38,9 @@ radius_top_left = 80
 radius_top_right = 80
 reserve_space = true
 scale = 0.75
-shadow = false
 show_on_workspace_switch = true
-start = ["launcher", "workspaces", "active_window"]
 thickness = 22
 widget_spacing = 4
-
-[[bar.main.capsule_group]]
-enabled = true
-fill = "surface_variant"
-id = "control_center_group"
-members = [
-  "network",
-  "bluetooth",
-  "input_volume",
-  "brightness",
-  "control-center",
-]
-opacity = 0.4
-padding = 8.0
 
 [bar.main.actions]
 middle = "settings-open-widget"
@@ -263,7 +227,7 @@ rotation = 0.0
 type = "login_box"
 
 [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
-background_color = "surface_variant"
+background_color = "surface_container"
 background_opacity = 0.88
 background_radius = 12.0
 input_opacity = 1.0
@@ -335,8 +299,7 @@ location = "https://github.com/noctalia-dev/community-plugins"
 name = "community"
 
 [shell]
-app_icon_colorize = false
-avatar_path = "/home/yi/Downloads/IMG_20251007_211453_874.jpg"
+avatar_path = ""
 card_borders = false
 clipboard_auto_paste = "auto"
 clipboard_confirm_clear_history = true
@@ -354,7 +317,7 @@ launch_apps_custom_command = ""
 niri_overview_type_to_launch_enabled = false
 offline_mode = false
 password_style = "default"
-polkit_agent = false
+polkit_agent = true
 popup_borders = false
 screen_time_enabled = false
 settings_show_advanced = true
@@ -363,6 +326,7 @@ shared_gl_context = true
 show_location = true
 telemetry_enabled = false
 time_format = "{:%H:%M}"
+umbriel_overview_close_on_launch_enabled = true
 
 [shell.animation]
 enabled = true
@@ -424,7 +388,7 @@ size = 32
 [shell.screenshot]
 confirm_region = false
 copy_to_clipboard = true
-directory = ""
+directory = "~/Pictures/Screenshots"
 filename_pattern = ""
 freeze_screen = true
 pipe_command = ""
@@ -531,7 +495,7 @@ enable_builtin_templates = true
 enable_community_templates = true
 
 [wallpaper]
-directory = "/home/yi/Downloads"
+directory = "~/Pictures/Wallpapers"
 directory_dark = ""
 directory_light = ""
 edge_smoothness = 0.30000001192092896
@@ -556,7 +520,6 @@ refresh_minutes = 30
 unit = "metric"
 
 [widget.active_window]
-display = "icon_and_text"
 icon_size = 16.0
 max_length = 384.0
 min_length = 80.0
@@ -570,7 +533,6 @@ show_label = false
 type = "bluetooth"
 
 [widget.brightness]
-show_label = true
 type = "brightness"
 
 [widget.clock]
@@ -591,7 +553,6 @@ type = "clock"
 
 [widget.input_volume]
 device = "input"
-show_label = false
 type = "volume"
 
 [widget.keyboard_layout]
@@ -620,7 +581,6 @@ type = "media"
 [widget.network]
 show_label = false
 type = "network"
-vpn_status = "both"
 
 [widget.network_rx]
 stat = "net_rx"
@@ -659,12 +619,3 @@ visualization = "none"
 show_condition = false
 show_temperature = true
 type = "weather"
-
-[widget.workspaces]
-empty_color = "surface"
-focused_color = "primary"
-hide_when_empty = true
-label_source = "id"
-occupied_color = "secondary"
-show_labels = true
-type = "workspaces"

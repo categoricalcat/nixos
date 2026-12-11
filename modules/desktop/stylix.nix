@@ -6,13 +6,14 @@
 }:
 
 {
-  # Desktop-only stylix targets for Niri, Mango, and GNOME
+  # Desktop-only stylix targets for Niri, Mango, Umbriel, and GNOME
   config =
     lib.mkIf
       (lib.elem config.desktop.environment [
         "niri"
         "gnome"
         "mango"
+        "umbriel"
       ])
       {
         stylix.targets = {

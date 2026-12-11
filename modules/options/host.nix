@@ -8,6 +8,7 @@
           "gnome"
           "niri"
           "mango"
+          "umbriel"
         ]
       );
       default = null;
@@ -27,6 +28,7 @@
           lib.elem config.host.desktopEnvironment [
             "niri"
             "mango"
+            "umbriel"
           ]
         then
           "dms"

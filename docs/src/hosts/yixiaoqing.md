@@ -63,10 +63,10 @@ ______________________________________________________________________
 
 ## 3. Desktop Shell & HiDPI Configuration
 
-- **Compositor & Shell**: Niri Wayland scrollable-tiling window manager (`programs.niri.package = pkgs.niri-unstable`) paired with Dank Material Shell (`dms`).
+- **Compositor & Shell**: Umbriel Wayland scrolling-tiling compositor (`inputs.umbriel`) paired with Noctalia desktop shell (`inputs.noctalia`).
 - **tuigreet**: Clean, lightweight TUI login manager powered by `greetd`.
 - **HiDPI Scaling**: 2880x1800 display rendered at **1.5 fractional scaling** (`QT_QPA_PLATFORM = "wayland"`, `NIXOS_OZONE_WL = "1"`).
-- **Stylix Theming**: Unified dark theme across Niri, GTK, Qt, and terminal utilities.
+- **Stylix & Yimoka Theming**: Unified `yimoka` dark theme across Noctalia, Umbriel, GTK, Qt, and terminal utilities.
 - **Lan Mouse KVM**: Seamlessly bridges mouse cursor across left screen boundary onto desktop `yitaishi`.
 
 ______________________________________________________________________
@@ -114,7 +114,10 @@ ______________________________________________________________________
 - `hosts/yixiaoqing/boot.nix`
 - `hosts/yixiaoqing/power.nix`
 - `hosts/yixiaoqing/networking.nix`
-- `modules/desktop/niri.nix`
+- `modules/desktop/umbriel.nix`
+- `modules/desktop/noctalia.nix`
+- `users/programs/umbriel.nix`
+- `users/programs/noctalia/default.nix`
 - `modules/desktop/greetd.nix`
 - `modules/services/tlp.nix`
 - `modules/services/tpm-fido2.nix`

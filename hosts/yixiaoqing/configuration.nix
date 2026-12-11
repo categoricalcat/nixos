@@ -54,8 +54,8 @@ in
   system.stateVersion = global.version;
 
   host = {
-    desktopEnvironment = "niri";
-    desktopShell = "dms";
+    desktopEnvironment = "umbriel";
+    desktopShell = "noctalia";
     workd = true;
   };
 

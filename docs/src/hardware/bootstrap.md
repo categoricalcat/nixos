@@ -86,6 +86,6 @@ pkaction --action-id com.bitwarden.Bitwarden.unlock
 # 2. Verify gnome-keyring exposes Secret Service on D-Bus
 busctl --user list | grep -i secret
 
-# 3. Verify Polkit agent is running (polkit-gnome on Niri, built-in on GNOME)
-pgrep -a polkit
+# 3. Verify a Polkit agent prompts (in-shell on DMS/Noctalia, polkit-gnome otherwise, built-in on GNOME)
+pkexec true
 ```

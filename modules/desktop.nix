@@ -19,6 +19,7 @@ in
         "niri"
         "cosmic"
         "mango"
+        "umbriel"
       ];
       default =
         if config.host.desktopEnvironment != null then config.host.desktopEnvironment else "gnome";
@@ -43,18 +44,7 @@ in
         "noctalia"
         "none"
       ];
-      default =
-        if config.host.desktopShell != null then
-          config.host.desktopShell
-        else if
-          lib.elem config.desktop.environment [
-            "niri"
-            "mango"
-          ]
-        then
-          "dms"
-        else
-          "none";
+      default = lib.defaultTo "none" config.host.desktopShell;
       description = "Desktop shell to run on top of the compositor";
     };
 
@@ -72,6 +62,7 @@ in
     ./desktop/gnome
     #./desktop/hyprland.nix
     ./desktop/niri.nix
+    ./desktop/umbriel.nix
     # ./desktop/mango.nix
     #./desktop/cosmic.nix
     ./desktop/stylix.nix
@@ -166,10 +157,6 @@ in
         };
       };
     };
-
-    environment.systemPackages = lib.optionals (config.desktop.environment != "gnome") [
-      pkgs.polkit_gnome
-    ];
 
     systemd.user.services.polkit-gnome-agent = lib.mkIf (config.desktop.environment != "gnome") {
       description = "polkit-gnome-authentication-agent-1";

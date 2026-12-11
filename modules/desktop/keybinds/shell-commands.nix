@@ -236,10 +236,28 @@ _:
             keybindsHelp = null;
             keybindsHelpMango = null;
             windowRules = null;
-            mediaDashboard = null;
-            colorPicker = null;
-            nightMode = null;
-            idleInhibit = null;
+            mediaDashboard = [
+              "noctalia"
+              "msg"
+              "panel-toggle"
+              "control-center"
+              "media"
+            ];
+            colorPicker = [
+              "noctalia"
+              "msg"
+              "color-pick"
+            ];
+            nightMode = [
+              "noctalia"
+              "msg"
+              "nightlight-toggle"
+            ];
+            idleInhibit = [
+              "noctalia"
+              "msg"
+              "caffeine-toggle"
+            ];
             workspaceRename = null;
             controlCenter = [
               "noctalia"
@@ -331,7 +349,13 @@ _:
               "screenshot"
               "window"
             ]
-          else if desktopShell == "noctalia" || hdr then
+          else if desktopShell == "noctalia" then
+            [
+              "noctalia"
+              "msg"
+              "screenshot-window"
+            ]
+          else if hdr then
             [
               "shot"
               "window"

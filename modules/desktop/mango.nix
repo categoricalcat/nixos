@@ -24,7 +24,6 @@ in
 
     home-manager.users.yi.imports = [
       inputs.mango.hmModules.mango
-      ../../users/programs/noctalia
       ../../users/programs/mango.nix
       {
         wayland.windowManager.mango.package = mangoPackage;

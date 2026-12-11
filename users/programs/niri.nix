@@ -14,6 +14,7 @@ let
   kdl = inputs.niri.lib.kdl;
   colors = import ../../modules/theme.nix;
   themeAssets = import ../../modules/theme-assets.nix { inherit pkgs; };
+  common = import ../../modules/desktop/scrolling.nix { inherit themeAssets; };
   animRate = config.desktop.animationRate;
   mouse = config.desktop.mouse;
   keybinds = import ../../modules/desktop/keybinds { inherit lib; };
@@ -101,22 +102,24 @@ in
         prefer-no-csd = true;
 
         spawn-at-startup =
-          lib.optional (desktopShell != "dms") {
-            argv = [
-              "bash"
-              "-c"
-              "wl-paste --watch cliphist store &"
-            ];
-          }
+          lib.optional
+            (
+              !lib.elem desktopShell [
+                "dms"
+                "noctalia"
+              ]
+            )
+            {
+              argv = [
+                "bash"
+                "-c"
+                "wl-paste --watch cliphist store &"
+              ];
+            }
           ++ [ { argv = [ "niri-float-sticky" ]; } ];
 
-        environment = {
+        environment = common.environment // {
           XDG_CURRENT_DESKTOP = "niri";
-          QT_QPA_PLATFORM = "wayland";
-          ELECTRON_OZONE_PLATFORM_HINT = "auto";
-          QT_QPA_PLATFORMTHEME = "qt6ct";
-          QT_QPA_PLATFORMTHEME_QT6 = "qt6ct";
-          TERMINAL = themeAssets.terminalCommand;
         };
 
         hotkey-overlay.skip-at-startup = true;
@@ -161,23 +164,13 @@ in
         outputs = typedOutputs;
 
         layout = {
-          gaps = 6;
+          gaps = common.gap;
           background-color = "transparent";
-          center-focused-column = "never";
-          always-center-single-column = true;
-          struts = {
-            left = 16;
-            right = 32;
-          };
-          preset-column-widths = [
-            { proportion = 0.33333; }
-            { proportion = 0.5; }
-            { proportion = 0.66667; }
-            { proportion = 1.0; }
-          ];
-          default-column-width = {
-            proportion = 0.5;
-          };
+          center-focused-column = common.centerFocused;
+          always-center-single-column = common.centerSingleColumn;
+          inherit (common) struts;
+          preset-column-widths = map (proportion: { inherit proportion; }) common.presetWidths;
+          default-column-width.proportion = common.defaultWidth;
           focus-ring = {
             enable = true;
             width = 0.5;
@@ -200,12 +193,8 @@ in
           };
           shadow = {
             enable = true;
-            softness = 30;
+            inherit (common.shadow) softness offset;
             spread = 5;
-            offset = {
-              x = 0;
-              y = 5;
-            };
             color = "#${colors.base00}";
           };
         };
@@ -216,12 +205,12 @@ in
             open-floating = true;
           }
           {
-            geometry-corner-radius = {
-              top-left = 6.0;
-              top-right = 6.0;
-              bottom-left = 6.0;
-              bottom-right = 6.0;
-            };
+            geometry-corner-radius = lib.genAttrs [
+              "top-left"
+              "top-right"
+              "bottom-left"
+              "bottom-right"
+            ] (_: common.cornerRadius * 1.0);
             clip-to-geometry = true;
             draw-border-with-background = false;
           }

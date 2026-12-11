@@ -7,10 +7,50 @@
 }:
 
 let
-  noctaliaPackage = inputs.noctalia.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  c = name: "#${(import ../../../modules/theme.nix).${name}}";
+  dmsTheme = (import ../dms/theme.nix).dark;
+  dmsSettings = builtins.fromJSON (builtins.readFile ../dms/settings.json);
+  dmsBar = lib.head dmsSettings.barConfigs;
+  dmsWidget =
+    id:
+    lib.findFirst (w: (w.id or w) == id) (throw "noctalia: DMS bar has no ${id} widget") (
+      dmsBar.leftWidgets ++ dmsBar.centerWidgets ++ dmsBar.rightWidgets
+    );
+  workspaceSwitcher = dmsWidget "workspaceSwitcher";
+  controlCenter = dmsWidget "controlCenterButton";
+  # DMS color codes (quickshell/Common/Theme.qml) -> Noctalia color roles
+  dmsColor =
+    code:
+    {
+      s = "surface";
+      sc = "surface_container";
+      sec = "secondary";
+    }
+    .${code};
+  capsuleFill = dmsColor dmsSettings.widgetBackgroundColor;
+  # DMS bar widget id -> Noctalia bar entry
+  barEntry = {
+    launcherButton = "launcher";
+    workspaceSwitcher = "taskbar";
+    focusedWindow = "active_window";
+    music = "media";
+    clock = "clock";
+    weather = "weather";
+    cpuTemp = "temp";
+    cpuUsage = "cpu";
+    memUsage = "ram";
+    battery = "battery";
+    spacer = "spacer";
+    systemTray = "tray";
+    notificationButton = "notifications";
+    clipboard = "clipboard";
+    controlCenterButton = "group:control_center_group";
+    powerMenuButton = "session";
+  };
+  barSection = widgets: map (w: barEntry.${w.id or w}) (lib.filter (w: w.enabled or true) widgets);
   noctaliaConfig = fromTOML (builtins.readFile ./config.toml);
   animRate = config.desktop.animationRate;
-  barScreenPreferences = config.host.barScreenPreferences;
+  inherit (config.host) barScreenPreferences;
   barMonitorSettings = lib.optionalAttrs (barScreenPreferences != [ "all" ]) {
     enabled = false;
     monitor = lib.genAttrs barScreenPreferences (_: {
@@ -18,102 +58,142 @@ let
     });
   };
 in
+assert lib.assertMsg workspaceSwitcher.showWorkspaceApps
+  "noctalia: the taskbar mirrors the DMS workspaceSwitcher only with showWorkspaceApps";
 {
+  imports = [
+    inputs.noctalia.homeModules.default
+  ];
 
-  config =
-    lib.mkIf
-      (
-        lib.elem config.host.desktopEnvironment [
-          "niri"
-          "mango"
-        ]
-        && config.host.desktopShell == "noctalia"
-      )
-      {
-        stylix.targets.noctalia.enable = false;
+  config = {
+    # Nix sets every theme-derived Noctalia key and custom v2 palette directly.
+    stylix.targets.noctalia.enable = false;
 
-        programs.noctalia = {
-          enable = true;
-          package = noctaliaPackage;
-          systemd.enable = true;
+    programs.noctalia = {
+      enable = true;
+      systemd.enable = true;
 
-          settings = lib.mkForce (
-            lib.recursiveUpdate noctaliaConfig {
-              bar.main = barMonitorSettings;
-              shell.animation = {
-                enabled = animRate > 0.0;
-                speed = if animRate > 0.0 then (1.0 / animRate) else 0.0;
-              };
-              wallpaper.default.path = "${../../../modules/desktop/wallpaper.jpg}";
-            }
-          );
-
-          customPalettes.yimoka =
-            let
-              tc = import ../../../modules/theme.nix;
-              c = name: "#${tc.${name}}";
-            in
+      # DMS owns the bar layout and color roles; config.toml holds only Noctalia-specific keys.
+      settings = lib.recursiveUpdate noctaliaConfig {
+        bar.main = {
+          start = barSection dmsBar.leftWidgets;
+          center = barSection dmsBar.centerWidgets;
+          end = barSection dmsBar.rightWidgets;
+          position = lib.elemAt [
+            "top"
+            "bottom"
+            "left"
+            "right"
+          ] dmsBar.position;
+          auto_hide = dmsBar.autoHide;
+          background_opacity = dmsBar.transparency * 1.0;
+          border_width = if dmsBar.borderEnabled then dmsBar.borderThickness * 1.0 else 0.0;
+          capsule_fill = capsuleFill;
+          capsule_opacity = dmsBar.widgetTransparency;
+          shadow = dmsBar.shadowIntensity > 0;
+          font_weight = dmsSettings.fontWeight;
+          capsule_group = [
             {
-              dark = {
-                primary = c "base0D";
-                onPrimary = c "base00";
-                secondary = c "base0E";
-                onSecondary = c "base00";
-                tertiary = c "base0C";
-                onTertiary = c "base00";
-                error = c "base08";
-                onError = c "base00";
-                surface = c "base00";
-                onSurface = c "base05";
-                surfaceVariant = c "base01";
-                onSurfaceVariant = c "base05";
-                outline = c "base03";
-                shadow = c "base00";
-                hover = c "base02";
-                onHover = c "base05";
-                terminal = {
-                  normal = {
-                    black = c "base00";
-                    red = c "base08";
-                    green = c "base0B";
-                    yellow = c "base0A";
-                    blue = c "base0D";
-                    magenta = c "base0E";
-                    cyan = c "base0C";
-                    white = c "base05";
-                  };
-                  bright = {
-                    black = c "base03";
-                    red = c "base08";
-                    green = c "base0B";
-                    yellow = c "base0A";
-                    blue = c "base0D";
-                    magenta = c "base0E";
-                    cyan = c "base0C";
-                    white = c "base07";
-                  };
-                  foreground = c "base05";
-                  background = c "base00";
-                  cursor = c "base05";
-                  cursorText = c "base00";
-                  selectionFg = c "base05";
-                  selectionBg = c "base02";
-                };
-              };
-            };
+              enabled = true;
+              id = "control_center_group";
+              fill = capsuleFill;
+              opacity = dmsBar.widgetTransparency;
+              padding = 8.0;
+              members =
+                lib.optional controlCenter.showNetworkIcon "network"
+                ++ lib.optional controlCenter.showBluetoothIcon "bluetooth"
+                ++ lib.optional controlCenter.showAudioIcon "output_volume"
+                ++ lib.optional controlCenter.showMicIcon "input_volume"
+                ++ lib.optional controlCenter.showBrightnessIcon "brightness"
+                ++ [ "control-center" ];
+            }
+          ];
+        }
+        // barMonitorSettings;
+
+        widget = {
+          taskbar = {
+            type = "taskbar";
+            group_by_workspace = true;
+            hide_empty_workspaces = workspaceSwitcher.showOccupiedWorkspacesOnly;
+            show_workspace_label = workspaceSwitcher.showWorkspaceIndex || workspaceSwitcher.showWorkspaceName;
+            label_source = if workspaceSwitcher.showWorkspaceIndex then "id" else "name";
+            # DMS groups same-app windows when unset.
+            group_single_icon_per_app = workspaceSwitcher.groupWorkspaceApps or true;
+            occupied_color = dmsColor workspaceSwitcher.workspaceOccupiedColorMode;
+            empty_color = dmsColor workspaceSwitcher.workspaceUnfocusedColorMode;
+          };
+          active_window.display =
+            if (dmsWidget "focusedWindow").focusedWindowShowIcon then "icon_and_text" else "text_only";
+          brightness.show_label = controlCenter.showBrightnessPercent;
+          input_volume.show_label = controlCenter.showMicPercent;
+          output_volume.show_label = controlCenter.showAudioPercent;
+          network.vpn_status = if controlCenter.showVpnIcon then "both" else "hidden";
         };
 
-        # Make Noctalia settings mutable at runtime (same pattern as DMS)
-        # home.activation.makeNoctaliaMutable = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-        #   for file in config.toml; do
-        #     target="$HOME/.config/noctalia/$file"
-        #     if [ -L "$target" ]; then
-        #       store_path=$(readlink -f "$target")
-        #       rm -f "$target"
-        #       cp "$store_path" "$target"
-        #       chmod u+w "$target"
-        #     fi
-        #   done
-        # ';
+        shell = {
+          font_family =
+            (import ../../../modules/theme-assets.nix { inherit inputs pkgs; }).fonts.sansSerif.name;
+          animation = {
+            enabled = animRate > 0.0;
+            speed = if animRate > 0.0 then (1.0 / animRate) else 0.0;
+          };
+        };
+        wallpaper.default.path = "${config.stylix.image}";
       };
+
+      customPalettes.yimoka = {
+        version = 2;
+        base = "Yimoka";
+        dark = {
+          inherit (dmsTheme)
+            primary
+            secondary
+            tertiary
+            error
+            surface
+            ;
+          on_primary = dmsTheme.primaryText;
+          on_secondary = dmsTheme.primaryText;
+          on_tertiary = dmsTheme.primaryText;
+          on_error = dmsTheme.primaryText;
+          on_surface = dmsTheme.surfaceText;
+          surface_container = dmsTheme.surfaceContainer;
+          on_surface_variant = dmsTheme.surfaceVariantText;
+          outline_variant = dmsTheme.outlineVariant;
+          shadow = dmsTheme.background;
+          hover = dmsTheme.surfaceContainerHigh;
+          on_hover = dmsTheme.surfaceText;
+          terminal = {
+            foreground = c "base05";
+            background = c "base00";
+            cursor = c "base05";
+            cursor_text = c "base00";
+            selection_fg = c "base05";
+            selection_bg = c "base02";
+            normal = {
+              black = c "base00";
+              red = c "base08";
+              green = c "base0B";
+              yellow = c "base0A";
+              blue = c "base0D";
+              magenta = c "base0E";
+              cyan = c "base0C";
+              white = c "base05";
+            };
+            bright = {
+              black = c "base03";
+              red = c "base08";
+              green = c "base0B";
+              yellow = c "base0A";
+              blue = c "base0D";
+              magenta = c "base0E";
+              cyan = c "base0C";
+              white = c "base07";
+            };
+          };
+        };
+      };
+    };
+  };
 }
