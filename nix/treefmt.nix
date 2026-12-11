@@ -147,6 +147,18 @@
               '';
             }
           );
+          # Same rules as checks.nix `ast-grep`; check-only, after the Nix fixers.
+          ast-grep = {
+            command = lib.getExe pkgs.ast-grep;
+            options = [
+              "scan"
+              "--config"
+              "nix/ast-grep/sgconfig.yml"
+              "--error"
+            ];
+            includes = [ "*.nix" ];
+            priority = 5;
+          };
           shellharden = {
             command = lib.getExe pkgs.shellharden;
             options = [ "--replace" ];
