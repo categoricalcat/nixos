@@ -55,10 +55,10 @@ in
       enable = true;
       args = [
         "--adaptive-sync"
-        "--hdr-enabled"
-      ];
+      ]
+      ++ lib.optionals config.desktop.hdr [ "--hdr-enabled" ];
       env = {
-        DXVK_HDR = "1";
+        DXVK_HDR = if config.desktop.hdr then "1" else "0";
         ENABLE_GAMESCOPE_WSI = "1";
       };
     };

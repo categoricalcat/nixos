@@ -61,25 +61,10 @@
               default = false;
               description = "Enable High Dynamic Range (HDR)";
             };
-            hdrMinLum = lib.mkOption {
-              type = lib.types.nullOr (lib.types.either lib.types.float lib.types.int);
-              default = null;
-              description = "Mastering display minimum luminance in cd/m²";
-            };
             hdrMaxLum = lib.mkOption {
               type = lib.types.nullOr (lib.types.either lib.types.float lib.types.int);
               default = null;
               description = "Mastering display peak luminance in cd/m²";
-            };
-            hdrMaxAvgLum = lib.mkOption {
-              type = lib.types.nullOr (lib.types.either lib.types.float lib.types.int);
-              default = null;
-              description = "Max frame-average light level in cd/m²";
-            };
-            hdrForce = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = "Force HDR even if EDID does not advertise BT.2020/PQ";
             };
             hdrMode = lib.mkOption {
               type = lib.types.enum [

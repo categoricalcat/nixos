@@ -21,16 +21,18 @@ ______________________________________________________________________
 
 ## 2. Service Architecture & Implementation Details
 
-### 2.1 Homepage Dashboard (`modules/services/homepage.nix`)
+### 2.1 Homepage Dashboard (`modules/services/homepage/`)
 
 - **Web UI**: Served at `http://10.42.0.2:24082` (LAN; homepage has no loopback bind option) and proxied to `https://homepage.aset.love` via the local ingress.
-- **Layout Architecture**: 4-column responsive grid with 5 main service groups:
+- **Theme**: Yimoka dark palette derived from `modules/theme.yaml` (`theme.nix`, `theme.css`) with frosted-glass cards (`cardBlur = "md"`, `headerStyle = "boxed"`, `cardStyle = "hairline"`) over the Stylix wallpaper (`modules/desktop/wallpaper.jpg`, re-encoded to WebP at build time and served from `/images/wallpaper.webp`).
+- **Health Checks**: Per-service `siteMonitor` HTTP probes against each local TCP backend (`127.0.0.1:<port>` or `10.42.0.2:<port>` for LAN-bound backends), falling back to the public HTTPS URL for services without a local TCP port (Grafana's Unix socket, plus `yirukou`'s AdGuard Home and GoAccess).
+- **Layout Architecture**: Balanced mixed grid (`Media` 3-col row, `Infrastructure` 4-col row, `Arr Stack` 3-col row, and `Monitoring` / `Network` as 2 side-by-side columns):
   1. **Media**: Jellyfin, Jellyseerr, Pinepods (`pinepods.aset.love`, podcast catcher).
+  1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, DeepSeek Harness, SillyTavern, Attic Binary Cache, Docs, Authelia.
   1. **Arr Stack**: Sonarr, Radarr, Lidarr, Readarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`).
   1. **Monitoring**: Grafana (`grafana.aset.love`), GoAccess (`goaccess.aset.love`).
-  1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, SillyTavern, Attic Binary Cache, Docs, Authelia.
   1. **Network**: AdGuard Home, SearXNG.
-- **Widgets**: Real-time CPU, RAM, and root filesystem disk utilization monitors, plus an integrated search bar pointing to SearXNG.
+- **Widgets**: Real-time CPU, RAM, root filesystem disk, and uptime monitors, an integrated SearXNG search bar, and a live clock.
 
 ### 2.2 SearXNG ("yi search") (`modules/services/searxng/`)
 
@@ -99,7 +101,7 @@ ______________________________________________________________________
 
 - `docs/service.nix`
 - `modules/services/authelia.nix`
-- `modules/services/homepage.nix`
+- `modules/services/homepage/`
 - `modules/services/searxng/`
 - `modules/services/valkey.nix`
 - `modules/services/firecrawl.nix`

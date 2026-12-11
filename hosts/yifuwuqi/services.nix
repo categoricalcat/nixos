@@ -46,7 +46,7 @@
     ../../modules/services/attic/closure-keeper.nix
     ../../modules/services/jellyfin.nix
     ../../modules/services/pinepods.nix
-    ../../modules/services/homepage.nix
+    ../../modules/services/homepage
     ../../modules/services/ai/sillytavern
     ../../modules/services/authelia.nix
   ];

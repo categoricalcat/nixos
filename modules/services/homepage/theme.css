@@ -1,0 +1,170 @@
+/* Yimoka frosted glass styling; palette variables are injected by theme.nix. */
+
+/* Soften the wallpaper on #background itself so cardBlur on #inner_wrapper descendants keeps working. */
+#background {
+  filter: blur(2px) saturate(1.15);
+  transform: scale(1.02);
+}
+
+html,
+body,
+#inner_wrapper {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--yimoka-border)) rgb(var(--yimoka-base));
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background-color: rgb(var(--yimoka-base));
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--yimoka-border));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--yimoka-accent) / 0.6);
+}
+
+#layout-groups {
+  row-gap: 0.75rem;
+  column-gap: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  #layout-groups > .xl\:basis-1\/4 {
+    flex: 1 1 0%;
+  }
+}
+
+#information-widgets,
+.service-card {
+  background-color: rgb(var(--yimoka-surface) / 0.46);
+  backdrop-filter: blur(14px) saturate(1.25);
+  border: 1px solid rgb(var(--yimoka-border) / 0.65);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 6px 22px rgb(0 0 0 / 0.3);
+}
+
+.service-card:hover {
+  background-color: rgb(var(--yimoka-surface-hover) / 0.68);
+  border-color: rgb(var(--yimoka-accent) / 0.55);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(var(--yimoka-accent) / 0.16),
+    0 10px 26px rgb(0 0 0 / 0.42);
+}
+
+.service-group-icon {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.service-group-name {
+  color: rgb(var(--yimoka-accent));
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.service-name {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+
+.service-description {
+  color: rgb(var(--yimoka-text-muted) / 0.72);
+  font-size: 0.72rem;
+  margin-top: 0.05rem;
+}
+
+.information-widget-resource .resource-icon {
+  color: rgb(var(--yimoka-accent));
+}
+
+.resource-usage {
+  background-color: rgb(var(--yimoka-border) / 0.75);
+}
+
+.resource-usage > div {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--yimoka-accent)),
+    rgb(var(--yimoka-accent-alt))
+  );
+}
+
+.information-widget-search {
+  max-width: 24rem;
+}
+
+.information-widget-search input {
+  background-color: rgb(var(--yimoka-base) / 0.55);
+  border-color: rgb(var(--yimoka-border) / 0.85);
+  color: rgb(var(--yimoka-text));
+}
+
+.information-widget-search input::placeholder {
+  color: rgb(var(--yimoka-text-muted) / 0.65);
+}
+
+.information-widget-search input:focus {
+  border-color: rgb(var(--yimoka-accent) / 0.75);
+  box-shadow: 0 0 0 2px rgb(var(--yimoka-accent) / 0.2);
+}
+
+.information-widget-search button {
+  background-color: rgb(var(--yimoka-surface-hover) / 0.75);
+  color: rgb(var(--yimoka-accent));
+}
+
+.information-widget-search button:hover {
+  background-color: rgb(var(--yimoka-accent) / 0.2);
+}
+
+.information-widget-datetime {
+  align-self: center;
+  padding-left: 0.75rem;
+  white-space: nowrap;
+}
+
+.site-monitor-status {
+  background-color: rgb(var(--yimoka-base) / 0.65);
+}
+
+.site-monitor-status .text-emerald-500\/80 {
+  color: rgb(var(--yimoka-green));
+}
+
+.site-monitor-status .text-rose-500,
+.site-monitor-status .text-rose-500\/80 {
+  color: rgb(var(--yimoka-red));
+}
+
+dialog {
+  background-color: rgb(var(--yimoka-surface) / 0.88);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgb(var(--yimoka-border));
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.6);
+}
+
+dialog input {
+  background-color: transparent;
+  border-bottom-color: rgb(var(--yimoka-border));
+}
+
+dialog input:focus {
+  border-bottom-color: rgb(var(--yimoka-accent) / 0.65);
+}
+
+#footer {
+  padding-top: 0.75rem;
+  padding-bottom: 1.25rem;
+  color: rgb(var(--yimoka-text-muted) / 0.7);
+}

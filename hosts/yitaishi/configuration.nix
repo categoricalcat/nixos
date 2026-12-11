@@ -30,9 +30,6 @@ let
       scale = 1.0;
       vrr = true;
       hdr = true;
-      hdrMaxLum = 400;
-      hdrMaxAvgLum = 400;
-      hdrMinLum = 0.0;
     }
     {
       name = "GSM-0x01010101";
@@ -46,8 +43,6 @@ let
       vrr = true;
       hdr = true;
       hdrMaxLum = 774;
-      hdrMaxAvgLum = 400;
-      hdrMinLum = 0.0;
     }
   ];
   mkHome = import ../../modules/home-manager.nix;

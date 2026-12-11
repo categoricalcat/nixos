@@ -3,10 +3,6 @@ rec {
   # Devshell PATH and flake packages. Launchers stay out: they re-enter `nxd`
   # and would shadow these inside the shell. Every `nxd-*` tool gets a launcher.
   tools = {
-    diff-to-commit = pkgs.writeShellScriptBin "diff-to-commit" (
-      builtins.readFile ../nix/scripts/diff-to-commit.sh
-    );
-
     lock-to-changelog = pkgs.writeShellScriptBin "lock-to-changelog" (
       builtins.readFile ../nix/scripts/lock-to-changelog.sh
     );
@@ -28,6 +24,10 @@ rec {
     nxd-cursor = pkgs.writeShellScriptBin "nxd-cursor" ''
       exec nix run github:jacopone/code-cursor-nix#cursor -- "$@"
     '';
+
+    nxd-commit-diff = pkgs.writeShellScriptBin "nxd-commit-diff" (
+      builtins.readFile ../nix/scripts/nxd-commit-diff.sh
+    );
 
     seenix = pkgs.callPackage ./seenix { };
   };
