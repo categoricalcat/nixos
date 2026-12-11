@@ -6,28 +6,21 @@
   ...
 }:
 
+let
+  launchers =
+    (import ../packages/wrappers.nix {
+      inherit pkgs;
+      antigravityCli = pkgs.antigravity-cli;
+    }).launchers
+      { nix = config.nix.package; };
+in
 {
   imports = [
     ./services/attic/client.nix
   ];
 
   environment = {
-    systemPackages = [
-      (pkgs.writeShellApplication {
-        name = "nxd";
-        text = ''
-          if [[ $# -eq 0 || "''${1-}" == -* ]]; then
-            if [[ -f flake.nix ]]; then
-              set -- "." "$@"
-            else
-              set -- "github:categoricalcat/nixos/develop#nxd" "$@"
-            fi
-          fi
-
-          exec ${lib.escapeShellArg (lib.getExe config.nix.package)} develop "$@"
-        '';
-      })
-    ];
+    systemPackages = builtins.attrValues launchers;
 
     etc = lib.mapAttrs' (name: value: {
       name = "nix/inputs/${name}";

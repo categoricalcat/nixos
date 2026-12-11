@@ -257,7 +257,7 @@
           rustPkgs
           ++ nixDevPkgs
           ++ hmPackages
-          ++ (builtins.attrValues wrappers)
+          ++ (builtins.attrValues wrappers.tools)
           ++ [
             nixosRebuildWrapper
             # Fleet maintenance helper: drives `nix`/`nh` on the repo, so it follows
@@ -370,6 +370,6 @@
         sandbox = sandboxShell;
       };
 
-      packages = wrappers;
+      packages = wrappers.tools;
     };
 }

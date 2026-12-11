@@ -1,27 +1,77 @@
 { pkgs, antigravityCli }:
-{
+rec {
+  # Devshell PATH and flake packages. Launchers stay out: they re-enter `nxd`
+  # and would shadow these inside the shell. Every `nxd-*` tool gets a launcher.
+  tools = {
+    diff-to-commit = pkgs.writeShellScriptBin "diff-to-commit" (
+      builtins.readFile ../nix/scripts/diff-to-commit.sh
+    );
 
-  diff-to-commit = pkgs.writeShellScriptBin "diff-to-commit" (
-    builtins.readFile ../nix/scripts/diff-to-commit.sh
-  );
+    lock-to-changelog = pkgs.writeShellScriptBin "lock-to-changelog" (
+      builtins.readFile ../nix/scripts/lock-to-changelog.sh
+    );
 
-  lock-to-changelog = pkgs.writeShellScriptBin "lock-to-changelog" (
-    builtins.readFile ../nix/scripts/lock-to-changelog.sh
-  );
+    # nixpkgs ships the Antigravity CLI as `antigravity-cli` with an `agy` binary;
+    # the pin comes from flake.lock's nixpkgs, so the agent binary stays locked.
+    nxd-agy = pkgs.writeShellScriptBin "nxd-agy" ''
+      exec ${pkgs.lib.getExe antigravityCli} "$@"
+    '';
 
-  # nixpkgs ships the Antigravity CLI as `antigravity-cli` with an `agy` binary;
-  # the pin comes from flake.lock's nixpkgs, so the agent binary stays locked.
-  nxd-agy = pkgs.writeShellScriptBin "nxd-agy" ''
-    exec ${pkgs.lib.getExe antigravityCli} "$@"
-  '';
+    nxd-agent = pkgs.writeShellScriptBin "nxd-agent" ''
+      exec nix run github:numtide/nix-ai-tools#cursor-agent -- "$@"
+    '';
 
-  nxd-agent = pkgs.writeShellScriptBin "nxd-agent" ''
-    exec nix run github:numtide/nix-ai-tools#cursor-agent -- "$@"
-  '';
+    nxd-opencode = pkgs.writeShellScriptBin "nxd-opencode" ''
+      exec nix run github:anomalyco/opencode#opencode -- "$@"
+    '';
 
-  nxd-opencode = pkgs.writeShellScriptBin "nxd-opencode" ''
-    exec nix run github:anomalyco/opencode#opencode -- "$@"
-  '';
+    nxd-cursor = pkgs.writeShellScriptBin "nxd-cursor" ''
+      exec nix run github:jacopone/code-cursor-nix#cursor -- "$@"
+    '';
 
-  seenix = pkgs.callPackage ./seenix { };
+    seenix = pkgs.callPackage ./seenix { };
+  };
+
+  # Host-only: `nix` is the host's Lix, so this is called from modules/nix-settings.nix.
+  launchers =
+    { nix }:
+    let
+      nxd = pkgs.writeShellApplication {
+        name = "nxd";
+        text = ''
+          if [[ $# -eq 0 || "''${1-}" == -* ]]; then
+            if [[ -f flake.nix ]]; then
+              set -- "." "$@"
+            else
+              set -- "github:categoricalcat/nixos/develop#nxd" "$@"
+            fi
+          fi
+
+          exec ${pkgs.lib.escapeShellArg (pkgs.lib.getExe nix)} develop "$@"
+        '';
+      };
+
+      # Re-enter `nxd` so these run the devshell binary of the same name.
+      # NXD_INNER breaks the loop when that shell has no such binary.
+      reenter =
+        name:
+        pkgs.writeShellApplication {
+          inherit name;
+          runtimeInputs = [ nxd ];
+          text = ''
+            if [ -n "''${NXD_INNER:-}" ]; then
+              echo "${name} is not in this nxd shell" >&2
+              exit 1
+            fi
+            export NXD_INNER=1
+            exec nxd -c ${name} "$@"
+          '';
+        };
+    in
+    {
+      inherit nxd;
+    }
+    // pkgs.lib.mapAttrs (name: _: reenter name) (
+      pkgs.lib.filterAttrs (name: _: pkgs.lib.hasPrefix "nxd-" name) tools
+    );
 }
