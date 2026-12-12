@@ -1363,7 +1363,7 @@ let
 in
 {
   perSystem =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       docsFragmentsDrv = pkgs.linkFarm "docs-registry-fragments" (
         lib.mapAttrsToList (name: text: {
@@ -1668,6 +1668,18 @@ in
               ast-grep scan --config nix/ast-grep/sgconfig.yml --error .
               touch "$out"
             '';
+
+        hash-registry-coverage =
+          let
+            src = lib.fileset.toSource {
+              root = ../.;
+              fileset = lib.fileset.fileFilter (file: file.hasExt "nix") ../.;
+            };
+          in
+          pkgs.runCommand "check-hash-registry-coverage" { } ''
+            ${lib.getExe config.packages.update-hashes} --check-coverage --repo ${src}
+            touch "$out"
+          '';
 
         nix-unit-tests =
           if nixUnitFailures != [ ] then

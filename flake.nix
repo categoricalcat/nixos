@@ -125,6 +125,7 @@
               firecrawl-mcp = pkgs.callPackage ./packages/firecrawl-mcp { };
               eslint-env = pkgs.callPackage ./packages/eslint { };
               secrets = pkgs.callPackage ./secrets { };
+              update-hashes = pkgs.callPackage ./packages/update-hashes { };
               default = config.packages.zero-parades;
             };
 
