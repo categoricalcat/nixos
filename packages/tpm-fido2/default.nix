@@ -8,7 +8,7 @@
 
 buildGoModule {
   pname = "tpm-fido2";
-  version = "unstable-2024-04-12";
+  version = "0-unstable-2026-03-04";
 
   src = fetchFromGitHub {
     owner = "mc256";

@@ -6,16 +6,16 @@
 
 buildGoModule {
   pname = "adguard-exporter";
-  version = "unstable-2026-08-10";
+  version = "1.3.0-unstable-2026-12-09";
 
   src = fetchFromGitHub {
     owner = "znand-dev";
     repo = "adguardexporter";
-    rev = "9dba360e6cced90da8de839e206518dfa37a91af";
-    hash = "sha256-g+Al3ZqCdEbmnSdMXeg6Ibh87yZi/Kuy6E5CfW45P4Y=";
+    rev = "42b7ee5bbd88d658c8b513523b16e039817b93ff";
+    hash = "sha256-UlRPnKjbs37DyN/biq4HricdWlt9YUrcrEYlJU02oTQ=";
   };
 
-  vendorHash = "sha256-s4DRqblNWZvzsWcU9vWXSJjssz5UvePlDY99kc8LP9k=";
+  vendorHash = "sha256-js6xO/Sv42saeq2W7MWt7q0As6BvjglgothrT/Fv47E=";
 
   meta = with lib; {
     description = "Prometheus exporter for AdGuard Home DNS statistics";
