@@ -30,6 +30,11 @@
     services.nginx = {
       enable = true;
       serverTokens = false;
+      sslProtocols = "TLSv1.3";
+      # Both roles emit Groups/Ciphersuites/session via yi.mtls.tls.*HttpConfig;
+      # keeping recommendedTlsSettings off prevents nixpkgs from emitting a
+      # competing ssl_conf_command Groups line (which prefers X25519MLKEM768).
+      recommendedTlsSettings = false;
     };
 
     # The listener binds a real interface address, which may not exist until

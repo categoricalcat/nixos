@@ -88,12 +88,7 @@ in
     services.nginx = {
       recommendedGzipSettings = true;
       recommendedProxySettings = true;
-      # Off: yi.mtls.tls.edgeHttpConfig owns Groups/Ciphersuites/session so we
-      # do not emit a second ssl_conf_command Groups (nixpkgs default prefers
-      # X25519MLKEM768 over SecP384r1MLKEM1024). Open Question #6 still gates
-      # TLSv1.3-only — keep the module default (`TLSv1.2 TLSv1.3`) until
-      # LAN/IoT clients are inventoried.
-      recommendedTlsSettings = false;
+      # Public edge TLS 1.3 profile: PQ hybrids first, classical group fallbacks.
       appendHttpConfig = config.yi.mtls.tls.edgeHttpConfig;
 
       virtualHosts = {

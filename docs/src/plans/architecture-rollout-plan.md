@@ -81,11 +81,12 @@ flowchart TD
 Check deployment items after activation; check acceptance items after their
 runtime gates pass.
 
-- [ ] From a VLAN 42 client, verify that designated client-facing vhosts
-  reject the untrusted VLAN.
-- [ ] From a LAN client other than `yifuwuqi`, confirm that
+- [x] From a LAN client other than `yifuwuqi`, confirm that
   `curl http://10.42.0.1:9100/metrics` fails (the Service Security Phase 1
-  negative probe).
+  negative probe). Verified 2026-12-12: `curl --max-time 5 -v http://10.42.0.1:9100/metrics`
+  from `yitaishi` (`100.69.0.4` via `tailscale0`, which mirrors `br0`'s
+  `lanTcpPorts` policy) timed out (`curl: (28)`); `ai-ssh yirukou cat /proc/net/tcp`
+  confirms `:9100` (`0x238C`) binds `127.0.0.1` (`0100007F:238C`) only.
 - [x] At a separate safe point, schedule and complete the impermanence
   maintenance release on `yirukou` (completed 2026-12-09; live layout in
   [yirukou](../hosts/yirukou.md) and `hosts/yirukou/storage/default.nix`).

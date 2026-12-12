@@ -14,13 +14,10 @@ in
     # backends bind loopback (exceptions keep the LAN address). With
     # `yi.mtls.enable` the listener requires the peer's client certificate.
     services.nginx = {
-      # Internal mTLS hop: TLS 1.3 only; Groups/Ciphersuites from yi.mtls.tls SSOT
-      # (recommendedTlsSettings stays off — its Groups would duplicate ours).
-      sslProtocols = "TLSv1.3";
-
-      # X-Forwarded-* / X-Real-IP set by yirukou pass through; a direct request
-      # falls back to this hop's own values so a non-gateway peer cannot forge a
-      # client identity.
+      # Internal mTLS hop: PQ-only Groups and 256-bit Ciphersuites from
+      # yi.mtls.tls SSOT; X-Forwarded-* / X-Real-IP set by yirukou pass through,
+      # while direct requests fall back to this hop's own values so a
+      # non-gateway peer cannot forge a client identity.
       appendHttpConfig = ''
         ${config.yi.mtls.tls.serverHttpConfig}
         map $http_x_forwarded_proto $forwarded_proto {

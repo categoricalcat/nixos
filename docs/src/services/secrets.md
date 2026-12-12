@@ -450,9 +450,9 @@ minted, ingested and rotated only on `yifuwuqi` (`ci.deployHost` in
   SOPS secrets or access host age keys.
 - **Operator Lane**: Remains root-only (`su -` then `deploy`). Root's ssh client
   config (`Match localuser root` in `modules/services/ssh/dynamic.nix`) selects
-  `/persist/keys/ssh/ssh_host_mldsa44_ed25519_key` first (the classical key stays
-  as a transitional fallback lane), while CI's `nix-builder` ssh picks up
-  its default `~/.ssh/id_deploy` (resolved by `ci/lib.sh`) — neither lane needs flags.
+  `/persist/keys/ssh/ssh_host_mldsa44_ed25519_key`, while CI's `nix-builder` ssh
+  picks up its default `~/.ssh/id_deploy` (resolved by `ci/lib.sh`) — neither
+  lane needs flags.
 
 ### Key Generation and Rotation
 

@@ -53,6 +53,28 @@ let
           (lines text);
     in
     pairs.pairs;
+
+  rootIdentityFiles =
+    text:
+    (lib.foldl'
+      (
+        acc: l:
+        if l == "Match localuser root User root" then
+          acc // { inRoot = true; }
+        else if lib.hasPrefix "Match " l || lib.hasPrefix "Host " l then
+          acc // { inRoot = false; }
+        else if acc.inRoot && lib.hasPrefix "IdentityFile " l then
+          acc // { files = acc.files ++ [ l ]; }
+        else
+          acc
+      )
+      {
+        inRoot = false;
+        files = [ ];
+      }
+      (lines text)
+    ).files;
+
   sshHosts = lib.filter (n: self.nixosConfigurations.${n}.config.services.openssh.enable) (
     lib.attrNames self.nixosConfigurations
   );
@@ -75,6 +97,13 @@ in
         ++ lib.optional (!lib.all pqCipher clientCiphers) "client Ciphers outside the 256-bit allowlist"
         ++ lib.optional (o.settings.Compression != "no") "sshd Compression must be off"
         ++ lib.optional (
+          o.hostKeys == [ ] || !lib.all (k: k.type == "mldsa44-ed25519") o.hostKeys
+        ) "sshd hostKeys must be PQ-only (mldsa44-ed25519)"
+        ++ lib.optional (
+          rootIdentityFiles client != [ "IdentityFile /persist/keys/ssh/ssh_host_mldsa44_ed25519_key" ]
+        ) "root ssh Match block must select only the PQ host key"
+        ++ lib.optional (lib.hasInfix "ssh_host_ed25519_key" client) "client ssh config must not reference classical ssh_host_ed25519_key"
+        ++ lib.optional (
           o.settings.PasswordAuthentication || o.settings.KbdInteractiveAuthentication
         ) "global password paths must be off"
         ++ lib.optional (lib.any (
@@ -87,49 +116,62 @@ in
     contractIssues "crypto-ssh" name issues
   ) sshHosts;
 
-  # :24120 ingress TLSv1.3-only + PQ groups; edge ACME P-384; upstream hop
-  # pinned; cloudflared PQ tunnel.
+  # Both nginx roles TLSv1.3-only with recommendedTlsSettings off; :24120
+  # ingress PQ-only groups; edge PQ-first groups + ACME P-384; upstream hop
+  # pinned; cloudflared OCI container PQ tunnel.
   tls =
     let
       yirukou = self.nixosConfigurations.yirukou.config;
       yifuwuqi = self.nixosConfigurations.yifuwuqi.config;
       up = yirukou.yi.mtls.upstreamTls;
-      groupsLine = ''ssl_conf_command Groups "SecP384r1MLKEM1024:X25519MLKEM768";'';
-      suitesLine = ''ssl_conf_command Ciphersuites "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";'';
-      upGroupsLine = ''proxy_ssl_conf_command Groups "SecP384r1MLKEM1024:X25519MLKEM768";'';
-      upSuitesLine = ''proxy_ssl_conf_command Ciphersuites "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";'';
+      nginxTlsIssues =
+        role: expectedGroups: nginx:
+        lib.optional (nginx.sslProtocols != "TLSv1.3") "${role} must be TLSv1.3-only"
+        ++ lib.optional nginx.recommendedTlsSettings "${role} must keep recommendedTlsSettings off"
+        ++ lib.optional (
+          !lib.hasInfix expectedGroups nginx.appendHttpConfig
+        ) "${role} missing expected PQ Groups"
+        ++ lib.optional (
+          !lib.hasInfix ''ssl_conf_command Ciphersuites "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";'' nginx.appendHttpConfig
+        ) "${role} missing 256-bit Ciphersuites";
       cfHosts = lib.filter (
-        n: self.nixosConfigurations.${n}.config.services.cloudflared.enable or false
+        n: self.nixosConfigurations.${n}.config.virtualisation.oci-containers.containers ? cloudflared
       ) (lib.attrNames self.nixosConfigurations);
-      cfIssues = lib.concatMap (
-        n:
-        let
-          env = self.nixosConfigurations.${n}.config.systemd.services.cloudflared.environment or { };
-        in
-        lib.optional (
-          env.TUNNEL_POST_QUANTUM or "" != "true"
-        ) "cloudflared must set TUNNEL_POST_QUANTUM=true"
-      ) cfHosts;
-      ingressIssues =
-        lib.optional (yifuwuqi.services.nginx.sslProtocols != "TLSv1.3") "ingress must be TLSv1.3-only"
-        ++ lib.optional (
-          !lib.hasInfix groupsLine yifuwuqi.services.nginx.appendHttpConfig
-        ) "ingress missing PQ Groups"
-        ++ lib.optional (
-          !lib.hasInfix suitesLine yifuwuqi.services.nginx.appendHttpConfig
-        ) "ingress missing 256-bit Ciphersuites";
-      edgeIssues =
-        lib.optional (!lib.hasInfix "proxy_ssl_protocols TLSv1.3;" up) "upstream hop not TLSv1.3-only"
-        ++ lib.optional (!lib.hasInfix upGroupsLine up) "upstream hop missing PQ Groups"
-        ++ lib.optional (!lib.hasInfix upSuitesLine up) "upstream hop missing 256-bit Ciphersuites"
-        ++ lib.optional (
-          yirukou.security.acme.certs."aset.love".keyType != "ec384"
-        ) "edge ACME leaf must be ec384";
     in
     [
-      (contractIssues "crypto-tls" "yifuwuqi" ingressIssues)
-      (contractIssues "crypto-tls" "yirukou" edgeIssues)
-      (contractIssues "crypto-tls" "cloudflared" cfIssues)
+      (contractIssues "crypto-tls" "yifuwuqi" (
+        nginxTlsIssues "ingress" ''ssl_conf_command Groups "SecP384r1MLKEM1024:X25519MLKEM768";''
+          yifuwuqi.services.nginx
+      ))
+      (contractIssues "crypto-tls" "yirukou" (
+        nginxTlsIssues "edge"
+          ''ssl_conf_command Groups "SecP384r1MLKEM1024:X25519MLKEM768:secp384r1:X25519";''
+          yirukou.services.nginx
+        ++ lib.optional (!lib.hasInfix "proxy_ssl_protocols TLSv1.3;" up) "upstream hop not TLSv1.3-only"
+        ++ lib.optional (
+          !lib.hasInfix ''proxy_ssl_conf_command Groups "SecP384r1MLKEM1024:X25519MLKEM768";'' up
+        ) "upstream hop missing PQ Groups"
+        ++ lib.optional (
+          !lib.hasInfix ''proxy_ssl_conf_command Ciphersuites "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256";'' up
+        ) "upstream hop missing 256-bit Ciphersuites"
+        ++ lib.optional (
+          yirukou.security.acme.certs."aset.love".keyType != "ec384"
+        ) "edge ACME leaf must be ec384"
+      ))
+      (contractIssues "crypto-tls" "cloudflared" (
+        lib.optional (cfHosts == [ ]) "no host declares the cloudflared OCI container"
+        ++ lib.concatMap (
+          n:
+          let
+            env =
+              self.nixosConfigurations.${n}.config.virtualisation.oci-containers.containers.cloudflared.environment
+                or { };
+          in
+          lib.optional (
+            env.TUNNEL_POST_QUANTUM or "" != "true"
+          ) "${n} cloudflared must set TUNNEL_POST_QUANTUM=true"
+        ) cfHosts
+      ))
     ];
 
   # SMB3_11 with mandatory 256-bit encryption server-side, sealed cifs mounts.

@@ -212,7 +212,6 @@ in
 {
   paths = {
     inherit keysFolder;
-    sshHostKey = "${keysFolder}/ssh/ssh_host_ed25519_key";
     sshHostPqKey = "${keysFolder}/ssh/ssh_host_mldsa44_ed25519_key";
     sopsDir = "${keysFolder}/sops";
     sopsDefaultFile = "${keysFolder}/sops/secrets.yaml";
