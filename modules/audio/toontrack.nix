@@ -9,12 +9,15 @@ let
   inherit (audio) mkLauncher mkPrefix;
   inherit (mkPrefix config.home.homeDirectory "toontrack") prefix vst3Dir;
 
-  # FAudio 20.07 win64 DLLs (winetricks LATEST): prevents EZdrummer 3 audio core dumps.
-  faudio = pkgs.fetchzip {
-    name = "faudio-20.07";
-    url = "https://github.com/Kron4ek/FAudio-Builds/releases/download/20.07/faudio-20.07.tar.xz";
-    hash = "sha256-h3NlTl3VezlK4+BdcDaP7B08mUIcQw3y7B+ZDct/Maw=";
-  };
+  # FAudio win64 DLLs (winetricks LATEST): prevents EZdrummer 3 audio core dumps.
+  faudio =
+    let
+      pin = (pkgs.callPackage ../../nix/sources/generated.nix { }).faudio;
+    in
+    pkgs.runCommandLocal "faudio-${pin.version}" { } ''
+      mkdir -p "$out"
+      tar -xf ${pin.src} --strip-components=1 -C "$out"
+    '';
 
   pmLauncher = mkLauncher {
     name = "toontrack-pm";

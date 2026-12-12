@@ -81,8 +81,8 @@
                 ${lib.getExe settingsOverlay.package} ${stDefaultSettings} "$overlay"
             done
             bash ${stTests + "/community-preset-test.sh"} \
-              ${stTests + "/community-preset.jq"} ${settingsOverlay.communityBase} \
-              ${settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
+              ${stTests + "/community-preset.jq"} ${lib.escapeShellArg settingsOverlay.communityBase} \
+              ${lib.escapeShellArg settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
             node ${stTests + "/logit-bias-test.mjs"} ${stRoot} ${
               (pkgs.formats.yaml { }).generate "sillytavern-check-config.yaml"
                 yifuwuqiSt.config.yi.services.sillytavern.config

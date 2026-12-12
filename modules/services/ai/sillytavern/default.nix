@@ -205,27 +205,18 @@ let
     inherit (profile) model;
   }) profiles;
 
-  presetBaseFile =
-    if cfg.presetBase == null then
-      null
-    else
-      pkgs.fetchurl {
-        inherit (cfg.presetBase) url hash;
-      };
+  presetBaseFile = if cfg.presetBase == null then null else cfg.presetBase.file;
   presetBiasFile =
-    if cfg.presetBase == null || cfg.presetBase.bias == null then
-      null
-    else
-      pkgs.fetchurl {
-        inherit (cfg.presetBase.bias) url hash;
-      };
+    if cfg.presetBase == null || cfg.presetBase.bias == null then null else cfg.presetBase.bias.file;
   communityPreset =
     if presetBaseFile == null then
       null
     else
       pkgs.runCommand "sillytavern-community-preset.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
-        jq -e --slurpfile base "${presetBaseFile}" \
-          --slurpfile bias "${if presetBiasFile == null then "/dev/null" else presetBiasFile}" \
+        jq -e --slurpfile base ${lib.escapeShellArg presetBaseFile} \
+          --slurpfile bias ${
+            lib.escapeShellArg (if presetBiasFile == null then "/dev/null" else presetBiasFile)
+          } \
           --argjson hasBias ${lib.boolToString (presetBiasFile != null)} \
           -f ${./community-preset.jq} "${nixOverlayBaseJson}" > "$out"
       '';
@@ -412,20 +403,18 @@ in
       type = lib.types.nullOr (
         lib.types.submodule {
           options = {
-            url = lib.mkOption {
-              type = lib.types.str;
-              description = "Community chat-completion preset URL.";
-            };
-            hash = lib.mkOption {
-              type = lib.types.str;
-              description = "SRI hash of the preset (sha256-…).";
+            file = lib.mkOption {
+              type = lib.types.pathInStore;
+              description = "Community chat-completion preset file path.";
             };
             bias = lib.mkOption {
               type = lib.types.nullOr (
                 lib.types.submodule {
                   options = {
-                    url = lib.mkOption { type = lib.types.str; };
-                    hash = lib.mkOption { type = lib.types.str; };
+                    file = lib.mkOption {
+                      type = lib.types.pathInStore;
+                      description = "Optional logit-bias JSON file path.";
+                    };
                   };
                 }
               );
@@ -467,7 +456,7 @@ in
     };
 
     settingsOverlay = lib.mkOption {
-      type = lib.types.attrsOf lib.types.package;
+      type = lib.types.attrsOf lib.types.pathInStore;
       internal = true;
       readOnly = true;
       default = {

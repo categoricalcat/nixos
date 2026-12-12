@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  fetchurl,
+  callPackage,
   autoPatchelfHook,
   unzip,
   copyDesktopItems,
@@ -16,23 +16,17 @@
   pipewire,
 }:
 let
-  version = "0.3.0";
-  release = "https://github.com/OpenSauce/rustortion/releases/download/v${version}";
+  sources = callPackage ../../../nix/sources/generated.nix { };
 in
+assert lib.assertMsg (sources.rustortion-standalone.version == sources.rustortion-plugin.version)
+  "rustortion: standalone (${sources.rustortion-standalone.version}) and plugin (${sources.rustortion-plugin.version}) versions must match";
 stdenv.mkDerivation {
   pname = "rustortion";
-  inherit version;
+  inherit (sources.rustortion-standalone) version;
 
-  # sha256 is hex so it can be diffed against GitHub's published asset digest
   srcs = [
-    (fetchurl {
-      url = "${release}/rustortion-standalone-x86_64-unknown-linux-gnu.tar.xz";
-      sha256 = "df4292a6b73f7a14db0a0889653e7fafba792dff2a8f44b2a81c0a9683a777fa";
-    })
-    (fetchurl {
-      url = "${release}/Rustortion-linux-x86_64.zip";
-      sha256 = "adfe68085aaa1998c30fa4019c277bf28161809cf4501ddd9e1f3af0eea795a8";
-    })
+    sources.rustortion-standalone.src
+    sources.rustortion-plugin.src
   ];
   # The plugin zip has no top-level folder
   sourceRoot = ".";

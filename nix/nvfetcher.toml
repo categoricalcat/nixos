@@ -1,0 +1,96 @@
+# Declarative upstream source pins managed by nvfetcher (`update-hashes`).
+
+# --- GitHub releases / tags ---------------------------------------------------
+
+[soularr]
+src.github_tag = "mrusse/soularr"
+fetch.github = "mrusse/soularr"
+
+[virtuosity-drums]
+src.github_tag = "sfzinstruments/virtuosity_drums"
+fetch.github = "sfzinstruments/virtuosity_drums"
+
+[free-midi-chords]
+src.github = "ldrolez/free-midi-chords"
+src.prefix = "v0."
+fetch.url = "https://github.com/ldrolez/free-midi-chords/releases/download/v0.$ver/free-midi-chords-$ver.zip"
+
+[faudio]
+src.github = "Kron4ek/FAudio-Builds"
+fetch.url = "https://github.com/Kron4ek/FAudio-Builds/releases/download/$ver/faudio-$ver.tar.xz"
+
+[rustortion-standalone]
+src.github = "OpenSauce/rustortion"
+src.prefix = "v"
+fetch.url = "https://github.com/OpenSauce/rustortion/releases/download/v$ver/rustortion-standalone-x86_64-unknown-linux-gnu.tar.xz"
+
+[rustortion-plugin]
+src.github = "OpenSauce/rustortion"
+src.prefix = "v"
+fetch.url = "https://github.com/OpenSauce/rustortion/releases/download/v$ver/Rustortion-linux-x86_64.zip"
+
+# --- GitHub branches ----------------------------------------------------------
+
+[yabridge]
+src.git = "https://github.com/robbert-vdh/yabridge.git"
+src.branch = "master"
+fetch.github = "robbert-vdh/yabridge"
+
+[sillytavern-settings]
+src.git = "https://github.com/SpicyMarinara/SillyTavern-Settings.git"
+src.branch = "main"
+fetch.github = "SpicyMarinara/SillyTavern-Settings"
+
+# --- PyPI packages ------------------------------------------------------------
+
+[slskd-api]
+src.pypi = "slskd-api"
+fetch.url = "https://pypi.org/packages/source/s/slskd-api/slskd_api-$ver.tar.gz"
+
+[fsb5]
+src.pypi = "fsb5"
+fetch.pypi = "fsb5"
+
+[tpk_ar]
+src.pypi = "tpk_ar"
+fetch.pypi = "tpk_ar"
+
+[unitypy]
+src.cmd = 'abi=${UPDATE_HASHES_PY_ABI:-$(v=$(nix eval --impure --raw --expr "let l = builtins.fromJSON (builtins.readFile ./flake.lock); np = l.nodes.\${l.root}.inputs.nixpkgs; in (import (builtins.fetchTree l.nodes.\${np}.locked) { system = builtins.currentSystem; }).python3.pythonVersion"); p=${v#*.}; printf "cp%s%s" "${v%%.*}" "${p%%.*}")}; curl -fsSL https://pypi.org/pypi/UnityPy/json | jq -er --arg abi "$abi" ".releases | to_entries | map(select(.key | test(\"alpha|beta|rc|pre|dev|[0-9.][abc][0-9]\"; \"i\") | not)) | sort_by([.key | scan(\"[0-9]+\") | tonumber]) | reverse | map(.value[] | select(.packagetype == \"bdist_wheel\" and (.yanked | not) and (.filename | endswith(\".whl\")) and (.url | startswith(\"https://files.pythonhosted.org/packages/\")) and (.filename | rtrimstr(\".whl\") | split(\"-\") | length >= 5 and .[-3] == \$abi and .[-2] == \$abi and (.[-1] | split(\".\") | any(startswith(\"manylinux\") and endswith(\"_x86_64\"))))) | .url | ltrimstr(\"https://files.pythonhosted.org/packages/\")) | first // error(\"No compatible \" + \$abi + \" wheel for UnityPy\")"'
+fetch.url = "https://files.pythonhosted.org/packages/$ver"
+
+# --- npm dev types ------------------------------------------------------------
+
+[node-types]
+src.cmd = "curl -fsSL https://registry.npmjs.org/@types/node/latest | jq -r .version"
+fetch.url = "https://registry.npmjs.org/@types/node/-/node-$ver.tgz"
+
+[undici-types]
+src.cmd = "range=$(curl -fsSL https://registry.npmjs.org/@types/node/latest | jq -r '.dependencies[\"undici-types\"]'); npm view \"undici-types@$range\" version --json | jq -r 'if type == \"array\" then .[-1] else . end'"
+fetch.url = "https://registry.npmjs.org/undici-types/-/undici-types-$ver.tgz"
+
+# --- Static / TOFU archives ---------------------------------------------------
+
+[amp-locker]
+src.manual = "1.6.0"
+fetch.url = "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/AmpLockerLinux.zip"
+
+[drum-locker]
+src.manual = "1.0.3"
+fetch.url = "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/DrumLockerLinux.zip"
+
+[mt-power-drum-kit]
+src.manual = "2.1.5.3"
+fetch.url = "https://cdn2.resources.manda-audio.com/DOWNLOADS/products/mtpdk2_free/2.1.5/MTPDK-$ver-VST3-64bit-Linux-FULL.zip"
+
+[drums-groove]
+src.manual = "1.0.0"
+fetch.url = "https://storage.googleapis.com/magentadata/datasets/groove/groove-v$ver-midionly.zip"
+
+[piano-maestro]
+src.manual = "3.0.0"
+fetch.url = "https://storage.googleapis.com/magentadata/datasets/maestro/v$ver/maestro-v$ver-midi.zip"
+
+[songs-lakh-clean]
+src.manual = "1.0.0"
+fetch.url = "http://hog.ee.columbia.edu/craffel/lmd/clean_midi.tar.gz"

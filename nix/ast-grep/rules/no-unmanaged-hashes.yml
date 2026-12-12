@@ -1,0 +1,15 @@
+id: no-unmanaged-hashes
+language: Nix
+severity: error
+message: pin source hashes in nix/nvfetcher.toml or manage via update-hashes / nix-update
+ignores:
+  - nix/sources/generated.nix
+  - modules/services/monitoring/adguard-exporter/package.nix
+  - modules/audio/ik-product-manager.nix
+  - packages/eslint/default.nix
+  - modules/services/ai/sd-cpp-webui.nix
+  - packages/arr/torrent-indexer.nix
+  - packages/tpm-fido2/default.nix
+rule:
+  kind: string_fragment
+  regex: ^(sha(256|512)[-:][A-Za-z0-9+/=]{40,}|[0-9a-fA-F]{64})$

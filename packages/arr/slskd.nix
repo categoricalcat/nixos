@@ -19,33 +19,25 @@ let
     gluetun
     ;
   gluetunNet = gluetun.network.name;
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
 
   soularrEnv = pkgs.python3.withPackages (ps: [
     ps.music-tag
     ps.pyarr
-    (ps.buildPythonPackage (finalAttrs: {
+    (ps.buildPythonPackage {
       pname = "slskd-api";
-      version = "0.1.5";
+      inherit (sources.slskd-api) version src;
       pyproject = true;
-      src = pkgs.fetchPypi {
-        inherit (finalAttrs) pname version;
-        hash = "sha256-LmWP7bnK5IVid255qS2NGOmyKzGpUl3xsO5vi5uJI88=";
-      };
       build-system = [
         ps.setuptools
         ps.setuptools-git-versioning
       ];
       dependencies = [ ps.requests ];
       pythonImportsCheck = [ "slskd_api" ];
-    }))
+    })
   ]);
 
-  soularrSrc = pkgs.fetchFromGitHub {
-    owner = "mrusse";
-    repo = "soularr";
-    tag = "v1.2.3";
-    hash = "sha256-2ipDV1oOlO06ZSjhhzyMRVdoGtdDtSo8ND3ijJqJTKg=";
-  };
+  soularrSrc = sources.soularr.src;
 in
 lib.mkIf cfg.enable {
   # One account per principal (policy: 330-399 pins, one principal per ID);

@@ -82,22 +82,5 @@
         '')
       ];
     });
-
-    # nixos-unstable (2026-12-06, f13cc22) ships 1.106.3, which still has no
-    # wg-v1-ts-pqh-v1. v1.106.4 negotiates it automatically. 1.106.3 carries
-    # no nixpkgs patches; patches stay cleared so future nixpkgs backports
-    # absent from the 1.106.4 tag cannot leak in.
-    # Drop this override once pkgs.tailscale.version is >= 1.106.4.
-    tailscale = prev.tailscale.overrideAttrs (_old: {
-      version = "1.106.4";
-      patches = [ ];
-      src = prev.fetchFromGitHub {
-        owner = "tailscale";
-        repo = "tailscale";
-        tag = "v1.106.4";
-        hash = "sha256-Mgi9NeM+U/Abkz1HCHg0vTrEOS4FJpASmJBGIvIVnPE=";
-      };
-      vendorHash = "sha256-NCb6McDN52eo4QAeLyMTg7U7pNPeX91yy85LGv9sNJA=";
-    });
   })
 ]

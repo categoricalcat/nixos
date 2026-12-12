@@ -1,0 +1,326 @@
+{
+    "amp-locker": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "amp-locker",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-DgzZZ4X/3eWdPAHVEUvcm4H3J+zurZF0xgdPi3Lh18w=",
+            "type": "url",
+            "url": "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/AmpLockerLinux.zip"
+        },
+        "version": "1.6.0"
+    },
+    "drum-locker": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "drum-locker",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-YPf3ZCVPP4qgVPdj0t5odSQLK1KhnwzrPuJIHF90tL0=",
+            "type": "url",
+            "url": "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/DrumLockerLinux.zip"
+        },
+        "version": "1.0.3"
+    },
+    "drums-groove": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "drums-groove",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-ZRy8Uk/7iRvho+RtidyCoc7LCaV8dIx7RbhExIQdzB4=",
+            "type": "url",
+            "url": "https://storage.googleapis.com/magentadata/datasets/groove/groove-v1.0.0-midionly.zip"
+        },
+        "version": "1.0.0"
+    },
+    "faudio": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "faudio",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-C4qCmyRQZHy8cRyo0DQ+b4PPXYfFtJsfXtHXNMW2J40=",
+            "type": "url",
+            "url": "https://github.com/Kron4ek/FAudio-Builds/releases/download/20.07/faudio-20.07.tar.xz"
+        },
+        "version": "20.07"
+    },
+    "free-midi-chords": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "free-midi-chords",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-FTxNmxhvskBHPfXUy5mVAr1OMmTiLQP/TQoclbGRjIs=",
+            "type": "url",
+            "url": "https://github.com/ldrolez/free-midi-chords/releases/download/v0.20260914/free-midi-chords-20260914.zip"
+        },
+        "version": "20260914"
+    },
+    "fsb5": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "fsb5",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-MS0otYDpxKADLKrIC8w1RnIhYyf0MNBjw760pPP+Yh0=",
+            "type": "url",
+            "url": "https://pypi.org/packages/source/f/fsb5/fsb5-1.0.tar.gz"
+        },
+        "version": "1.0"
+    },
+    "mt-power-drum-kit": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "mt-power-drum-kit",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-0D8C2Yl/bchyE5Vx0XWZ9ZxP5U1H+tIXj5837xCyZFY=",
+            "type": "url",
+            "url": "https://cdn2.resources.manda-audio.com/DOWNLOADS/products/mtpdk2_free/2.1.5/MTPDK-2.1.5.3-VST3-64bit-Linux-FULL.zip"
+        },
+        "version": "2.1.5.3"
+    },
+    "node-types": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "node-types",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-b5Ulj7IZHtG9i1xOVAjpBJPiHTNFjhQiMyhhK7LdfMI=",
+            "type": "url",
+            "url": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz"
+        },
+        "version": "26.6.12"
+    },
+    "piano-maestro": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "piano-maestro",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-cEcO4lMpXI0scebZ1KgVGJ41yJYkt20i/OWgGdXd4Sw=",
+            "type": "url",
+            "url": "https://storage.googleapis.com/magentadata/datasets/maestro/v3.0.0/maestro-v3.0.0-midi.zip"
+        },
+        "version": "3.0.0"
+    },
+    "rustortion-plugin": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "rustortion-plugin",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-2hhlhUO2cPoAT+NngDRjdOaCqqxXV6/0/SpdGRFP7T0=",
+            "type": "url",
+            "url": "https://github.com/OpenSauce/rustortion/releases/download/v0.3.1/Rustortion-linux-x86_64.zip"
+        },
+        "version": "0.3.1"
+    },
+    "rustortion-standalone": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "rustortion-standalone",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-N42KQjiHYU7aDVej7BsuKMTZJ7tF40yGQE2wM8h4FBk=",
+            "type": "url",
+            "url": "https://github.com/OpenSauce/rustortion/releases/download/v0.3.1/rustortion-standalone-x86_64-unknown-linux-gnu.tar.xz"
+        },
+        "version": "0.3.1"
+    },
+    "sillytavern-settings": {
+        "cargoLock": null,
+        "date": "2026-01-29",
+        "extract": null,
+        "name": "sillytavern-settings",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "SpicyMarinara",
+            "repo": "SillyTavern-Settings",
+            "rev": "aefab4a9cc1194900b74df2ec802926c248465fc",
+            "sha256": "sha256-w3Hj4zWclpSQOenAo6th7BkewzZdHD17cxhQ5G734Ek=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "aefab4a9cc1194900b74df2ec802926c248465fc"
+    },
+    "slskd-api": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "slskd-api",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-7jOSBGu5n4L05GLwQgtPEdwT2ai1hpZBu3h9IaLd09E=",
+            "type": "url",
+            "url": "https://pypi.org/packages/source/s/slskd-api/slskd_api-0.2.4.tar.gz"
+        },
+        "version": "0.2.4"
+    },
+    "songs-lakh-clean": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "songs-lakh-clean",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-3hu2TLwM81VFoFtcPnhqpokM+hRO3/xLgn/0G/jDPcU=",
+            "type": "url",
+            "url": "http://hog.ee.columbia.edu/craffel/lmd/clean_midi.tar.gz"
+        },
+        "version": "1.0.0"
+    },
+    "soularr": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "soularr",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "mrusse",
+            "repo": "soularr",
+            "rev": "v1.2.3",
+            "sha256": "sha256-2ipDV1oOlO06ZSjhhzyMRVdoGtdDtSo8ND3ijJqJTKg=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "v1.2.3"
+    },
+    "tpk_ar": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "tpk_ar",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-1kiX5aC83dWOin1N2SLzctqYSg+YvDtGDshpqrkG7ng=",
+            "type": "url",
+            "url": "https://pypi.org/packages/source/t/tpk_ar/tpk_ar-0.2.4.tar.gz"
+        },
+        "version": "0.2.4"
+    },
+    "undici-types": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "undici-types",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-Olh4Ucy/ECGyDqyKOOuBnX4qGrd6pHfLJMrlRzo+eMY=",
+            "type": "url",
+            "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz"
+        },
+        "version": "8.9.0"
+    },
+    "unitypy": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "unitypy",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-Kz7LWwY71OiWJUC9F5DVIRvsw6bdG+b76Ilr1h/QhtE=",
+            "type": "url",
+            "url": "https://files.pythonhosted.org/packages/46/33/ce57aefa2b3059be43ef14b3bb67cdaffdac19e34bbcba88129f45660472/unitypy-1.25.4-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+        },
+        "version": "46/33/ce57aefa2b3059be43ef14b3bb67cdaffdac19e34bbcba88129f45660472/unitypy-1.25.4-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+    },
+    "virtuosity-drums": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "virtuosity-drums",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "sfzinstruments",
+            "repo": "virtuosity_drums",
+            "rev": "v0.925",
+            "sha256": "sha256-F7PtbG+gn4PvPH/BwUTgkto+5ex2HB6B4ZTGTAYEO4M=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "v0.925"
+    },
+    "yabridge": {
+        "cargoLock": null,
+        "date": "2026-11-08",
+        "extract": null,
+        "name": "yabridge",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "robbert-vdh",
+            "repo": "yabridge",
+            "rev": "7529c2d67330f7507649e903ce90782b58153a95",
+            "sha256": "sha256-uJ3fLmmp1X4jUmNkYUWpS5jhNxJZLJsFMWXd918XHTY=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "7529c2d67330f7507649e903ce90782b58153a95"
+    }
+}

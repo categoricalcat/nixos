@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  fetchurl,
+  callPackage,
   autoPatchelfHook,
   unzip,
   libx11,
@@ -14,15 +14,13 @@
   pango,
   fontconfig,
 }:
-stdenv.mkDerivation (finalAttrs: {
+let
+  sources = callPackage ../../../nix/sources/generated.nix { };
+in
+stdenv.mkDerivation {
   pname = "mt-power-drum-kit";
-  version = "2.1.5.3";
-
   # Upstream publishes no checksum; trust-on-first-use
-  src = fetchurl {
-    url = "https://cdn2.resources.manda-audio.com/DOWNLOADS/products/mtpdk2_free/2.1.5/MTPDK-${finalAttrs.version}-VST3-64bit-Linux-FULL.zip";
-    hash = "sha256-0D8C2Yl/bchyE5Vx0XWZ9ZxP5U1H+tIXj5837xCyZFY=";
-  };
+  inherit (sources.mt-power-drum-kit) version src;
   # The zip has no top-level folder
   sourceRoot = ".";
 
@@ -64,4 +62,4 @@ stdenv.mkDerivation (finalAttrs: {
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
     platforms = [ "x86_64-linux" ];
   };
-})
+}

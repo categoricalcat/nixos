@@ -125,35 +125,33 @@ let
 
   toolModelsForHost = host: lib.filterAttrs (_: m: m.tools && m.reasoning) (modelsForHost host);
 
-  imageModelsForHost =
-    host:
-    lib.filterAttrs (_: m: m.targetHost == host) {
-      "noobai" = {
-        targetHost = "yitaishi";
-        width = 832;
-        height = 1216;
-        steps = 30;
-        cfgScale = "4.5";
-        samplingMethod = "euler";
-        prediction = "v";
-        promptPrefix = "masterpiece, best quality, newest, absurdres, highres, safe,";
-        negativePrompt = "worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro";
-        files = {
-          # Full checkpoint (UNet + CLIP-L/G): the community GGUF conversions
-          # carry ComfyUI-flattened tensor dims the pinned sd-cpp loader rejects.
-          model = {
-            hfRepo = "Laxhar/noobai-XL-Vpred-1.0";
-            file = "NoobAI-XL-Vpred-v1.0.safetensors";
-            sha256 = "ea349eeae87ca8d25ba902c93810f7ca83e5c82f920edf12f273af004ae02819";
-          };
-          vae = {
-            hfRepo = "madebyollin/sdxl-vae-fp16-fix";
-            file = "sdxl_vae.safetensors";
-            sha256 = "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1";
-          };
-        };
+  hfLfs = builtins.fromJSON (builtins.readFile ../../../nix/hf-lfs.json);
+  mkHfFile = hfRepo: file: {
+    inherit hfRepo file;
+    sha256 = hfLfs."${hfRepo}/${file}";
+  };
+
+  imageModels = {
+    "noobai" = {
+      targetHost = "yitaishi";
+      width = 832;
+      height = 1216;
+      steps = 30;
+      cfgScale = "4.5";
+      samplingMethod = "euler";
+      prediction = "v";
+      promptPrefix = "masterpiece, best quality, newest, absurdres, highres, safe,";
+      negativePrompt = "worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro";
+      files = {
+        # Full checkpoint (UNet + CLIP-L/G): the community GGUF conversions
+        # carry ComfyUI-flattened tensor dims the pinned sd-cpp loader rejects.
+        model = mkHfFile "Laxhar/noobai-XL-Vpred-1.0" "NoobAI-XL-Vpred-v1.0.safetensors";
+        vae = mkHfFile "madebyollin/sdxl-vae-fp16-fix" "sdxl_vae.safetensors";
       };
     };
+  };
+
+  imageModelsForHost = host: lib.filterAttrs (_: m: m.targetHost == host) imageModels;
 
   # OpenCode 2 model shape: `limit` bounds the request, `capabilities` decides
   # which tool calls the client may emit. Every local build runs --no-mmproj,
@@ -193,6 +191,7 @@ in
 {
   inherit
     defaultModels
+    imageModels
     imageModelsForHost
     llamaProviders
     modelsForHost

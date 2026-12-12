@@ -22,18 +22,7 @@ let
     '';
   });
 
-  productManagerVersion = "1.1.16";
-  # IK's CDN publishes no checksum; trust-on-first-use
-  productManagerSetup = pkgs.fetchzip {
-    name = "ik-product-manager-setup-${productManagerVersion}";
-    url = "https://g1.ikmultimedia.com/plugins/ProductManager/ik_product_manager_${productManagerVersion}.zip";
-    hash = "sha256-DUxn/nK8XFotJTXnL3iaaiCI2u2Oh6xDttFBSlLjbmk=";
-    # The CDN answers 403 without IK's site as referer
-    curlOptsList = [
-      "--referer"
-      "https://www.ikmultimedia.com/"
-    ];
-  };
+  productManagerSetup = pkgs.callPackage ./ik-product-manager.nix { };
 
   launcher =
     name: body:
@@ -60,7 +49,7 @@ let
     init_prefix
     exe="$WINEPREFIX/drive_c/Program Files/IK Multimedia/IK Product Manager/IK Product Manager.exe"
     if [[ ! -f "$exe" ]]; then
-      wine "${productManagerSetup}/Install IK Product Manager (v${productManagerVersion}).exe" /S
+      wine "${productManagerSetup}/Install IK Product Manager (v${productManagerSetup.version}).exe" /S
       wineserver -w
     fi
     need "$exe" "IK Product Manager failed to install."

@@ -3,6 +3,7 @@ let
   addresses = import ../../modules/addresses.nix;
   parseIdentity = import ../../modules/virtualisation/container-identity.nix { inherit lib; };
   aiModels = import ../../modules/services/ai/models.nix { inherit lib; };
+  generatedSources = builtins.fromJSON (builtins.readFile ../../nix/sources/generated.json);
   opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
   opencodeAgents =
     self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
@@ -102,6 +103,61 @@ let
           hasCompactionOverride = false;
         };
       };
+      testGeneratedNoFetchTarball = {
+        expr = !(lib.hasInfix "fetchTarball" (builtins.readFile ../../nix/sources/generated.nix));
+        expected = true;
+      };
+      testGeneratedMatchesNvfetcherToml = {
+        expr =
+          lib.attrNames (fromTOML (builtins.readFile ../../nix/nvfetcher.toml))
+          == lib.attrNames generatedSources;
+        expected = true;
+      };
+      testRustortionVersionsMatch = {
+        expr = generatedSources.rustortion-standalone.version == generatedSources.rustortion-plugin.version;
+        expected = true;
+      };
+      testUnmanagedHashesIgnoresManaged =
+        let
+          ruleLines = lib.splitString "\n" (
+            builtins.readFile ../../nix/ast-grep/rules/no-unmanaged-hashes.yml
+          );
+          ignoredPaths = lib.concatMap (
+            line:
+            let
+              m = builtins.match "  - (.*)" line;
+            in
+            lib.optional (m != null) (builtins.head m)
+          ) ruleLines;
+          updatePkgsText = builtins.readFile ../../nix/update-pkgs.nix;
+        in
+        {
+          expr =
+            ignoredPaths != [ ]
+            && lib.all (
+              p:
+              builtins.pathExists (../.. + "/${p}")
+              && (
+                p == "nix/sources/generated.nix" || lib.hasInfix (lib.removeSuffix "/default.nix" p) updatePkgsText
+              )
+            ) ignoredPaths;
+          expected = true;
+        };
+      testImageModelHfLfsHashes =
+        let
+          hfLfs = builtins.fromJSON (builtins.readFile ../../nix/hf-lfs.json);
+          modelKeys = lib.sort lib.lessThan (
+            lib.concatMap (m: lib.mapAttrsToList (_: f: "${f.hfRepo}/${f.file}") m.files) (
+              lib.attrValues aiModels.imageModels
+            )
+          );
+        in
+        {
+          expr =
+            lib.attrNames hfLfs == modelKeys
+            && lib.all (h: builtins.match "[0-9a-f]{64}" h != null) (lib.attrValues hfLfs);
+          expected = true;
+        };
     }
     // import ./desktop.nix { inherit self lib; }
   );

@@ -1,85 +1,61 @@
 {
   lib,
-  stdenv,
-  fetchurl,
-  makeWrapper,
+  writeShellApplication,
+  coreutils,
+  curl,
+  diffutils,
+  gawk,
+  gnugrep,
+  jq,
+  nix,
+  nix-update,
   nodejs_26,
-  typescript,
+  nvfetcher,
 }:
+writeShellApplication {
+  name = "update-hashes";
 
-let
-  # Vendored @types/node + undici-types tree, shared with packages/firecrawl-mcp,
-  # packages/arr, and the devshell (nix/node-types.nix); dev-time types only.
-  nodeModules = import ../../nix/node-types.nix {
-    inherit
-      fetchurl
-      stdenv
-      ;
-  };
-in
-stdenv.mkDerivation {
-  pname = "update-hashes";
-  version = "0.1.0";
-
-  # Only the build inputs, so editing default.nix never changes the store hash.
-  src = lib.fileset.toSource {
-    root = ./.;
-    fileset = lib.fileset.unions [
-      (lib.fileset.fileFilter (file: file.hasExt "ts") ./.)
-      ./package.json
-      ./tsconfig.json
-    ];
-  };
-
-  strictDeps = true;
-
-  nativeBuildInputs = [
-    makeWrapper
+  # Keep host Lix/nix and gh on PATH; pin updater tools and npm (for nvfetcher node-types).
+  runtimeInputs = [
+    coreutils
+    curl
+    diffutils
+    gawk
+    jq
+    nix-update
     nodejs_26
-    typescript
+    nvfetcher
   ];
 
-  doCheck = true;
-  doInstallCheck = true;
+  text = builtins.readFile ./update-hashes.sh;
 
-  buildPhase = ''
-    runHook preBuild
+  derivationArgs = {
+    postCheck = ''
+      "$target" --help >/dev/null
 
-    ln -s ${nodeModules}/node_modules node_modules
+      rc=0
+      "$target" --bogus-flag 2>/dev/null || rc=$?
+      [ "$rc" -eq 2 ]
 
-    # Strictest gate: any type error fails the build (noEmit; node runs the
-    # .ts itself via native type stripping).
-    tsc -p tsconfig.json
-    runHook postBuild
-  '';
+      fixture="$TMPDIR/fixture"
+      mkdir -p "$fixture/nix"
+      touch "$fixture/flake.nix"
+      cp ${../../nix/nvfetcher.toml} "$fixture/nix/nvfetcher.toml"
 
-  checkPhase = ''
-    runHook preCheck
-    node --test *.test.ts
-    runHook postCheck
-  '';
+      list_out=$(PATH="${lib.makeBinPath [ nix ]}:$PATH" HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/nix" "$target" --list --repo "$fixture")
+      ${lib.getExe gnugrep} -q '^unitypy ' <<<"$list_out"
+      ${lib.getExe gnugrep} -q '^amp-locker .*\[static\]$' <<<"$list_out"
+      ${lib.getExe gnugrep} -q '^amplitube .*\[static\]$' <<<"$list_out"
+      ${lib.getExe gnugrep} -q '^noobai-models ' <<<"$list_out"
 
-  # Runtime modules only; *.test.ts stays out of the installed closure.
-  installPhase = ''
-    runHook preInstall
-    install -Dm644 -t $out/lib/update-hashes \
-      coverage.ts github-handlers.ts handlers.ts nix-fod.ts nix-lexer.ts package.json \
-      rewrite.ts semver.ts targets.ts update-hashes.ts upstreams.ts
-    # Keep host Lix/nix and gh on PATH; only pin nodejs_26 for eslint-env's npm.
-    makeWrapper ${lib.getExe nodejs_26} $out/bin/update-hashes \
-      --add-flags "$out/lib/update-hashes/update-hashes.ts" \
-      --prefix PATH : ${lib.makeBinPath [ nodejs_26 ]}
-    runHook postInstall
-  '';
-
-  installCheckPhase = ''
-    runHook preInstallCheck
-    "$out/bin/update-hashes" --list >/dev/null
-    runHook postInstallCheck
-  '';
+      rc=0
+      PATH="${lib.makeBinPath [ nix ]}:$PATH" HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/nix" "$target" --repo "$fixture" soularr unknown-target 2>/dev/null || rc=$?
+      [ "$rc" -eq 2 ]
+    '';
+  };
 
   meta = {
-    description = "Unified updater and coverage guard for all pinned hashes in this flake";
+    description = "Concurrent pinned-hash updater driven by nvfetcher and nix-update";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
     mainProgram = "update-hashes";

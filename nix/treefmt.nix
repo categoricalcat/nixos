@@ -11,10 +11,12 @@
       treefmt = {
         projectRootFile = "flake.nix";
         package = pkgs.treefmt;
-        # Registry-rendered fragments are machine-owned (docs/generate.nix);
-        # the docs-registry-sync check keeps them byte-identical to the
-        # renderer, so human formatters must not touch them.
-        settings.excludes = [ "docs/src/generated/*" ];
+        # Registry-rendered fragments (docs/generate.nix) and nvfetcher outputs
+        # (nix/sources/generated.*) are machine-owned, so formatters must not touch them.
+        settings.excludes = [
+          "docs/src/generated/*"
+          "nix/sources/generated.*"
+        ];
         programs = {
           deadnix = {
             enable = true;

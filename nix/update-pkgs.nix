@@ -1,0 +1,20 @@
+# Package entrypoint for `nix-update -f nix/update-pkgs.nix`.
+{
+  system ? builtins.currentSystem,
+}:
+let
+  lock = builtins.fromJSON (builtins.readFile ../flake.lock);
+  nixpkgs = lock.nodes.${lock.root}.inputs.nixpkgs;
+  pkgs = import (fetchTree lock.nodes.${nixpkgs}.locked) {
+    inherit system;
+    config.allowUnfree = true;
+  };
+in
+{
+  adguard-exporter = pkgs.callPackage ../modules/services/monitoring/adguard-exporter/package.nix { };
+  amplitube = pkgs.callPackage ../modules/audio/ik-product-manager.nix { };
+  eslint-env = pkgs.callPackage ../packages/eslint { };
+  sdcpp-webui = pkgs.callPackage ../modules/services/ai/sd-cpp-webui.nix { };
+  torrent-indexer = pkgs.callPackage ../packages/arr/torrent-indexer.nix { };
+  tpm-fido2 = pkgs.callPackage ../packages/tpm-fido2 { };
+}

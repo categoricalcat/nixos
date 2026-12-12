@@ -46,46 +46,7 @@ let
     ) (lib.attrNames fileFlags)
   );
 
-  webui = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
-    pname = "sdcpp-webui";
-    inherit (pkgs.stable-diffusion-cpp) version;
-
-    src = pkgs.stable-diffusion-cpp.src + "/examples/server/frontend";
-
-    strictDeps = true;
-
-    nativeBuildInputs = [
-      pkgs.nodejs_26
-      pkgs.pnpm_10
-      pkgs.pnpmConfigHook
-    ];
-
-    pnpmDeps = pkgs.fetchPnpmDeps {
-      inherit (finalAttrs) pname version src;
-      pnpm = pkgs.pnpm_10;
-      fetcherVersion = 4;
-      hash = "sha256-JCoPMXjA0mA16EEyXTi4y18jcTeylAzEEuZScTOh/RA=";
-    };
-
-    buildPhase = ''
-      runHook preBuild
-      pnpm build
-      runHook postBuild
-    '';
-
-    installPhase = ''
-      runHook preInstall
-      install -Dm444 dist/index.html "$out/index.html"
-      runHook postInstall
-    '';
-
-    meta = {
-      description = "Web interface for stable-diffusion.cpp";
-      homepage = "https://github.com/leejet/stable-diffusion.cpp/tree/master/examples/server/frontend";
-      license = lib.licenses.mit;
-      platforms = lib.platforms.all;
-    };
-  });
+  webui = pkgs.callPackage ./sd-cpp-webui.nix { };
 
   tailscaleDeps = lib.optional (
     config.services.tailscale.enable && cfg.listenAddress != "127.0.0.1" && cfg.listenAddress != "::1"

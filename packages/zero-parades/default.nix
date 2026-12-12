@@ -1,9 +1,9 @@
 {
   lib,
   stdenv,
+  callPackage,
   makeWrapper,
   writeShellApplication,
-  fetchurl,
   python3,
   libvorbis,
   libogg,
@@ -11,15 +11,13 @@
 }:
 
 let
-  fsb5 = python3.pkgs.buildPythonPackage (finalAttrs: {
+  sources = callPackage ../../nix/sources/generated.nix { };
+
+  fsb5 = python3.pkgs.buildPythonPackage {
     pname = "fsb5";
-    version = "1.0";
+    inherit (sources.fsb5) version src;
     pyproject = true;
     build-system = [ python3.pkgs.setuptools ];
-    src = fetchurl {
-      url = "https://files.pythonhosted.org/packages/source/f/fsb5/fsb5-${finalAttrs.version}.tar.gz";
-      hash = "sha256-MS0otYDpxKADLKrIC8w1RnIhYyf0MNBjw760pPP+Yh0=";
-    };
     postPatch = ''
       substituteInPlace fsb5/vorbis.py \
         --replace-fail "load_lib('vorbis')" "ctypes.CDLL('${libvorbis}/lib/libvorbis.so')" \
@@ -27,28 +25,21 @@ let
         --replace-fail "load_lib('ogg')" "ctypes.CDLL('${libogg}/lib/libogg.so')"
     '';
     doCheck = false;
-  });
+  };
 
   tpk_ar = python3.pkgs.buildPythonPackage {
     pname = "tpk_ar";
-    version = "0.2.4";
+    inherit (sources.tpk_ar) version src;
     pyproject = true;
     build-system = [ python3.pkgs.setuptools ];
-    src = fetchurl {
-      url = "https://files.pythonhosted.org/packages/fa/02/654a73cbd323970b5c1551881968dbadec1d697984fff5fdd33b66764dfc/tpk_ar-0.2.4.tar.gz";
-      hash = "sha256-1kiX5aC83dWOin1N2SLzctqYSg+YvDtGDshpqrkG7ng=";
-    };
     doCheck = false;
   };
 
   unitypy = python3.pkgs.buildPythonPackage {
     pname = "unitypy";
-    version = "1.25.3";
+    version = builtins.elemAt (lib.splitString "-" (baseNameOf sources.unitypy.version)) 1;
     format = "wheel";
-    src = fetchurl {
-      url = "https://files.pythonhosted.org/packages/41/b0/5fb5fa6de99e5264339de770a4b9d5c870ac363fd49af2d208e8ad8b858b/unitypy-1.25.3-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl";
-      hash = "sha256-Xa8MipeeFm+BiQONc8V/taoW6hCX2o9MvdcYBGigwzc=";
-    };
+    inherit (sources.unitypy) src;
     dontCheckRuntimeDeps = true;
     dependencies = [
       python3.pkgs.lz4

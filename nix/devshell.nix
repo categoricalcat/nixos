@@ -94,7 +94,7 @@
         pkgs.shfmt # Shell formatter
         pkgs.shellharden # Shell syntax hardener and auto-quoter
         config.packages.eslint-env # Repo-wide TS linter (eslint + perfectionist)
-        config.packages.update-hashes # Unified pinned-hash updater and coverage guard
+        config.packages.update-hashes # Concurrent pinned-hash updater (nvfetcher + nix-update)
         config.treefmt.build.wrapper # Universal multi-file formatter (wrapped with flake config)
         pkgs.nixpkgs-hammering # Linter for Nixpkgs packages
         pkgs.nil # Nix language server
@@ -310,7 +310,7 @@
             if [ "$(${lib.getExe pkgs.git} rev-parse --show-toplevel 2>/dev/null || true)" = "$hook_root" ]; then
               ${config.pre-commit.installationScript}
             fi
-            for pkg in firecrawl-mcp arr update-hashes; do
+            for pkg in firecrawl-mcp arr; do
               if [ -d "$hook_root/packages/$pkg" ] && { [ ! -e "$hook_root/packages/$pkg/node_modules" ] || [ -L "$hook_root/packages/$pkg/node_modules" ]; }; then
                 ln -sfn ${
                   import ./node-types.nix {

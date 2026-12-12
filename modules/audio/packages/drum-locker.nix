@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  fetchurl,
+  callPackage,
   autoPatchelfHook,
   unzip,
   alsa-lib,
@@ -14,15 +14,13 @@
   libxrandr,
   libxscrnsaver,
 }:
+let
+  sources = callPackage ../../../nix/sources/generated.nix { };
+in
 stdenv.mkDerivation {
   pname = "drum-locker";
-  version = "1.0.3";
-
   # S3 publishes no checksum; trust-on-first-use
-  src = fetchurl {
-    url = "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/DrumLockerLinux.zip";
-    hash = "sha256-YPf3ZCVPP4qgVPdj0t5odSQLK1KhnwzrPuJIHF90tL0=";
-  };
+  inherit (sources.drum-locker) version src;
   # The zip has no top-level folder
   sourceRoot = ".";
 

@@ -13,18 +13,15 @@ let
     }
   );
 
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+
   # yabridge 5.1.1 breaks mouse input on Wine >= 9.22 (robbert-vdh/yabridge#382).
   # Track upstream master (ICCCM sub-WM + REAPER BadWindow detach fix #531) plus
   # PR #489 (multi-monitor Win32 position sync) and PR #544 (JUCE popup menus)
   # until nixpkgs ships a release past 5.1.1.
   yabridge = (pkgs.yabridge.override { inherit wineWow64Packages; }).overrideAttrs (old: {
-    version = "5.1.1-unstable-2026-11-08";
-    src = pkgs.fetchFromGitHub {
-      owner = "robbert-vdh";
-      repo = "yabridge";
-      rev = "7529c2d67330f7507649e903ce90782b58153a95";
-      hash = "sha256-uJ3fLmmp1X4jUmNkYUWpS5jhNxJZLJsFMWXd918XHTY=";
-    };
+    version = "5.1.1-unstable-${sources.yabridge.date}";
+    inherit (sources.yabridge) src;
     buildInputs = old.buildInputs ++ [ pkgs.asio ];
     postPatch = builtins.replaceStrings [ "cp packagefiles/asio/* asio\n" ] [ "" ] old.postPatch;
     patches =

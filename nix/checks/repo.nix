@@ -1,9 +1,6 @@
 { self, lib, ... }:
-let
-  nixFiles = lib.fileset.fileFilter (file: file.hasExt "nix") ../../.;
-in
 {
-  perSystem = { config, pkgs, ... }: {
+  perSystem = { pkgs, ... }: {
     checks = {
       # Scan the tracked flake tree for leaked secrets (pre-commit's gitleaks
       # hook scans only staged diffs on local commits).
@@ -46,7 +43,7 @@ in
             root = ../../.;
             fileset = lib.fileset.unions [
               ../ast-grep
-              nixFiles
+              (lib.fileset.fileFilter (file: file.hasExt "nix") ../../.)
             ];
           };
         in
@@ -59,18 +56,6 @@ in
             ast-grep scan --config nix/ast-grep/sgconfig.yml --error .
             touch "$out"
           '';
-
-      hash-registry-coverage =
-        let
-          src = lib.fileset.toSource {
-            root = ../../.;
-            fileset = nixFiles;
-          };
-        in
-        pkgs.runCommand "check-hash-registry-coverage" { } ''
-          ${lib.getExe config.packages.update-hashes} --check-coverage --repo ${src}
-          touch "$out"
-        '';
     };
   };
 }

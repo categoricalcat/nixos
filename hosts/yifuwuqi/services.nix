@@ -8,7 +8,9 @@
   systemdHardening,
   ...
 }:
-
+let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+in
 {
   imports = [
     ../../modules/services/samba/server.nix
@@ -113,18 +115,13 @@
         };
       };
 
-      # Marinara v10.0 supplies the prompt set; the Nix per-model presets keep
-      # their sampler/context tuning on top. Pinned by URL+SRI; content is
-      # fetched at build time and never committed.
+      # Marinara supplies the prompt set; the Nix per-model presets keep
+      # their sampler/context tuning on top. Pinned via nix/sources/generated.nix.
       sillytavern = {
         enable = true;
         presetBase = {
-          url = "https://raw.githubusercontent.com/SpicyMarinara/SillyTavern-Settings/aefab4a9cc1194900b74df2ec802926c248465fc/Marinara%27s%20Essentials/Preset/Marinara%27s%20Spaghetti%20Recipe.json";
-          hash = "sha256-vXKasIkDFIfnMxEANARarqkd/Gnb0RwOezk/UUnkdAk=";
-          bias = {
-            url = "https://raw.githubusercontent.com/SpicyMarinara/SillyTavern-Settings/aefab4a9cc1194900b74df2ec802926c248465fc/Marinara%27s%20Essentials/Logit%20Bias/Marinara%27s%20Logit%20Bias.json";
-            hash = "sha256-+BXXWkhPPUXmjHO1FWhB3tja8tiC/uTkZ6x0GNjfdz8=";
-          };
+          file = "${sources.sillytavern-settings.src}/Marinara's Essentials/Preset/Marinara's Spaghetti Recipe.json";
+          bias.file = "${sources.sillytavern-settings.src}/Marinara's Essentials/Logit Bias/Marinara's Logit Bias.json";
         };
       };
     };
