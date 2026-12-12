@@ -39,7 +39,7 @@
           ./nix/devshell.nix
           ./nix/deploy.nix
           ./nix/ci.nix
-          ./nix/checks.nix
+          ./nix/checks
         ];
 
         flake = {

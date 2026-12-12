@@ -1,0 +1,64 @@
+# Contracts are pure-evaluation security invariants over the declared
+# configuration (`self.nixosConfigurations`): they assert current policy,
+# never aspiration. Failures throw `contract <name> failed for <host>: <why>`
+# at evaluation time, so `nix flake check --no-build` and CI fail early
+# without building.
+{ self, lib, ... }:
+let
+  contract =
+    name: host: cond: why:
+    if cond then
+      "contract ${name} passed for ${host}"
+    else
+      throw "contract ${name} failed for ${host}: ${why}";
+
+  args = {
+    inherit self lib contract;
+    addresses = import ../../../modules/addresses.nix;
+    contractIssues =
+      name: host: issues:
+      contract name host (issues == [ ]) (lib.concatStringsSep "; " issues);
+
+    # Generated configs indent with spaces only.
+    lines = text: map (l: lib.concatStrings (lib.match " *(.*)" l)) (lib.splitString "\n" text);
+  };
+
+  fleet = import ./fleet.nix args;
+  ssh = import ./ssh.nix args;
+  crypto = import ./crypto.nix args;
+  ingress = import ./ingress.nix args;
+  networking = import ./networking.nix args;
+
+  # This order determines both the first evaluation failure and the build log.
+  contractResults =
+    fleet.baseline
+    ++ ssh.hardening
+    ++ fleet.containerIdentity
+    ++ fleet.hardeningBaseline
+    ++ fleet.deployRegistry
+    ++ crypto.ssh
+    ++ crypto.tls
+    ++ crypto.lan
+    ++ crypto.sops
+    ++ import ./ai.nix args
+    ++ [
+      ssh.gateCoverage
+      ingress.proxyAllowlist
+      ingress.ddrDoh
+      ingress.ingressAllowlist
+      ingress.authGate
+      ingress.vhostNaming
+      networking.edgeNoTcp
+      fleet.deploySshPort
+      networking.resolverPath
+      networking.listenerExposure
+    ];
+in
+{
+  perSystem = { pkgs, ... }: {
+    checks.contracts = pkgs.runCommand "check-config-contracts" { } ''
+      printf '%s\n' ${lib.escapeShellArgs contractResults}
+      touch "$out"
+    '';
+  };
+}
