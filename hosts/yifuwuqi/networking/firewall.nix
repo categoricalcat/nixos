@@ -42,12 +42,13 @@ in
       ];
 
       # eno1 (LAN) is default-deny. Only explicitly declared ports and yirukou gateway traffic are permitted.
-      # tailscale0 is untrusted: the tailnet reaches this host's SSH and its
+      # tailscale0 is untrusted: the tailnet reaches this host's SSH, NFSv4.2, and
       # systemd-resolved stub (bound to 100.69.0.6), everything else via the subnet route.
       interfaces.${addresses.network.tailscale.interface} = {
         allowedTCPPorts = [
           addresses.ssh.listenPort
           addresses.dns.port
+          2049 # NFSv4.2 (tailnet only)
         ];
         allowedUDPPorts = [ addresses.dns.port ];
       };

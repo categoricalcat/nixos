@@ -76,6 +76,11 @@ let
     slskd.description = "P2P music";
     sonarr.description = "TV shows";
     torrent-indexer.description = "Search bridge";
+    webdav = {
+      description = "WebDAV & files";
+      healthPath = "/__dufs__/health";
+      icon = "mdi-folder-network";
+    };
   };
 
   dashboardServices = addrs.services // {

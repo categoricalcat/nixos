@@ -75,14 +75,20 @@ in
   };
 
   # Ensure tuigreet has the necessary cache directory permissions and runs smoothly
-  systemd.services.greetd.serviceConfig = {
-    Type = "idle";
-    StandardInput = "tty";
-    StandardOutput = "tty";
-    StandardError = "journal"; # Without this, errors will spam on screen
-    TTYReset = true;
-    TTYVHangup = true;
-    TTYVTDisallocate = true;
-    CacheDirectory = "tuigreet";
-  };
+  systemd.services.greetd.serviceConfig = lib.mkMerge [
+    {
+      StandardInput = "tty";
+      StandardOutput = "tty";
+      StandardError = "journal"; # Without this, errors will spam on screen
+      TTYReset = true;
+      TTYVHangup = true;
+      TTYVTDisallocate = true;
+      CacheDirectory = "tuigreet";
+    }
+    (lib.mkIf (config.desktop.autologinUser != null) {
+      # Autologin launches the graphical compositor directly instead of tuigreet;
+      # bypass systemd's Type=idle hold so it doesn't stall behind multi-user daemons.
+      Type = lib.mkForce "simple";
+    })
+  ];
 }

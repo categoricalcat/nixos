@@ -28,7 +28,7 @@ ______________________________________________________________________
 - **Health Checks**: Per-service `siteMonitor` HTTP probes against each local TCP backend (`127.0.0.1:<port>` or `10.42.0.2:<port>` for LAN-bound backends), falling back to the public HTTPS URL for services without a local TCP port (Grafana's Unix socket, plus `yirukou`'s AdGuard Home and GoAccess).
 - **Layout Architecture**: Balanced mixed grid (`Media` 3-col row, `Infrastructure` 4-col row, `Arr Stack` 3-col row, and `Monitoring` / `Network` as 2 side-by-side columns):
   1. **Media**: Jellyfin, Jellyseerr, Pinepods (`pinepods.aset.love`, podcast catcher).
-  1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, DeepSeek Harness, SillyTavern, Attic Binary Cache, Docs, Authelia.
+  1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, DeepSeek Harness, SillyTavern, Attic Binary Cache, Docs, WebDAV, Authelia.
   1. **Arr Stack**: Sonarr, Radarr, Lidarr, Readarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`).
   1. **Monitoring**: Grafana (`grafana.aset.love`), GoAccess (`goaccess.aset.love`).
   1. **Network**: AdGuard Home, SearXNG.
@@ -75,10 +75,11 @@ Runs 5 coordinated OCI containers under Podman across two network segments:
 - **Configuration**: Configured with `WebService.AllowUnencrypted = true`, `ProtocolHeader = "X-Forwarded-Proto"`, and `ForwardedForHeader = "X-Forwarded-For"` to work behind Nginx TLS termination (`longTimeouts` and `proxy_buffering off` in `modules/services/nginx/proxy-vhosts.nix`), with explicit origin allowlisting across LAN, local hostname, and FQDN. Includes `pkgs.sysstat` for historical performance graphing. The Kernel dump page is hidden (`/etc/xdg/cockpit/kdump.override.json`, matching `XDG_CONFIG_DIRS=/etc/xdg:...`): NixOS `kexec` is for fast reboot, not Fedora's `kdump.service`, and that page only shows a false "install kexec-tools" alert.
 - **Plugins**: `cockpit-podman` (Podman containers, replaces the former Portainer CE deployment; PAM login), `cockpit-files` (web file manager for browsing, editing, uploading, and downloading files), `cockpit-dockermanager`, `cockpit-machines` (libvirt UI), `cockpit-zfs` (ZFS UI). The last two only add the pages; libvirt and ZFS are not enabled on this host.
 
-### 2.7 WebDAV Server (`modules/services/webdav.nix`, dormant)
+### 2.7 WebDAV Server (`modules/services/webdav.nix`)
 
-- **Status**: Disabled (commented out in `hosts/yifuwuqi/services.nix` and absent from the active registry directory above).
-- **Configuration**: Built using `pkgs.nginxModules.dav` (`https://webdav.aset.love`), root directory `/srv/webdav` (mode 0775, `nginx:nginx`), unlimited client max body size (`client_max_body_size 0`), support for all standard WebDAV methods (`PUT`, `DELETE`, `MKCOL`, `COPY`, `MOVE`, `PROPFIND`, `OPTIONS`, `LOCK`, `UNLOCK`).
+- **Web UI & DAV**: `services.dufs` on `127.0.0.1:24084` behind the local ingress (`https://webdav.aset.love`), streaming with `client_max_body_size 0`, `proxy_buffering off`, `proxy_request_buffering off`, and 1-day timeouts.
+- **Storage & Permissions**: Serves `/srv/shares` (`share` and `the.files`) as `yi:yi` (`UMask = "0002"`, `allow-symlink` off so symlinks cannot escape `/srv/shares`, `InaccessiblePaths` hiding `~/.ssh` and `~/.config/sops`).
+- **Auth**: Exempt from Authelia's browser redirect (`proxy.authExempt`) so native DAV clients (`davfs2`, Dolphin, `rclone`, Windows, mobile) work; `dufs-auth.service` reads SOPS `samba/credentials/yi` via `LoadCredential`, hashes the password with SHA-512 crypt (`openssl passwd -6`), and renders `/run/dufs-auth/env` (`DUFS_AUTH`) for `dufs.service`, behind `yirukou`'s LAN/tailnet allowlist and PQ mTLS ingress. Health endpoint `/__dufs__/health` drives Homepage's `siteMonitor`.
 
 ### 2.8 Gang Documentation (`docs/service.nix`)
 

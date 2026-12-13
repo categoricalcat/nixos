@@ -424,6 +424,20 @@ in
           port = 24083;
           proxy.websockets = false;
         };
+        webdav = {
+          name = "WebDAV";
+          group = "Infrastructure";
+          desktopIcon = "system-file-manager.svg";
+          domain = "webdav.${baseDomain}";
+          port = 24084;
+          proxy = {
+            websockets = false;
+            bodySize = "0";
+            noBuffering = true;
+            longTimeouts = true;
+            authExempt = "native WebDAV clients (davfs2, Dolphin, rclone, mobile) authenticate via HTTP Basic Auth and cannot follow a browser login redirect";
+          };
+        };
         authelia = {
           name = "Authelia";
           group = "Infrastructure";

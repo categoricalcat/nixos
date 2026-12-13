@@ -72,10 +72,10 @@ ______________________________________________________________________
 
 ## 4. WebDAV Storage (`modules/services/webdav.nix`)
 
-- **Host**: `yifuwuqi` (served at `https://webdav.aset.love`).
-- **Engine**: Nginx with compiled `nginxModules.dav` extensions.
-- **Root Path**: `/srv/webdav` (owned by `nginx:nginx` with mode `0775`).
-- **Features**: Unlimited file upload sizes (`client_max_body_size 0`), full directory indexing, and support for all RFC 4918 WebDAV methods (`MKCOL`, `PROPFIND`, `LOCK`, `UNLOCK`, etc.).
+- **Host**: `yifuwuqi` (`127.0.0.1:24084`, proxied via PQ mTLS through `yirukou` at `https://webdav.aset.love`).
+- **Engine**: `services.dufs` running as `yi:yi` (`UMask = "0002"`, symlink escape disabled).
+- **Root Path**: `/srv/shares` (exposing `/share` and `/the.files`).
+- **Features**: Full RFC 4918 WebDAV (`PROPFIND`, `MKCOL`, `PUT`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `DELETE`), web file manager UI (upload, search, zip archive), unlimited streaming upload size (`client_max_body_size 0`, proxy buffering off, 1-day timeouts), HTTP Basic Auth derived from SOPS `samba/credentials/yi` (`dufs-auth.service` -> SHA-512 crypt `/run/dufs-auth/env`, `proxy.authExempt`, LAN/tailnet allowlist on `yirukou`).
 
 ______________________________________________________________________
 

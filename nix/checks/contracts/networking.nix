@@ -107,6 +107,7 @@
             "53" = "systemd-resolved stub: LAN, tailnet and container DNS";
             "139" = "Samba NetBIOS session, no HTTP shape";
             "445" = "Samba SMB, no HTTP shape";
+            "2049" = "NFSv4.2 over Tailscale (tailscale0 only; no HTTP shape)";
             "3000" = "workd dev server: recorded exception, declines to bind loopback";
             "6006" = "workd dev server: recorded exception, declines to bind loopback";
             "24212" = "OpenSSH, the recovery lane independent of nginx";

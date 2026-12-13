@@ -81,16 +81,5 @@ in
         ProtectHome = true;
       };
     };
-    tmpfiles.rules = [
-      "d /srv/shares 0755 root root -"
-      "d /srv/shares/share 0775 yi yi -"
-    ];
   };
-
-  fileSystems."/srv/shares/the.files" = {
-    device = "/home/yi/the.files";
-    fsType = "none";
-    options = [ "bind" ];
-  };
-
 }

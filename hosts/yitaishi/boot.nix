@@ -40,10 +40,24 @@
       pkiBundle = "/var/lib/sbctl";
     };
 
-    initrd.systemd.settings.Manager = {
-      DefaultTimeoutStopSec = "10s";
+    initrd = {
+      # Drop nixpkgs's ~25 legacy storage/USB1/HID defaults and forced dm_mod;
+      # keep NVMe root (from hardware.nix/btrfs.nix) and X670 USB emergency keyboard.
+      includeDefaultModules = false;
+      availableKernelModules = {
+        ahci = lib.mkForce false;
+        usb_storage = lib.mkForce false;
+        sd_mod = lib.mkForce false;
+        xhci_pci_prom21 = true;
+        hid_generic = true;
+      };
+      systemd = {
+        settings.Manager = {
+          DefaultTimeoutStopSec = "10s";
+        };
+        tpm2.enable = false;
+      };
     };
-    initrd.systemd.tpm2.enable = false;
 
     kernelModules = lib.mkAfter [
       "fuse"
@@ -53,6 +67,7 @@
 
     kernelParams = [
       "amd_pstate=active"
+      "8250.nr_uarts=0"
     ];
 
     extraModprobeConfig = ''

@@ -13,6 +13,7 @@ let
 in
 {
   imports = [
+    ../../modules/services/nfs/server.nix
     ../../modules/services/samba/server.nix
     ../../modules/services/avahi.nix
     ../../modules/services/ssh
@@ -38,7 +39,7 @@ in
     ../../modules/services/monitoring/promtail.nix
     ../../modules/services/monitoring/security-monitor
     ../../modules/services/monitoring/grafana.nix
-    # ../../modules/services/webdav.nix
+    ../../modules/services/webdav.nix
     ../../modules/services/searxng
     ../../modules/services/valkey.nix
     ../../modules/services/firecrawl.nix

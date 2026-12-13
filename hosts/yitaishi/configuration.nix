@@ -75,11 +75,17 @@ in
     ../../modules/networking/sysctl-base.nix
     ../../modules/services/ssh
     ../../modules/distributed-builds.nix
+    ../../modules/services/nfs/client.nix
     ../../modules/services/samba/client.nix
   ];
 
   security.fido2.enable = true;
-  systemd.tpm2.enable = false;
+  systemd = {
+    tpm2.enable = false;
+    settings.Manager.DefaultTimeoutStopSec = "10s";
+    user.settings.Manager.DefaultTimeoutStopSec = "10s";
+    services."user@".serviceConfig.TimeoutStopSec = "15s";
+  };
 
   system.stateVersion = version;
 

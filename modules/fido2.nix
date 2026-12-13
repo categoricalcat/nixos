@@ -21,7 +21,6 @@ in
           enable = true;
           settings = {
             cue = true;
-            interactive = true;
           };
         };
 
