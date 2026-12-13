@@ -120,6 +120,8 @@ in
       ];
 
       virtualisation.memorySize = 3072;
+      # Bazarr's tzlocal warns on every start without /etc/localtime.
+      time.timeZone = "UTC";
       networking = {
         hostName = "arr";
         useNetworkd = true;
@@ -287,6 +289,7 @@ in
     };
 
   testScript = ''
+    import datetime as dt
     import json
     import shlex
     import textwrap
@@ -412,11 +415,11 @@ in
     with subtest("Bazarr connects to Radarr and Sonarr via declarative Dynaconf settings"):
         arr.wait_until_succeeds(
             "journalctl -u bazarr.service --no-pager | grep -q 'SignalR client for Radarr is connected'",
-            timeout=60,
+            timeout=dt.timedelta(seconds=60),
         )
         arr.wait_until_succeeds(
             "journalctl -u bazarr.service --no-pager | grep -q 'SignalR client for Sonarr is connected'",
-            timeout=60,
+            timeout=dt.timedelta(seconds=60),
         )
   '';
 }

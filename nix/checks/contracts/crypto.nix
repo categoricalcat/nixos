@@ -174,42 +174,68 @@ in
       ))
     ];
 
-  # SMB3_11 with mandatory 256-bit encryption server-side, sealed cifs mounts.
+  # NFSv4.2 TCP-only over Tailscale (wg-v1-ts-pqh-v1), never plaintext on eno1; Samba & rpcbind retired.
   lan =
     let
-      sambaSettings = self.nixosConfigurations.yifuwuqi.config.services.samba.settings.global or { };
-      algs =
-        let
-          raw = sambaSettings."server smb3 encryption algorithms" or "";
-        in
-        if raw == "" then [ ] else lib.splitString "," raw;
+      yifuwuqi = self.nixosConfigurations.yifuwuqi.config;
+      nfsServer = yifuwuqi.services.nfs.server;
+      nfsd = yifuwuqi.services.nfs.settings.nfsd or { };
+      fw = yifuwuqi.networking.firewall;
+      eno1 = fw.interfaces.eno1 or { };
+      tsTcp = (fw.interfaces.tailscale0 or { }).allowedTCPPorts or [ ];
+      exportLines = lib.filter (l: l != "" && !lib.hasPrefix "#" l) (lines nfsServer.exports);
+      badExports = lib.filter (
+        l: lib.match "^[^[:space:]]+[[:space:]]+100\\.64\\.0\\.0/10\\([^[:space:]]+\\)$" l == null
+      ) exportLines;
       serverIssues =
-        lib.optional (
-          sambaSettings."server min protocol" or "" != "SMB3_11"
-        ) "server min protocol must be SMB3_11"
+        lib.optional (yifuwuqi.services.samba.enable or false) "Samba must be disabled"
+        ++ lib.optional (!nfsServer.enable) "NFS server must be enabled"
+        ++ lib.optional (nfsServer.hostName != "100.69.0.6") "nfsd must bind Tailscale IP 100.69.0.6 only"
+        ++ lib.optional ((nfsd.udp or true) != false) "nfsd udp must be false"
+        ++ lib.optional ((nfsd.vers3 or true) != false) "nfsd vers3 must be false"
+        ++ lib.optional ((nfsd.vers4 or false) != true) "nfsd vers4 must be true"
+        ++ lib.optional ((nfsd."vers4.0" or true) != false) "nfsd vers4.0 must be false"
+        ++ lib.optional ((nfsd."vers4.2" or false) != true) "nfsd vers4.2 must be true"
+        ++ lib.optional (exportLines == [ ]) "NFS exports must be non-empty"
+        ++ lib.optional (badExports != [ ]) "NFS exports outside 100.64.0.0/10: ${toString badExports}"
+        ++ lib.optional (yifuwuqi.services.rpcbind.enable or false
+        ) "rpcbind must be disabled for NFSv4.2-only server"
         ++ lib.optional (
-          sambaSettings."server smb encrypt" or "" != "required"
-        ) "smb encrypt must be required"
+          lib.elem 2049 (fw.allowedTCPPorts or [ ]) || lib.elem 2049 (fw.allowedUDPPorts or [ ])
+        ) "NFS port 2049 must not be opened globally"
         ++ lib.optional (
-          algs == [ ] || !lib.all (a: lib.match "AES-256-[A-Z]+" (lib.trim a) != null) algs
-        ) "smb3 encryption algorithms must all be AES-256";
-      mountIssues = lib.concatMap (
-        name:
-        let
-          fs = self.nixosConfigurations.${name}.config.fileSystems;
-        in
-        lib.concatMap (
-          mnt:
-          let
-            e = fs.${mnt};
-          in
-          lib.optional (e.fsType == "cifs" && !lib.elem "seal" e.options) "${mnt} cifs mount missing seal"
-        ) (lib.attrNames fs)
-      ) (lib.attrNames self.nixosConfigurations);
+          lib.elem 2049 (eno1.allowedTCPPorts or [ ]) || lib.elem 2049 (eno1.allowedUDPPorts or [ ])
+        ) "NFS port 2049 must not be exposed on eno1"
+        ++ lib.optional (!lib.elem 2049 tsTcp) "NFS TCP 2049 must be allowed on tailscale0";
+      isNfs = fsType: fsType == "nfs" || fsType == "nfs4";
+      allMounts = lib.concatLists (
+        lib.mapAttrsToList (
+          name: hostCfg:
+          lib.mapAttrsToList (mnt: e: {
+            inherit name mnt e;
+            rpcbind = hostCfg.config.services.rpcbind.enable or false;
+          }) hostCfg.config.fileSystems
+        ) self.nixosConfigurations
+      );
+      nfsMounts = lib.filter (m: isNfs m.e.fsType) allMounts;
+      cifsMounts = lib.filter (m: m.e.fsType == "cifs") allMounts;
+      nfsHostsWithRpcbind = lib.unique (map (m: m.name) (lib.filter (m: m.rpcbind) nfsMounts));
+      mountIssues =
+        lib.optional (nfsMounts == [ ]) "no host declares an nfs mount"
+        ++ map (m: "${m.name}:${m.mnt} still uses cifs") cifsMounts
+        ++ map (h: "${h} enables rpcbind despite NFSv4.2-only mounts") nfsHostsWithRpcbind
+        ++ lib.concatMap (
+          m:
+          lib.optional (
+            !lib.hasPrefix "100.69.0.6:" m.e.device
+          ) "${m.name}:${m.mnt} nfs mount must target Tailscale IP 100.69.0.6"
+          ++ lib.optional (!lib.elem "vers=4.2" m.e.options) "${m.name}:${m.mnt} nfs mount missing vers=4.2"
+          ++ lib.optional (!lib.elem "proto=tcp" m.e.options) "${m.name}:${m.mnt} nfs mount missing proto=tcp"
+        ) nfsMounts;
     in
     [
       (contractIssues "crypto-lan" "yifuwuqi" serverIssues)
-      (contractIssues "crypto-lan" "cifs-clients" mountIssues)
+      (contractIssues "crypto-lan" "nfs-clients" mountIssues)
     ];
 
   # SOPS decrypts with the PQ age key alone on every host, yichuang included.

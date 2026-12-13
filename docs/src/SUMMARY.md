@@ -28,7 +28,7 @@
 - [Hosted Applications & Storage](<>)
   - [Hosted Web Services Directory](services/hosted-services.md)
   - [Arr & Media Stack Setup](services/arr-stack.md)
-  - [File Sharing (Samba & WebDAV)](services/file-sharing.md)
+  - [File Sharing (NFSv4.2 & WebDAV)](services/file-sharing.md)
   - [AI & Local Inference](services/ai-rocm.md)
 - [Nix Mesh & CI/CD](<>)
   - [CI/CD Pipeline & Runners](services/ci-cd.md)

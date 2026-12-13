@@ -313,12 +313,7 @@
             for pkg in firecrawl-mcp arr; do
               if [ -d "$hook_root/packages/$pkg" ] && { [ ! -e "$hook_root/packages/$pkg/node_modules" ] || [ -L "$hook_root/packages/$pkg/node_modules" ]; }; then
                 ln -sfn ${
-                  import ./node-types.nix {
-                    inherit (pkgs)
-                      fetchurl
-                      stdenv
-                      ;
-                  }
+                  pkgs.callPackage ./node-types.nix { }
                 }/node_modules "$hook_root/packages/$pkg/node_modules"
               fi
             done

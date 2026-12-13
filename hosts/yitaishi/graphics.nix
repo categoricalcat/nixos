@@ -28,7 +28,6 @@ in
       # Plymouth is disabled; defer amdgpu + firmware load to Stage-2 to shrink
       # the Lanzaboote UKI and remove GPU probing from serial Stage-1 initrd.
       initrd.enable = false;
-      opencl.enable = lib.mkForce false;
 
       overdrive = {
         enable = true;

@@ -99,8 +99,8 @@ ______________________________________________________________________
   - IP: `100.69.0.3/32`.
   - Configured with `exitNodeHost = "100.69.0.1"` (routes all roaming internet traffic securely through `yirukou`).
   - Tailscale SSH enabled for remote administration.
-- **Samba Client Automounts**:
-  - Mounts `/mnt/smb/share` and `/mnt/smb/the.files` over VPN or local LAN, monitored by `smb-mounts-recover.timer`.
+- **NFSv4.2 Client Automounts**:
+  - Mounts `/mnt/nfs/share` and `/mnt/nfs/the.files` from `100.69.0.6` over Tailscale (`wg-v1-ts-pqh-v1`), monitored by `nfs-mounts-recover.timer`.
 - **Distributed Build Client**:
   - Offloads heavy compilation jobs to `yifuwuqi` (16 jobs) and `yitaishi` (16 jobs), keeping laptop fans silent.
 

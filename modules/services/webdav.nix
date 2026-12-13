@@ -13,7 +13,10 @@ let
 
   buildAuthEnv = pkgs.writeShellApplication {
     name = "dufs-build-auth-env";
-    runtimeInputs = [ pkgs.openssl.bin ];
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.openssl.bin
+    ];
     text = ''
       user=""
       pass=""
@@ -31,7 +34,9 @@ let
       fi
 
       hash=$(printf '%s\n' "$pass" | openssl passwd -6 -stdin)
-      printf 'DUFS_AUTH=%s:%s@/:rw\n' "$user" "$hash" >"$RUNTIME_DIRECTORY/env"
+      tmp="$RUNTIME_DIRECTORY/env.tmp"
+      printf 'DUFS_AUTH=%s:%s@/:rw\n' "$user" "$hash" >"$tmp"
+      mv -f "$tmp" "$RUNTIME_DIRECTORY/env"
     '';
   };
 in
@@ -89,11 +94,12 @@ in
 
     dufs = {
       requires = [ "dufs-auth.service" ];
+      partOf = [ "dufs-auth.service" ];
       after = [ "dufs-auth.service" ];
       unitConfig.RequiresMountsFor = [ "/srv/shares/the.files" ];
       serviceConfig = {
         # Upstream dufs.nix sets UMask=0077; match /srv/shares/share (0775 yi:yi)
-        # so files uploaded over WebDAV stay group-writable across NFS/Samba.
+        # so files uploaded over WebDAV stay group-writable across NFS.
         UMask = lib.mkForce "0002";
         InaccessiblePaths = [
           "${config.users.users.yi.home}/.ssh"

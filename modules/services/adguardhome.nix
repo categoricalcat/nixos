@@ -130,11 +130,6 @@ in
 
         rewrites = [
           {
-            domain = "smb.${baseDomain}";
-            answer = yifuwuqiLan;
-            enabled = true;
-          }
-          {
             domain = "ssh.${baseDomain}";
             answer = yifuwuqiLan;
             enabled = true;

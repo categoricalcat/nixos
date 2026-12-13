@@ -16,7 +16,7 @@ ______________________________________________________________________
 | **Mounted Drives**      | `/mnt/slowass` (XFS), `/mnt/jooj` (XFS), `/mnt/windows` (NTFS3 automount)                               |
 | **Swap & Memory**       | Dedicated Swap partition (`a33ec516-9670-4fd7-90ce-e94d7b245051`) + ZRAM                                |
 | **Power Profile**       | Ultra-performance zero-power-saving policy (`tuned`, ASPM off, boost locked)                            |
-| **Secrets Integration** | Sops-nix with host ED25519 SSH key (`/persist/keys/ssh/ssh_host_ed25519_key`)                           |
+| **Secrets Integration** | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)                                         |
 
 ______________________________________________________________________
 
@@ -119,10 +119,10 @@ ______________________________________________________________________
 ## 7. Network & Storage Mounts
 
 - **LAN & Mesh**: NetworkManager with `checkReversePath = "loose"`. Tailscale IP `100.69.0.4/32`.
-- **Samba Client Automounts**:
-  - `/mnt/smb/share` $\\to$ `//yifuwuqi.lan/share`
-  - `/mnt/smb/the.files` $\\to$ `//yifuwuqi.lan/the.files`
-  - Monitored by `smb-mounts-recover.timer` (30-second health check and auto-remount).
+- **NFSv4.2 Client Automounts** (over Tailscale `wg-v1-ts-pqh-v1`):
+  - `/mnt/nfs/share` $\\to$ `100.69.0.6:/share`
+  - `/mnt/nfs/the.files` $\\to$ `100.69.0.6:/the.files`
+  - Monitored by `nfs-mounts-recover.timer` (30-second failed-automount recovery).
 
 ______________________________________________________________________
 

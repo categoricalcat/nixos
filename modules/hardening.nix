@@ -1,5 +1,5 @@
 # The shared systemd hardening baseline and the inventory the
-# hardening-baseline contract (nix/checks.nix) enforces: custom long-running
+# hardening-baseline contract (nix/checks/contracts/fleet.nix) enforces: custom long-running
 # units either satisfy every baseline key (scalar keys equal it;
 # RestrictAddressFamilies may be a subset; SystemCallFilter may only append `~`
 # deny groups), or carry `minus` with the exact keys they drop/weaken and why,
@@ -101,6 +101,7 @@ in
       };
       docs = { };
       docs-watcher = { };
+      dufs-auth = { };
       lidarr = servarrMinus;
       readarr = servarrMinus;
       prowlarr = servarrMinus;

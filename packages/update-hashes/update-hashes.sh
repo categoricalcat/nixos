@@ -72,7 +72,7 @@ build_force_toml() {
 }
 
 escape_ere() {
-  awk '{ gsub(/[.[\\*^$+?(){}|]/, "\\\\&"); print }' <<<"$1"
+  awk '{ gsub(/[][.\\*^$+?(){}|]/, "\\\\&"); print }' <<<"$1"
 }
 
 summarize_ok() {
@@ -98,10 +98,11 @@ summarize_ok() {
   esac
 }
 
+# shellcheck disable=SC2329 # invoked indirectly via launch
 update_hf_lfs() {
   local lfs_file="$repo/nix/hf-lfs.json"
   local specs updated tmp_out="" key hf_repo file_path oid
-  trap 'rm -f "${tmp_out:-}"' RETURN
+  trap 'rm -f "${tmp_out:-}"' EXIT
 
   specs=$(UPDATE_HASHES_REPO="$repo" nix eval \
     --extra-experimental-features nix-command --impure --json \
@@ -332,11 +333,15 @@ if ((${#selected_nv[@]} > 0)); then
 fi
 
 ver_flag=()
-((rehash)) && ver_flag=(--version=skip)
+if ((rehash)); then
+  ver_flag=(--version=skip)
+fi
 
 if [[ -n "${selected["eslint-env"]:-}" ]]; then
   eslint_flags=(--version=skip)
-  ((! rehash)) && eslint_flags+=(--generate-lockfile)
+  if ((! rehash)); then
+    eslint_flags+=(--generate-lockfile)
+  fi
   launch "eslint-env" nix-update -f "$repo/nix/update-pkgs.nix" "${eslint_flags[@]}" eslint-env
 fi
 
@@ -349,7 +354,9 @@ if [[ -n "${selected["sdcpp-webui"]:-}" ]]; then
 fi
 
 branch_flag=(--version=branch)
-((rehash)) && branch_flag=(--version=skip)
+if ((rehash)); then
+  branch_flag=(--version=skip)
+fi
 
 for go_pkg in tpm-fido2 adguard-exporter; do
   if [[ -n "${selected["$go_pkg"]:-}" ]]; then
@@ -362,11 +369,7 @@ if [[ -n "${selected["amplitube"]:-}" ]]; then
 fi
 
 if [[ -n "${selected["noobai-models"]:-}" ]]; then
-  log="$tmpdir/${#pids[@]}.log"
-  names+=("noobai-models")
-  logs+=("$log")
-  (update_hf_lfs >"$log" 2>&1) &
-  pids+=("$!")
+  launch "noobai-models" update_hf_lfs
 fi
 
 ok_indices=()

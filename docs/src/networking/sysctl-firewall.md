@@ -142,13 +142,14 @@ LAN addresses through the advertised subnet, not only direct Tailscale IPs.
 `hosts/yifuwuqi/networking/firewall.nix` enforces default-deny on `eno1` and
 configures least-privilege rules for container traffic to the host:
 
-- Trusted interface: `tailscale0`.
-- Allowed on `eno1` (LAN): SSH, the `systemd-resolved` stub (`53`), the
-  `workd` dev servers (`3000`, `6006`), and Samba/NetBIOS (`139`, `445`, `137`,
-  `138`). The port rules are family-agnostic, so they cover LAN IPv4 and the
-  ULA `fd75:c55f:6d19:1::2` alike; no explicit `ip6` rules are required. There
-  is no application port on this list: every nginx-frontable backend binds
-  loopback or the LAN address and is reached through the local ingress.
+- Allowed on `tailscale0`: SSH (`24212`), the `systemd-resolved` stub (`53`),
+  and NFSv4.2 (`2049` TCP, tailnet-only).
+- Allowed on `eno1` (LAN): SSH, the `systemd-resolved` stub (`53`), and the
+  `workd` dev servers (`3000`, `6006`). The port rules are family-agnostic, so
+  they cover LAN IPv4 and the ULA `fd75:c55f:6d19:1::2` alike; no explicit `ip6`
+  rules are required. There is no application port on this list: every
+  nginx-frontable backend binds loopback or the LAN address and is reached
+  through the local ingress.
 - Gateway traffic: `yirukou` reaches the mTLS ingress (`24120`) and nothing
   else; it is also the resolver, so no DNS port is opened on this host for it.
 - Inter-host egress: see
@@ -163,7 +164,7 @@ configures least-privilege rules for container traffic to the host:
     `publicDnsResolvers.ipv4`) are rejected in `forward`.
   - Scoped host API access: TCP `24888` (SearXNG for firecrawl) allowed only
     from application container subnets; Cloudflared is excluded.
-  - Default drop: All other host ports (SSH `24212`, Cockpit `24091`, PostgreSQL `5432`, Valkey `24379`, Prometheus `24090`, Samba `445`, Exporters) are dropped for container subnets.
+  - Default drop: All other host ports (SSH `24212`, Cockpit `24091`, PostgreSQL `5432`, Valkey `24379`, Prometheus `24090`, NFS `2049`, Exporters) are dropped for container subnets.
   - Cloudflared has the static `10.89.0.2` source on `cloudflared0`; its only
     explicit TCP host allowance is SSH `24212`, and it is excluded from the
     application API rule.
@@ -183,7 +184,7 @@ opens on a real interface is a recorded exception with the reason it is not an
 nginx vhost, and everything nginx can front binds loopback or a host address
 behind the local ingress instead — its interface rule is deleted, not
 narrowed. The closed list is the `listenerExceptions` table in
-`nix/checks.nix`, guarded by the `listener-exposure` eval contract, and it is
+`nix/checks/contracts/networking.nix`, guarded by the `listener-exposure` eval contract, and it is
 deliberately hand-written rather than derived: a derived table would restate
 the firewall and notice nothing, while a closed list fails evaluation in both
 directions — a new interface port with no recorded disposition, and a row
@@ -194,7 +195,7 @@ the list reads as a scope and enforces nothing.
 
 What may keep an interface rule at all:
 
-- a non-HTTP protocol nginx cannot front (DNS, DoT/DoQ, SMB/NetBIOS, DHCP,
+- a non-HTTP protocol nginx cannot front (DNS, DoT/DoQ, NFSv4.2, DHCP,
   WireGuard transport);
 - direct SSH (`24212`): the recovery lane. SSH must stay reachable when nginx
   or the mTLS material is broken, because it is the path used to repair them —

@@ -9,7 +9,7 @@ let
     };
     piano-maestro = {
       inherit (sources.piano-maestro) src;
-      root = "maestro-v3.0.0";
+      root = "maestro-v${sources.piano-maestro.version}";
     };
     songs-lakh-clean = {
       inherit (sources.songs-lakh-clean) src;
@@ -26,7 +26,7 @@ let
     pkgs.runCommandLocal "midi-${name}" { nativeBuildInputs = [ pkgs.unzip ]; } ''
       mkdir tree
       (cd tree && unpackFile ${src})
-      mv tree/${root} "$out"
+      mv "tree/${root}" "$out"
     '';
 in
 {

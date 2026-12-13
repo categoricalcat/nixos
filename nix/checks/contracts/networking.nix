@@ -105,8 +105,6 @@
         yifuwuqi = {
           tcp = {
             "53" = "systemd-resolved stub: LAN, tailnet and container DNS";
-            "139" = "Samba NetBIOS session, no HTTP shape";
-            "445" = "Samba SMB, no HTTP shape";
             "2049" = "NFSv4.2 over Tailscale (tailscale0 only; no HTTP shape)";
             "3000" = "workd dev server: recorded exception, declines to bind loopback";
             "6006" = "workd dev server: recorded exception, declines to bind loopback";
@@ -114,8 +112,6 @@
           };
           udp = {
             "53" = "systemd-resolved stub";
-            "137" = "NetBIOS name service, no HTTP shape";
-            "138" = "NetBIOS datagram service, no HTTP shape";
           };
         };
         yirukou = {

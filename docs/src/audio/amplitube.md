@@ -4,7 +4,7 @@ AmpliTube 5 is a Windows application. On `yitaishi`, `modules/audio/amplitube.ni
 
 ## Setup
 
-1. Rebuild `yitaishi`: run `su -`, then `nh os switch /mnt/smb/the.files/nixos`. A plain `nh os switch` builds `programs.nh.flake` (`/home/yi/the.files/nixos`), so update that clone first if you use it.
+1. Rebuild `yitaishi`: run `su -`, then `nh os switch /mnt/nfs/the.files/nixos`. A plain `nh os switch` builds `programs.nh.flake` (`/home/yi/the.files/nixos`), so update that clone first if you use it.
 1. Open **IK Product Manager** from the app launcher. The first launch creates the prefix and installs Product Manager silently. Sign in, then install and authorize AmpliTube 5 with the default paths.
 1. Open **AmpliTube 5** from the app launcher and select WineASIO in its audio settings.
 

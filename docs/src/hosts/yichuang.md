@@ -13,7 +13,7 @@ ______________________________________________________________________
 | **WSL Integration**        | `nixos-wsl` flake module (`inputs.nixos-wsl.nixosModules.default`) |
 | **Compute / Acceleration** | AMD ROCm support enabled (`rocmSupport = true`)                    |
 | **Default User**           | `yi` (with Home Manager profile `yijia`)                           |
-| **Secrets Integration**    | Sops-nix integration with host ED25519 SSH key                     |
+| **Secrets Integration**    | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)    |
 
 ______________________________________________________________________
 
@@ -30,8 +30,8 @@ Configured in `hosts/yichuang/configuration.nix`:
 
 ### 2.2 Remote Access & File Sharing
 
-- **OpenSSH Server**: Runs on standard port `22` with default loopback listening.
-- **Samba Client**: Mounts shared storage paths from `yifuwuqi` over local or mesh networking.
+- **OpenSSH Server**: Disabled (`services.openssh.enable = false`); WSL2 sessions attach directly from Windows.
+- **NFSv4.2 Client**: Mounts `/mnt/nfs/share` and `/mnt/nfs/the.files` from `yifuwuqi` (`100.69.0.6`) over Tailscale (requires WSL2 kernel 6.6+ and Windows Tailscale).
 - **Attic Cache Client**: Pre-configured to pull cached binary closures from `attic.aset.love/yi`.
 
 ______________________________________________________________________

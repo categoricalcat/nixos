@@ -42,7 +42,7 @@ in
     pkgs.tonelib-gfx
     pkgs.tonelib-metal
     pkgs.neural-amp-modeler-lv2
-    pkgs.ir-lv2
+    # pkgs.ir-lv2 # retired gtk2 dependencies
     pkgs.chow-centaur
     audioPkgs.amp-locker
     audioPkgs.rustortion

@@ -1,6 +1,6 @@
-# File Sharing (Samba & WebDAV)
+# File Sharing (NFSv4.2 & WebDAV)
 
-The infrastructure provides shared network storage using Samba (SMB/CIFS) for low-latency local mounts and WebDAV for HTTP-based file operations.
+The infrastructure provides shared network storage using kernel **NFSv4.2 over Tailscale** (`wg-v1-ts-pqh-v1`) for low-latency POSIX mounts and **WebDAV (`dufs`)** over HTTPS for browser and native DAV clients.
 
 ______________________________________________________________________
 
@@ -8,65 +8,64 @@ ______________________________________________________________________
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│                    yifuwuqi (Samba Server)                  │
+│               yifuwuqi (100.69.0.6, NFSv4.2 + dufs)         │
 │  ┌─────────────────────────┐     ┌───────────────────────┐  │
-│  │ Share: "share"          │     │ Share: "the.files"    │  │
-│  │ Path: /srv/shares/share │     │ Path: /home/yi/the.files│
-│  │ Read/Write: user yi     │     │ Read-Only: guest      │  │
+│  │ Export: /share          │     │ Export: /the.files    │  │
+│  │ Path: /srv/shares/share │     │ Path: ~yi/the.files   │  │
+│  │ all_squash -> yi:yi     │     │ all_squash -> yi:yi   │  │
 │  └───────────▲─────────────┘     └───────────▲───────────┘  │
 └──────────────┼───────────────────────────────┼──────────────┘
-               │ SMB2/3 Protocol               │
-               │ (LAN 10.42.0.2; Tailnet via yirukou)       │
+               │ NFSv4.2 TCP 2049 (tailscale0) │
+               │ Tailscale wg-v1-ts-pqh-v1     │
 ┌──────────────┴───────────────────────────────┴──────────────┐
-│                    Samba Client Gang                        │
-│        (yitaishi, yixiaoqing, yirukou, yichuang)            │
+│                     NFS Client Gang                         │
+│            (yitaishi, yixiaoqing, yichuang/WSL2)            │
 │  ┌─────────────────────────┐     ┌───────────────────────┐  │
-│  │ /mnt/smb/share          │     │ /mnt/smb/the.files    │  │
+│  │ /mnt/nfs/share          │     │ /mnt/nfs/the.files    │  │
 │  └─────────────────────────┘     └───────────────────────┘  │
 │  ┌───────────────────────────────────────────────────────┐  │
-│  │ smb-mounts-recover.timer (30s auto-recovery loop)     │  │
+│  │ nfs-mounts-recover.timer (30s auto-recovery loop)     │  │
 │  └───────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ______________________________________________________________________
 
-## 2. Samba Server Configuration (`modules/services/samba/server.nix`)
+## 2. NFSv4.2 Server Configuration (`modules/services/nfs/server.nix`)
 
-Hosted on `yifuwuqi` using native NixOS Samba integration:
+Hosted on `yifuwuqi` using the Linux kernel NFSv4 server (`services.nfs.server`):
 
-- **Access Control**: `hosts allow` accepts trusted LAN/ULA and loopback
-  sources. Tailnet clients reach `10.42.0.2` through `yirukou`'s SNATed
-  subnet route; the direct VPN CIDR is excluded.
-- **Configured Shares**:
-  - **`[share]`**: General-purpose high-capacity storage at `/srv/shares/share`. Directory permissions `0775` with `create mask = 0664` and `directory mask = 0775`.
-  - **`[the.files]`**: Bind-mount of `/home/yi/the.files` (the primary dotfiles and NixOS repository root). Allows guest read access with authenticated read-write for user `yi`.
-- **Security**: SMB protocol minimum version set to `SMB2_10` to disable legacy, insecure SMBv1 dialects.
+- **Transport & Access Control**: `nfsd` binds exclusively to `100.69.0.6` (`tailscale0`) on TCP `2049`, with UDP, NFSv3, NFSv4.0, `rpcbind` (`:111`), and `rpc-statd` disabled (`vers4.1` and `vers4.2` enabled). `yifuwuqi`'s firewall opens TCP `2049` on `tailscale0` only (never `eno1`), so all LAN and roaming traffic rides Tailscale's post-quantum WireGuard (`wg-v1-ts-pqh-v1`).
+- **Configured Exports** (scoped to `100.64.0.0/10`, enforced by `crypto-lan` in `nix/checks/contracts/crypto.nix`):
+  - **`/srv/shares`** (`fsid=0,crossmnt,ro,root_squash,no_subtree_check,insecure`): NFSv4 pseudo-root.
+  - **`/srv/shares/share`** (`fsid=1`): General-purpose storage (`0775 yi:yi`, self-bind-mounted so `nfsd` crosses out of the `ro` pseudo-root), exported `rw,sync,no_subtree_check,all_squash,anonuid=1000,anongid=1000,insecure`.
+  - **`/srv/shares/the.files`** (`fsid=2`): Bind-mount of `/home/yi/the.files` (primary dotfiles and NixOS repo root), same `all_squash` options.
+- **WSL2 Compatibility**: `insecure` permits NAT'd unprivileged source ports (`>= 1024`) from WSL2 (`yichuang`) through Windows Tailscale; peer identity is enforced by Tailscale and `tailscale0` firewalling.
+- **Boot Ordering**: `nfs-server.service` orders after `tailscaled.service` and waits up to 30s (`nfs-wait-tailscale-ip`) for `100.69.0.6` on `tailscale0` before starting `nfsd`.
+- **Startup Path**: `nfs-server.service` runs `nfsdctl autostart || rpc.nfsd`. With nfs-utils 3.2.1 on kernel 7.3, `nfsdctl` exits `Invalid argument` with or without `rpcbind`, `host=`, and the version keys (A/B VM runs, 2026-12-13), so `rpc.nfsd` starts `nfsd` from the same `nfs.conf`. With the stock version set (NFSv3 enabled) and no `rpcbind`, that fallback fails (`unable to set any sockets for nfsd`), so `vers3 = false` is load-bearing; `nfs-v4-no-rpcbind` asserts the resulting `/proc/fs/nfsd/versions` and the single `100.69.0.6:2049` listener.
 
 ______________________________________________________________________
 
-## 3. Samba Client Automounts (`modules/services/samba/client.nix`)
+## 3. NFSv4.2 Client Automounts (`modules/services/nfs/client.nix`)
 
-Deployed across all client machines (`yitaishi`, `yixiaoqing`, `yirukou`, `yichuang`):
+Deployed across client machines (`yitaishi`, `yixiaoqing`, `yichuang`):
 
 ### 3.1 Systemd Automount Units
 
-Mount points are created on-demand via `systemd.automounts`:
+Mount points are mounted on-demand via `x-systemd.automount`:
 
-- `/mnt/smb/share`
-- `/mnt/smb/the.files`
+- `/mnt/nfs/share` -> `100.69.0.6:/share`
+- `/mnt/nfs/the.files` -> `100.69.0.6:/the.files`
 
 Mount options:
 
-- `x-systemd.automount`, `x-systemd.idle-timeout=60`, `x-systemd.device-timeout=5s`, `x-systemd.mount-timeout=5s`, `noauto`, `_netdev`, `nofail`.
-- Authenticates using credentials from Sops-nix (`/run/secrets/samba/credentials`).
+- `vers=4.2`, `proto=tcp`, `hard`, `timeo=100`, `retrans=3`, `noatime`, `nodiratime`, `x-systemd.automount`, `x-systemd.mount-timeout=10s`, `noauto`, `nofail`, `_netdev` (plus `x-systemd.after=tailscaled.service` when `services.tailscale.enable` is true).
 
-### 3.2 Automated Mount Recovery Daemon
+### 3.2 Automated Mount Recovery
 
-To handle network roaming (e.g. laptop switching between Wi-Fi and Tailscale) without stuck CIFS mounts:
-
-- **`smb-mounts-recover.service`**: Periodically checks mount point responsiveness. If a mount becomes unreachable or enters a stale state, it forcefully unmounts (`umount -l`) and restarts the systemd mount unit.
-- **`smb-mounts-recover.timer`**: Triggers the health check every **30 seconds**.
+- **`nfs-mounts-recover.service`**: Checks automount units and resets/restarts any failed unit after roaming or server reboots.
+- **`nfs-mounts-recover.timer`**: Runs every **30 seconds**.
+- **Manual remount**: a mounted client keeps the file handles from its first lookup, so a server-side export change (such as the `/srv/shares/share` self-bind) reaches it only after, as root, `systemctl stop mnt-nfs-share.mount; systemctl start mnt-nfs-share.automount`. `nfs-mounts-recover` revives failed units only, so a stopped automount (for example after a second `umount -l`) stays down until started.
 
 ______________________________________________________________________
 
@@ -81,7 +80,7 @@ ______________________________________________________________________
 
 ## 5. Key Source Files
 
-- `modules/services/samba/server.nix`
-- `modules/services/samba/client.nix`
+- `modules/services/nfs/server.nix`
+- `modules/services/nfs/client.nix`
 - `modules/services/webdav.nix`
 - `hosts/yifuwuqi/services.nix`

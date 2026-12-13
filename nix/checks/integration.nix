@@ -19,6 +19,116 @@
         }
       );
 
+      # Prove modules/services/nfs/{server,client}.nix operate NFSv4.2-only
+      # without rpcbind or v2/v3 statd (zero :111 listeners, TCP 2049 bound
+      # strictly to 100.69.0.6, all_squash to yi:yi, and clean systemd state).
+      nfs-v4-no-rpcbind =
+        let
+          # qemu-vm.nix replaces top-level `fileSystems` with `mkVMOverride
+          # virtualisation.fileSystems`; remap the real module's `fileSystems`
+          # so the VM exercises its exact mounts alongside the default VM root.
+          withVmFs =
+            path:
+            let
+              mod = import path;
+            in
+            lib.mirrorFunctionArgs mod (
+              args:
+              let
+                res = mod args;
+              in
+              removeAttrs res [ "fileSystems" ] // { virtualisation.fileSystems = res.fileSystems; }
+            );
+        in
+        pkgs.testers.runNixOSTest {
+          name = "nfs-v4-no-rpcbind";
+          nodes = {
+            server =
+              { lib, ... }:
+              {
+                imports = [ (withVmFs ../../modules/services/nfs/server.nix) ];
+                _module.args.addresses.network.tailscale = {
+                  interface = "eth1";
+                  ipv4 = {
+                    host = "100.69.0.6";
+                    cidr = "100.64.0.0/10";
+                  };
+                };
+                virtualisation.vlans = [ 1 ];
+                networking = {
+                  # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.
+                  interfaces.eth1.ipv4.addresses = lib.mkForce [
+                    {
+                      address = "100.69.0.6";
+                      prefixLength = 10;
+                    }
+                  ];
+                  firewall.interfaces.eth1.allowedTCPPorts = [ 2049 ];
+                };
+                users = {
+                  groups.yi.gid = 1000;
+                  users.yi = {
+                    isNormalUser = true;
+                    uid = 1000;
+                    group = "yi";
+                  };
+                };
+                system.activationScripts.seedTheFiles = ''
+                  mkdir -p /home/yi/the.files /srv/shares/the.files /srv/shares/share
+                  chown 1000:1000 /home/yi/the.files /srv/shares/share
+                  chmod 0775 /srv/shares/share
+                  printf 'from-server\n' > /home/yi/the.files/hello
+                  chown 1000:1000 /home/yi/the.files/hello
+                '';
+              };
+
+            client =
+              { lib, ... }:
+              {
+                imports = [ (withVmFs ../../modules/services/nfs/client.nix) ];
+                _module.args.allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.host = "100.69.0.6";
+                virtualisation.vlans = [ 1 ];
+                # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.
+                networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
+                  {
+                    address = "100.69.0.4";
+                    prefixLength = 10;
+                  }
+                ];
+              };
+          };
+
+          testScript = ''
+            start_all()
+            server.wait_for_unit("nfs-server.service")
+            server.wait_for_unit("nfs-mountd.service")
+            client.wait_for_unit("multi-user.target")
+
+            for node in (server, client):
+              failed = node.succeed("systemctl --failed --no-legend").strip()
+              assert failed == "", f"failed units on {node.name}: {failed}"
+              rpcbind_socks = node.succeed("ss -tuln | awk '$5 ~ /:111$/'").strip()
+              assert rpcbind_socks == "", f"unexpected :111 listener on {node.name}: {rpcbind_socks}"
+
+            nfs_tcp = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
+            assert nfs_tcp == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP, got {nfs_tcp}"
+            nfs_udp = server.succeed("ss -uln | awk '$4 ~ /:2049$/'").strip()
+            assert nfs_udp == "", f"unexpected UDP 2049 listener: {nfs_udp}"
+            versions = server.succeed("cat /proc/fs/nfsd/versions").split()
+            for want in ("-3", "-4.0", "+4.1", "+4.2"):
+              assert want in versions, f"nfsd versions {versions} lack {want}"
+
+            assert client.succeed("cat /mnt/nfs/the.files/hello").strip() == "from-server"
+            client.succeed("printf 'from-client-tf\n' > /mnt/nfs/the.files/probe")
+            assert server.succeed("stat -c '%u:%g' /home/yi/the.files/probe").strip() == "1000:1000"
+            client.succeed("printf 'from-client\n' > /mnt/nfs/share/probe")
+            assert server.succeed("stat -c '%u:%g' /srv/shares/share/probe").strip() == "1000:1000"
+            assert server.succeed("cat /srv/shares/share/probe").strip() == "from-client"
+            mounts = client.succeed("findmnt -n -o FSTYPE,OPTIONS /mnt/nfs/share")
+            assert "nfs4" in mounts and "vers=4.2" in mounts and "proto=tcp" in mounts, f"bad mount opts: {mounts}"
+          '';
+        };
+
       # A3: the ai-gate behavior matrix (modules/services/ssh/scripts/).
       ai-gate = pkgs.runCommand "check-ai-gate" { } ''
         bash ${../../modules/services/ssh/scripts/ai-gate-test.sh} ${../../modules/services/ssh/scripts/ai-gate.sh}

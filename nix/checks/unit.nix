@@ -122,25 +122,65 @@ let
           ruleLines = lib.splitString "\n" (
             builtins.readFile ../../nix/ast-grep/rules/no-unmanaged-hashes.yml
           );
-          ignoredPaths = lib.concatMap (
+          ignoredPaths =
+            (lib.foldl'
+              (
+                acc: line:
+                if line == "ignores:" then
+                  acc // { inIgnores = true; }
+                else if acc.inIgnores then
+                  let
+                    m = builtins.match "  - (.*)" line;
+                  in
+                  if m != null then
+                    acc // { paths = acc.paths ++ [ (builtins.head m) ]; }
+                  else
+                    acc // { inIgnores = false; }
+                else
+                  acc
+              )
+              {
+                inIgnores = false;
+                paths = [ ];
+              }
+              ruleLines
+            ).paths;
+          updatePkgsEntries = lib.concatMap (
             line:
             let
-              m = builtins.match "  - (.*)" line;
+              m = builtins.match "  ([a-z0-9-]+) = pkgs\\.callPackage \\.\\./([^ ]+) [{] [}];" line;
+            in
+            lib.optional (m != null) {
+              name = builtins.elemAt m 0;
+              file =
+                let
+                  rel = builtins.elemAt m 1;
+                in
+                if lib.hasSuffix ".nix" rel then rel else "${rel}/default.nix";
+            }
+          ) (lib.splitString "\n" (builtins.readFile ../../nix/update-pkgs.nix));
+          scriptTargetLines = lib.concatMap (
+            line:
+            let
+              m = builtins.match "nix_update_targets=\\(([^)]+)\\)" line;
             in
             lib.optional (m != null) (builtins.head m)
-          ) ruleLines;
-          updatePkgsText = builtins.readFile ../../nix/update-pkgs.nix;
+          ) (lib.splitString "\n" (builtins.readFile ../../packages/update-hashes/update-hashes.sh));
+          scriptTargets =
+            if lib.length scriptTargetLines == 1 then
+              lib.splitString " " (builtins.head scriptTargetLines)
+            else
+              [ ];
         in
         {
           expr =
             ignoredPaths != [ ]
-            && lib.all (
-              p:
-              builtins.pathExists (../.. + "/${p}")
-              && (
-                p == "nix/sources/generated.nix" || lib.hasInfix (lib.removeSuffix "/default.nix" p) updatePkgsText
-              )
-            ) ignoredPaths;
+            && lib.elem "nix/sources/generated.nix" ignoredPaths
+            && lib.all (p: builtins.pathExists (../.. + "/${p}")) ignoredPaths
+            &&
+              lib.sort lib.lessThan (lib.remove "nix/sources/generated.nix" ignoredPaths)
+              == lib.sort lib.lessThan (map (e: e.file) updatePkgsEntries)
+            && lib.sort lib.lessThan scriptTargets == lib.sort lib.lessThan (map (e: e.name) updatePkgsEntries);
           expected = true;
         };
       testImageModelHfLfsHashes =

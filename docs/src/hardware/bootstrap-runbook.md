@@ -36,7 +36,7 @@ ______________________________________________________________________
                                │
 ┌──────────────────────────────▼──────────────────────────────┐
 │ 6. Execute Post-Deploy Service Initializations              │
-│    (Attic cache, Forgejo, Tailscale, Samba smbpasswd)       │
+│    (Attic cache, Forgejo, Tailscale)                        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -256,13 +256,7 @@ runuser -u forgejo -- forgejo admin user create \
 # Place token into SOPS (as root): sops set secrets/secrets.yaml '["tokens"]["forgejo-runner"]' "<token>"
 ```
 
-### 7.3 Samba User Password (on `yifuwuqi`, as `root`)
-
-```bash
-smbpasswd -a yi
-```
-
-### 7.4 Tailscale Network Authentication (as `root`)
+### 7.3 Tailscale Network Authentication (as `root`)
 
 ```bash
 # Authenticate node to tailnet

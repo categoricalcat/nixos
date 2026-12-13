@@ -19,14 +19,16 @@ buildGoModule {
 
   vendorHash = "sha256-Q/FapUvEW/i7acfIPtlJqlTQ4/LKCeUJa3gU7xMX/C4=";
 
+  strictDeps = true;
+
   nativeBuildInputs = [ pkg-config ];
   buildInputs = [ fprintd ];
 
-  meta = with lib; {
+  meta = {
     description = "Virtual FIDO2 security key using TPM and Fingerprint";
     homepage = "https://github.com/mc256/tpm-fido2-thinkpad-linux";
-    license = licenses.mit;
+    license = lib.licenses.mit;
     mainProgram = "tpm-fido";
-    platforms = platforms.linux;
+    platforms = lib.platforms.linux;
   };
 }

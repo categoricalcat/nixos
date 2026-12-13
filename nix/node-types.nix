@@ -4,15 +4,10 @@
 # without any npm install at build or dev time.
 {
   stdenv,
-  fetchurl,
+  callPackage,
 }:
 let
-  generated = import ./sources/generated.nix {
-    inherit fetchurl;
-    fetchgit = null;
-    fetchFromGitHub = null;
-    dockerTools = null;
-  };
+  generated = callPackage ./sources/generated.nix { };
 in
 # Unpack a vendored npm tarball into a shared node_modules tree for the
 # Nix builds and the devshell (so tsserver resolves @types/node in-editor).

@@ -32,9 +32,6 @@ DEFAULT_CSV_PATHS = [
     Path(
         "/mnt/nfs/the.files/nixos/tools/zero-parades/output/zero_parades_dialogue_en.csv"
     ),
-    Path(
-        "/mnt/smb/the.files/nixos/tools/zero-parades/output/zero_parades_dialogue_en.csv"
-    ),
     Path.home() / ".cache/zero-parades/zero_parades_dialogue_en.csv",
 ]
 

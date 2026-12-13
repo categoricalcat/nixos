@@ -14,7 +14,6 @@ in
 {
   imports = [
     ../../modules/services/nfs/server.nix
-    ../../modules/services/samba/server.nix
     ../../modules/services/avahi.nix
     ../../modules/services/ssh
     ../../modules/services/cloudflared.nix

@@ -1,11 +1,11 @@
 # Renders registry-derived reference tables into the mdbook fragments under
 # docs/src/generated/. Committed fragments are the rendered source of truth;
-# the docs-registry-sync check (nix/checks.nix) re-renders and fails on drift,
+# the docs-registry-sync check (nix/checks/docs.nix) re-renders and fails on drift,
 # so a registry edit without a doc refresh breaks CI instead of quietly
 # becoming historical fiction. Edit the registry, not the fragments.
 #
 # Data sources: `addresses` is modules/addresses.nix; `exporterMatrix` is
-# derived in nix/checks.nix from the evaluated host configs (exporter ports
+# derived in nix/checks/docs.nix from the evaluated host configs (exporter ports
 # come from module defaults, not the registry). Per-host interface tables and
 # networking-page matrices stay manual prose for now.
 {

@@ -12,7 +12,7 @@ let
 
   # One account per container: each number is shared by the account and its
   # own group, so podman renders `user` at eval time (policy: container
-  # accounts pin 330-399, one principal per ID; see nix/checks.nix).
+  # accounts pin 330-399, one principal per ID; see nix/checks/contracts/fleet.nix).
   containerAccounts = {
     firecrawl-postgres = 334;
     firecrawl-rabbitmq = 335;

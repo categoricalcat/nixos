@@ -45,6 +45,7 @@
       # keep NVMe root (from hardware.nix/btrfs.nix) and X670 USB emergency keyboard.
       includeDefaultModules = false;
       availableKernelModules = {
+        # Beat nixos-generate-config's list in hardware.nix (unneeded on NVMe-only root).
         ahci = lib.mkForce false;
         usb_storage = lib.mkForce false;
         sd_mod = lib.mkForce false;

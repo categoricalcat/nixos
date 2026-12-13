@@ -76,7 +76,6 @@ in
     ../../modules/services/ssh
     ../../modules/distributed-builds.nix
     ../../modules/services/nfs/client.nix
-    ../../modules/services/samba/client.nix
   ];
 
   security.fido2.enable = true;

@@ -17,10 +17,12 @@ buildGoModule {
 
   vendorHash = "sha256-js6xO/Sv42saeq2W7MWt7q0As6BvjglgothrT/Fv47E=";
 
-  meta = with lib; {
+  strictDeps = true;
+
+  meta = {
     description = "Prometheus exporter for AdGuard Home DNS statistics";
     homepage = "https://github.com/znand-dev/adguardexporter";
-    license = licenses.mit;
-    platforms = platforms.linux;
+    license = lib.licenses.mit;
+    platforms = lib.platforms.linux;
   };
 }

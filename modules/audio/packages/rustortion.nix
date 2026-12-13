@@ -31,6 +31,8 @@ stdenv.mkDerivation {
   # The plugin zip has no top-level folder
   sourceRoot = ".";
 
+  strictDeps = true;
+
   nativeBuildInputs = [
     autoPatchelfHook
     unzip
@@ -73,11 +75,11 @@ stdenv.mkDerivation {
     runHook preInstall
 
     standalone=rustortion-standalone-x86_64-unknown-linux-gnu
-    install -Dm755 $standalone/rustortion -t $out/bin
-    mkdir -p $out/share/rustortion $out/lib/vst3 $out/lib/clap
-    cp -r $standalone/impulse_responses $standalone/presets $out/share/rustortion/
-    cp -r Rustortion.vst3 $out/lib/vst3/
-    cp Rustortion.clap $out/lib/clap/
+    install -Dm755 "$standalone/rustortion" -t "$out/bin"
+    mkdir -p "$out/share/rustortion" "$out/lib/vst3" "$out/lib/clap"
+    cp -r "$standalone/impulse_responses" "$standalone/presets" "$out/share/rustortion/"
+    cp -r Rustortion.vst3 "$out/lib/vst3/"
+    cp Rustortion.clap "$out/lib/clap/"
 
     runHook postInstall
   '';

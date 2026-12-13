@@ -7,10 +7,9 @@
 }:
 
 let
-  ts = addresses.network.tailscale;
-  tsIp = ts.ipv4.host;
-  tsIface = ts.interface;
-  tsCidr = ts.ipv4.cidr;
+  inherit (addresses.network.tailscale) interface ipv4;
+  tsIp = ipv4.host;
+  tsCidr = ipv4.cidr;
 
   shareExportOptions = [
     "rw"
@@ -33,17 +32,21 @@ let
     ];
     text = ''
       for _ in $(seq 1 30); do
-        if ip -4 -o addr show dev ${lib.escapeShellArg tsIface} | grep -Fq ${lib.escapeShellArg "${tsIp}/"}; then
+        if ip -4 -o addr show dev ${lib.escapeShellArg interface} | grep -Fq ${lib.escapeShellArg "${tsIp}/"}; then
           exit 0
         fi
         sleep 1
       done
-      echo "Timed out waiting for ${tsIp} on ${tsIface}" >&2
+      echo "Timed out waiting for ${tsIp} on ${interface}" >&2
       exit 1
     '';
   };
 in
 {
+  # nixpkgs nfsd.nix and tasks/filesystems/nfs.nix unconditionally enable
+  # rpcbind (0.0.0.0:111 / [::]:111 TCP+UDP); NFSv4.2 uses TCP 2049 only.
+  services.rpcbind.enable = lib.mkForce false;
+
   services.nfs = {
     server = {
       enable = true;
@@ -82,16 +85,22 @@ in
   };
 
   systemd = {
-    services.nfs-server = {
-      wants = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      serviceConfig.ExecStartPre = lib.getExe waitTailscaleIp;
+    services = {
+      nfs-server = {
+        wants = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        after = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        serviceConfig.ExecStartPre = lib.getExe waitTailscaleIp;
+      };
+      # Mask NFSv2/v3 NLM status daemons: nfs-server.service Wants= them, and
+      # rpc-statd Requires= rpcbind.socket (disabled above for NFSv4.2-only).
+      rpc-statd.enable = lib.mkForce false;
+      rpc-statd-notify.enable = lib.mkForce false;
     };
 
     tmpfiles.rules = [
@@ -100,9 +109,19 @@ in
     ];
   };
 
-  fileSystems."/srv/shares/the.files" = {
-    device = "/home/yi/the.files";
-    fsType = "none";
-    options = [ "bind" ];
+  fileSystems = {
+    # Self-bind so `/srv/shares/share` is a kernel mountpoint (`d_mountpoint`):
+    # without a mount boundary under the `fsid=0,ro,crossmnt` pseudo-root,
+    # Linux `nfsd` never calls `nfsd_cross_mnt` and serves `share` as `ro,root_squash`.
+    "/srv/shares/share" = {
+      device = "/srv/shares/share";
+      fsType = "none";
+      options = [ "bind" ];
+    };
+    "/srv/shares/the.files" = {
+      device = "/home/yi/the.files";
+      fsType = "none";
+      options = [ "bind" ];
+    };
   };
 }

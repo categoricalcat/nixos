@@ -27,6 +27,8 @@ stdenv.mkDerivation {
   # The zip has no top-level folder
   sourceRoot = ".";
 
+  strictDeps = true;
+
   nativeBuildInputs = [
     autoPatchelfHook
     unzip
@@ -69,11 +71,11 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 "Amp Locker Standalone" $out/bin/amp-locker
-    mkdir -p $out/lib/vst3 $out/lib/lv2 $out/share/amp-locker
-    cp -r "Amp Locker.vst3" $out/lib/vst3/
-    cp -r "Amp Locker.lv2" $out/lib/lv2/
-    cp -r AmpLockerData $out/share/amp-locker/
+    install -Dm755 "Amp Locker Standalone" "$out/bin/amp-locker"
+    mkdir -p "$out/lib/vst3" "$out/lib/lv2" "$out/share/amp-locker"
+    cp -r "Amp Locker.vst3" "$out/lib/vst3/"
+    cp -r "Amp Locker.lv2" "$out/lib/lv2/"
+    cp -r AmpLockerData "$out/share/amp-locker/"
 
     runHook postInstall
   '';

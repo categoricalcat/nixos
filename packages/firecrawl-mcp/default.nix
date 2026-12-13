@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  fetchurl,
+  callPackage,
   typescript,
   nodejs_26,
   makeWrapper,
@@ -11,12 +11,7 @@ let
   # Vendored @types/node + undici-types tree, shared with packages/arr and
   # the devshell (nix/node-types.nix); dev-time types only, nothing is
   # installed at runtime.
-  nodeModules = import ../../nix/node-types.nix {
-    inherit
-      stdenv
-      fetchurl
-      ;
-  };
+  nodeModules = callPackage ../../nix/node-types.nix { };
 in
 stdenv.mkDerivation {
   pname = "firecrawl-mcp";

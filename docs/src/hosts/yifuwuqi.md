@@ -15,7 +15,7 @@ ______________________________________________________________________
 | **Filesystems**         | Ext4 root (`f4da9378-1ca6-4261-94c9-05446f4a89b5`), VFAT `/boot` (`E9B8-1C69`), no swap   |
 | **Memory / Swap**       | ZRAM-optimized swap (`vm.swappiness = 180`, `vm.page-cluster = 0`)                        |
 | **Power Profile**       | 24/7 server mode (`performance` governor, power management sleep disabled, weekly fstrim) |
-| **Secrets Integration** | Sops-nix with host ED25519 SSH key (`/persist/keys/ssh/ssh_host_ed25519_key`)             |
+| **Secrets Integration** | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)                           |
 
 ### 1.1 Power and Clocking Behavior (measured 2026-11-17)
 
@@ -89,7 +89,7 @@ ______________________________________________________________________
 ├──────────────────────────────┼──────────────────────────────┤
 │ Valkey (Redis fork)          │ DB 1: SearXNG rate limiter   │
 ├──────────────────────────────┼──────────────────────────────┤
-│ Samba Server                 │ /srv/shares/share            │
+│ NFSv4.2 Server (tailscale0)  │ /srv/shares/share            │
 │                              │ /home/yi/the.files           │
 ├──────────────────────────────┼──────────────────────────────┤
 │ WebDAV (dufs)                │ /srv/shares                  │
@@ -108,11 +108,11 @@ ______________________________________________________________________
 - **DB 1**: Rate limiting backend for SearXNG. Unbound's L2 cache is the valkey on `yirukou`, not this one.
 - **DB 2**: Persistent session store for Authelia.
 
-### 3.3 Samba File Server
+### 3.3 NFSv4.2 File Server
 
-- Configured in `modules/services/samba/server.nix`:
-  - `share` $\\to$ `/srv/shares/share` (0775 permissions)
-  - `the.files` $\\to$ `/home/yi/the.files` (read-only guest, read-write user `yi`)
+- Configured in `modules/services/nfs/server.nix` (bound to `100.69.0.6:2049` on `tailscale0` only):
+  - `/share` $\\to$ `/srv/shares/share` (`all_squash` to `yi:yi`, `0775`)
+  - `/the.files` $\\to$ `/home/yi/the.files` (`all_squash` to `yi:yi`)
 
 ______________________________________________________________________
 
@@ -203,7 +203,7 @@ ______________________________________________________________________
 - **Service Sandboxing**: Loki, Vector, opencode, dsh, SillyTavern, Seerr,
   `llama-cpp`, and `llama-cpp-idle-unload` adopt the `systemdHardening`
   baseline from `modules/hardening.nix`, whose per-unit exception inventory
-  the `hardening-baseline` contract (`nix/checks.nix`) enforces; Cockpit is
+  the `hardening-baseline` contract (`nix/checks/contracts/fleet.nix`) enforces; Cockpit is
   exempt and carries a partial set. PostgreSQL, Loki, and
   `llama-cpp-idle-unload` add loopback `IPAddressAllow`. Documented
   exceptions: Loki keeps `AF_NETLINK`

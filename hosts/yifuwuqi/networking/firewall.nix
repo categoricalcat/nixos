@@ -57,16 +57,12 @@ in
         allowedTCPPorts = [
           addresses.ssh.listenPort
           addresses.dns.port
-          139 # Samba NetBIOS Session
-          445 # Samba SMB
           3000 # workd dev server
           6006 # workd dev server
         ];
 
         allowedUDPPorts = [
           addresses.dns.port
-          137 # NetBIOS Name Service
-          138 # NetBIOS Datagram Service
         ];
       };
 

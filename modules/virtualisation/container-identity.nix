@@ -1,5 +1,5 @@
 # Pure container identity extractor shared by the static config contract
-# (nix/checks.nix) and the runtime security-monitor audit
+# (nix/checks/contracts/fleet.nix) and the runtime security-monitor audit
 # (modules/services/monitoring/security-monitor/default.nix).
 { lib }:
 let

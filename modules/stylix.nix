@@ -41,6 +41,9 @@ in
     {
       home.pointerCursor.enable = true;
       stylix.targets.rofi.enable = false;
+      # stylix still themes HM's renamed wayland.windowManager.river (now
+      # river-classic), warning on every eval; no host runs river.
+      stylix.targets.river.enable = false;
     }
     (
       { config, lib, ... }:

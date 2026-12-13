@@ -220,7 +220,7 @@ in
         rpq = survivor.succeed("cat /tmp/shared/rebuilt-age-pq.pub").strip()
         assert rpq.startswith("age1pq1") and rpq != spq, "rebuilt age-pq recipient missing"
         rules = (
-            """${rulesTemplate}"""
+            r"""${rulesTemplate}"""
             .replace("@SURVIVOR_R@", sr)
             .replace("@REBUILT_R@", rr)
             .replace("@SURVIVOR_PQ@", spq)
