@@ -13,9 +13,6 @@
   ];
 
   services = {
-    # Skip logtail HTTP flush on daemon stop and `tailscaled --cleanup` (~2s shutdown stall).
-    tailscale.disableUpstreamLogging = true;
-
     llama-cpp-node = {
       enable = true;
       backend = "vulkan";

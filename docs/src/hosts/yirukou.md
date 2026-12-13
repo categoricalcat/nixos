@@ -53,13 +53,13 @@ ______________________________________________________________________
 
 ### Interface Assignments
 
-| Interface    | Type        | Address / Subnet                          | Role                                                                    |
-| ------------ | ----------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| `enp7s0`     | Physical    | Dynamic DHCPv4, IPv6 disabled             | Primary WAN uplink (route metric 100)                                   |
-| `enp6s0`     | Physical    | Dynamic DHCPv4, IPv6 disabled             | IPv4-only fallback uplink (route metric 200)                            |
-| `br0`        | Bridge      | `10.42.0.1/24`, `fd75:c55f:6d19:1::1/64`  | Trusted LAN bridge bridging physical ports `enp5s0`, `enp4s0`, `enp3s0` |
-| `enp2s0.42`  | 802.1Q VLAN | `10.42.42.1/24`, `fd75:c55f:6d19:2::1/64` | Untrusted / Guest VLAN 42 on parent port `enp2s0`                       |
-| `tailscale0` | Tunnel      | `100.69.0.1/32`                           | Tailscale mesh interface (`both` mode: subnet router + exit node)       |
+| Interface    | Type        | Address / Subnet                          | Role                                                                                                           |
+| ------------ | ----------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `enp7s0`     | Physical    | Dynamic DHCPv4, IPv6 disabled             | Primary WAN uplink (route metric 100)                                                                          |
+| `enp6s0`     | Physical    | Dynamic DHCPv4, IPv6 disabled             | IPv4-only fallback uplink (route metric 200)                                                                   |
+| `br0`        | Bridge      | `10.42.0.1/24`, `fd75:c55f:6d19:1::1/64`  | Trusted LAN bridge bridging physical ports `enp5s0`, `enp4s0`, `enp3s0`                                        |
+| `enp2s0.42`  | 802.1Q VLAN | `10.42.42.1/24`, `fd75:c55f:6d19:2::1/64` | Untrusted / Guest VLAN 42 on parent port `enp2s0`                                                              |
+| `tailscale0` | Tunnel      | `100.69.0.1/32`                           | Tailscale mesh interface (`both` mode: subnet router + exit node, `acceptDns = false`, `acceptRoutes = false`) |
 
 Both WANs are IPv4-only (`DHCP = "ipv4"`, `IPv6AcceptRA = "no"`,
 `LinkLocalAddressing = "no"`). IPv6 exists only on the LAN segments as a static
@@ -83,7 +83,7 @@ ______________________________________________________________________
 
 ### 3.2 Tailscale UDP Generic Receive Offload (GRO)
 
-- `tailscale-udp-gro.service`: Runs on boot to enable `rx-udp-gro-forwarding on` and `rx-gro-list off` across all WAN, LAN bridge, and physical interfaces (`enp7s0`, `enp6s0`, `br0`, `enp5s0`, `enp4s0`, `enp3s0`, `enp2s0`) for high-throughput WireGuard/Tailscale processing.
+- `tailscale-udp-gro.service` (configured via `yi.tailscale.udpGroInterfaces` in `modules/services/tailscale.nix`): Runs after `network-online.target` and before `tailscaled.service` to enable `rx-udp-gro-forwarding on` and `rx-gro-list off` across all WAN, LAN bridge, and physical interfaces (`enp7s0`, `enp6s0`, `br0`, `enp5s0`, `enp4s0`, `enp3s0`, `enp2s0`) for high-throughput WireGuard/Tailscale processing.
 
 ### 3.3 Kea DHCPv4 Server
 
@@ -163,6 +163,7 @@ ______________________________________________________________________
 
 ## 6. Observability & Monitoring
 
+- **Cockpit Bridge (`yi.cockpit.role = "bridge"`)**: Headless `cockpit-bridge` (no `cockpit.socket` or listening port), reachable over LAN PQ SSH via `https://cockpit.aset.love/=yirukou` on `yifuwuqi`. `yi` is unprivileged here (no `wheel`, no `sudo`), so the session has Limited access; logs are readable through `systemd-journal`.
 - **Vector**: Ships systemd journal logs to central Loki on `yifuwuqi`.
 - **GoAccess**: Ingests `/var/log/nginx/access.log`, serves real-time HTML report at `/var/lib/goaccess/index.html`, runs WebSocket daemon on port `7890`.
 - **Prometheus Exporters**:

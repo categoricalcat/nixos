@@ -33,8 +33,8 @@ in
 
     acceptRoutes = lib.mkOption {
       type = lib.types.bool;
-      default = true;
-      description = "Whether client-mode hosts should accept advertised Tailscale subnet routes.";
+      default = !isServer;
+      description = "Whether to accept advertised Tailscale subnet routes (default: `client` mode only).";
     };
 
     acceptDns = lib.mkOption {
@@ -59,67 +59,105 @@ in
       default = false;
       description = "Enable Tailscale SSH.";
     };
+
+    udpGroInterfaces = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Network interfaces to configure with `rx-udp-gro-forwarding on` and
+        `rx-gro-list off` before `tailscaled` starts (recommended on Linux
+        subnet routers and exit nodes).
+      '';
+    };
   };
 
   config =
     let
-      # Flags that are also valid for `tailscale set`. We feed the exact same
-      # list to both `extraUpFlags` (first registration) and `extraSetFlags`
-      # (re-applied on every daemon start) so a rebuild always reconciles the
-      # daemon's saved prefs with what Nix declares. Without this, a host
-      # that registered earlier keeps stale prefs (e.g. ExitNodeID) even
-      # after we change exitNodeHost in config, because `tailscale up` is
-      # only run on initial auth.
-      baseFlags =
-        if isServer then
-          [
-            "--accept-dns=${lib.boolToString cfg.acceptDns}"
-            "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}"
-            "--advertise-exit-node=${if cfg.routingMode == "both" then "true" else "false"}"
-          ]
-        else
-          [
-            "--accept-dns=${lib.boolToString cfg.acceptDns}"
-            "--accept-routes=${if cfg.acceptRoutes then "true" else "false"}"
-            # An empty value to `--exit-node` clears the pref, so a host
-            # that previously had one assigned drops it on the next rebuild.
-            "--exit-node=${if cfg.exitNodeHost != null then cfg.exitNodeHost else ""}"
-            "--exit-node-allow-lan-access=${if cfg.exitNodeHost != null then "true" else "false"}"
-          ];
-      runtimeFlags = baseFlags ++ lib.optional cfg.ssh "--ssh";
+      # Flags valid for both `tailscale up` and `tailscale set`. Emitting all
+      # seven unconditionally makes every rebuild overwrite these prefs in
+      # tailscaled.state, so a role or toggle change cannot leave a stale exit
+      # node, route, or SSH setting behind; other prefs are left untouched.
+      runtimeFlags = [
+        "--accept-dns=${lib.boolToString cfg.acceptDns}"
+        "--accept-routes=${lib.boolToString cfg.acceptRoutes}"
+        "--advertise-routes=${lib.concatStringsSep "," cfg.advertiseRoutes}"
+        "--advertise-exit-node=${lib.boolToString (cfg.routingMode == "both")}"
+        # An empty value to `--exit-node` clears the pref, so a host that
+        # previously had one assigned drops it on the next rebuild.
+        "--exit-node=${if cfg.exitNodeHost != null then cfg.exitNodeHost else ""}"
+        "--exit-node-allow-lan-access=${lib.boolToString (cfg.exitNodeHost != null)}"
+        "--ssh=${lib.boolToString cfg.ssh}"
+      ];
     in
     {
+      assertions = [
+        {
+          # An exit node installs `default dev tailscale0` in route table 52, so
+          # LAN replies leave via tailscale0 and on-LAN peers see 100% loss.
+          assertion = !(isServer && cfg.exitNodeHost != null);
+          message = "yi.tailscale: server/both routingMode must not set exitNodeHost";
+        }
+        {
+          assertion = !(!isServer && cfg.advertiseRoutes != [ ]);
+          message = "yi.tailscale: client routingMode must not set advertiseRoutes";
+        }
+      ];
+
       services.tailscale = {
         enable = lib.mkDefault true;
         package = pkgs.tailscale;
-        useRoutingFeatures = if isServer then "server" else "client";
+        openFirewall = true;
+        useRoutingFeatures = cfg.routingMode;
         extraUpFlags = runtimeFlags;
         extraSetFlags = runtimeFlags;
       };
 
-      # nixpkgs makes `tailscaled-set` a oneshot `wantedBy` the daemon, so it
-      # runs only when `tailscaled` starts. That is why a deploy declaring
-      # `--accept-dns=false` left the daemon holding `true`: the switch did not
-      # restart `tailscaled`, so the setter never ran. A finished oneshot is
-      # `inactive (dead)`, and `switch-to-configuration` walks only active
-      # units, so it is invisible there too — a changed unit file cannot restart
-      # it. `RemainAfterExit` keeps it `active (exited)`, which puts it back in
-      # that walk: the start script embeds every flag, so a flag change alters
-      # the unit file and the next switch re-runs `tailscale set`. The daemon is
-      # never restarted.
-      systemd.services.tailscaled-set.serviceConfig.RemainAfterExit = true;
+      systemd.services = {
+        # nixpkgs makes `tailscaled-set` a oneshot `wantedBy` the daemon, so it
+        # runs only when `tailscaled` starts. That is why a deploy declaring
+        # `--accept-dns=false` left the daemon holding `true`: the switch did not
+        # restart `tailscaled`, so the setter never ran. A finished oneshot is
+        # `inactive (dead)`, and `switch-to-configuration` walks only active
+        # units, so it is invisible there too — a changed unit file cannot restart
+        # it. `RemainAfterExit` keeps it `active (exited)`, which puts it back in
+        # that walk: the start script embeds every flag, so a flag change alters
+        # the unit file and the next switch re-runs `tailscale set`. The daemon is
+        # never restarted.
+        tailscaled-set.serviceConfig.RemainAfterExit = true;
 
-      networking.firewall = {
-        # Clients trust the overlay wholesale (lan-mouse, distributed builds);
-        # servers and routers declare explicit ports in their host firewalls.
-        trustedInterfaces = lib.mkIf (!isServer) [ config.services.tailscale.interfaceName ];
-        allowedUDPPorts = [ config.services.tailscale.port ];
+        tailscale-udp-gro = lib.mkIf (cfg.udpGroInterfaces != [ ]) {
+          description = "Enable UDP GRO forwarding for Tailscale";
+          wants = [ "network-online.target" ];
+          after = [ "network-online.target" ];
+          before = [ "tailscaled.service" ];
+          wantedBy = [
+            "tailscaled.service"
+            "multi-user.target"
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = lib.concatMapStringsSep "\n" (
+            iface:
+            "${lib.getExe pkgs.ethtool} -K ${lib.escapeShellArg iface} rx-udp-gro-forwarding on rx-gro-list off || true"
+          ) cfg.udpGroInterfaces;
+        };
       };
 
+      # Clients trust the overlay wholesale (lan-mouse, distributed builds);
+      # servers and routers declare explicit ports in their host firewalls.
+      networking.firewall.trustedInterfaces = lib.mkIf (!isServer) [
+        config.services.tailscale.interfaceName
+      ];
+
       environment.systemPackages = [
-        (pkgs.writeShellScriptBin "tailscale-up" ''
-          exec tailscale up --reset ${lib.escapeShellArgs runtimeFlags} "$@"
-        '')
+        (pkgs.writeShellApplication {
+          name = "tailscale-up";
+          text = ''
+            exec ${lib.getExe config.services.tailscale.package} up --reset ${lib.escapeShellArgs runtimeFlags} "$@"
+          '';
+        })
       ];
     };
 }

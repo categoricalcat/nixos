@@ -41,6 +41,7 @@ let
     ++ crypto.lan
     ++ crypto.sops
     ++ import ./ai.nix args
+    ++ networking.tailscale
     ++ [
       ssh.gateCoverage
       ingress.proxyAllowlist

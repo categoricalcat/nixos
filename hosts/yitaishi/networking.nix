@@ -27,7 +27,6 @@ _: {
     };
 
     firewall = {
-      allowedUDPPorts = [ 51820 ];
       checkReversePath = "loose";
     };
 

@@ -99,7 +99,6 @@ the admin console.
 yi.tailscale = {
   routingMode = "server";
   advertiseRoutes = [ addresses.network.secondary.ipv4.gatewayRoute ];
-  acceptRoutes = false;
 };
 ```
 
@@ -108,11 +107,11 @@ yi.tailscale = {
   subnet through this host.
 - tailscaled masquerades subnet-route traffic to the `enp4s0` address
   (`--snat-subnet-routes` defaults to true), so the router needs no route back.
-- `modules/services/tailscale.nix` only emits `--accept-routes` and the
-  exit-node flags in `client` mode, so `acceptRoutes = false` is inert here.
-  It matches the daemon's saved pref anyway (`tailscale debug prefs` shows
-  `RouteAll: false`, no exit node), which is what the exit-node comment next
-  to it requires.
+- `modules/services/tailscale.nix` reconciles all seven runtime flags
+  unconditionally across every mode (`--accept-dns`, `--accept-routes`,
+  `--advertise-routes`, `--advertise-exit-node`, `--exit-node`,
+  `--exit-node-allow-lan-access`, `--ssh`), defaulting `acceptRoutes = false`
+  for `server` and `both` hosts so stale client prefs are always cleared.
 - `routingMode = "server"` maps to `useRoutingFeatures = "server"`, which
   turns on `net.ipv6.conf.all.forwarding` on this host (it was `0`). Nothing
   advertises an IPv6 route towards the LAN ULA, so no IPv6 actually transits.

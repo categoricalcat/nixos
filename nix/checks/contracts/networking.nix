@@ -172,4 +172,64 @@
         ) "trusted interfaces carry port lists, which enforce nothing: ${toString trustedWithPorts}"
       )
     ) (lib.attrNames self.nixosConfigurations);
+
+  # --- tailscale -------------------------------------------------------------
+  # tailscaled must not run with no-logs-no-support (a tailnet that requires
+  # audit logs stops the node), and every host re-applies all 7 runtime flags
+  # through tailscaled-set on each switch. The AdGuard host refuses MagicDNS;
+  # server/both hosts refuse subnet routes and configure UDP GRO forwarding.
+  # Exit nodes on servers are a module assertion, and yifuwuqi's resolver path
+  # belongs to resolverPath.
+  tailscale =
+    let
+      requiredFlagPrefixes = [
+        "--accept-dns="
+        "--accept-routes="
+        "--advertise-routes="
+        "--advertise-exit-node="
+        "--exit-node="
+        "--exit-node-allow-lan-access="
+        "--ssh="
+      ];
+      tsHosts = lib.filter (n: self.nixosConfigurations.${n}.config.services.tailscale.enable) (
+        lib.attrNames self.nixosConfigurations
+      );
+    in
+    lib.map (
+      host:
+      let
+        cfg = self.nixosConfigurations.${host}.config;
+        ts = cfg.services.tailscale;
+        yiTs = cfg.yi.tailscale;
+        isServer = lib.elem ts.useRoutingFeatures [
+          "server"
+          "both"
+        ];
+        # The rendered unit carries `environment`, `serviceConfig.Environment`
+        # and the FLAGS built from `extraDaemonFlags`: every way to opt out.
+        unit = cfg.systemd.units."tailscaled.service".text;
+        missingFlags = lib.filter (
+          prefix: !lib.any (lib.hasPrefix prefix) ts.extraSetFlags
+        ) requiredFlagPrefixes;
+        issues =
+          lib.optional (lib.hasInfix "--no-logs-no-support" unit || lib.hasInfix "TS_NO_LOGS_NO_SUPPORT" unit)
+            "tailscaled runs with no-logs-no-support, which a tailnet requiring audit logs answers by stopping the node"
+          ++ lib.optional (
+            missingFlags != [ ]
+          ) "extraSetFlags missing reconciliation flags: ${toString missingFlags}"
+          ++ lib.optional (
+            !(cfg.systemd.services.tailscaled-set.serviceConfig.RemainAfterExit or false)
+          ) "tailscaled-set lacks RemainAfterExit, so a switch never re-applies changed flags"
+          ++
+            lib.optional (cfg.services.adguardhome.enable && yiTs.acceptDns)
+              "AdGuard Home host must keep yi.tailscale.acceptDns = false: MagicDNS would add a competing resolver"
+          ++ lib.optionals isServer (
+            lib.optional yiTs.acceptRoutes "server/both host must keep yi.tailscale.acceptRoutes = false"
+            ++ lib.optional (
+              yiTs.udpGroInterfaces == [ ]
+            ) "server/both host must declare yi.tailscale.udpGroInterfaces"
+          );
+      in
+      contractIssues "tailscale" host issues
+    ) tsHosts;
 }

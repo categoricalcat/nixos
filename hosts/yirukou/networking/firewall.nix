@@ -104,9 +104,8 @@ in
     firewall = {
       filterForward = true;
       allowPing = false;
-      # yi.tailscale maps routingMode=both to useRoutingFeatures=server,
-      # which does not set checkReversePath. Loose RPF is required for WAN
-      # failover and Tailscale.
+      # Loose RPF is required for WAN failover and Tailscale (also set by
+      # services.tailscale.useRoutingFeatures = "both").
       checkReversePath = "loose";
       interfaces = {
         ${lan.interface} = {
