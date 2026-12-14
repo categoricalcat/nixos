@@ -50,7 +50,7 @@ ______________________________________________________________________
 └──────────────────────────┴──────────────────────────┴───────────────────────┘
 ```
 
-- **Compositor & Shell**: Umbriel Wayland scrolling-tiling compositor (`inputs.umbriel`) paired with Noctalia desktop shell (`inputs.noctalia`); the bar shows on `DP-1` only (`host.barScreenPreferences`).
+- **Compositor & Shell**: Umbriel Wayland scrolling-tiling compositor (`inputs.umbriel`) paired with DankMaterialShell (`inputs.dms`); the bar shows on `DP-1` only (`host.barScreenPreferences`).
 - **tuigreet**: Clean, lightweight TUI login manager powered by greetd; boots straight into Umbriel as `yi` (`desktop.autologinUser`).
 - **Stylix Theming**: Dark polarity base16 theme (`theme.nix`), custom fonts and cursors (`theme-assets.nix`), GTK/Qt/GRUB/Plymouth targets enabled.
 - **Lan Mouse KVM**: Software KVM configured to seamlessly move cursor across the right screen boundary onto laptop `yixiaoqing`.
@@ -143,7 +143,8 @@ ______________________________________________________________________
 - `modules/desktop.nix`
 - `modules/desktop/greetd.nix`
 - `modules/desktop/umbriel.nix`
-- `modules/desktop/noctalia.nix`
+- `modules/desktop/dms.nix`
+- `users/programs/dms.nix`
 - `modules/services/lan-mouse.nix`
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sd-cpp.nix`

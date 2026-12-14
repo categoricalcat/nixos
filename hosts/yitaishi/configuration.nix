@@ -90,7 +90,7 @@ in
 
   host = {
     desktopEnvironment = "umbriel";
-    desktopShell = "noctalia";
+    desktopShell = "dms";
     barScreenPreferences = [ "DP-1" ];
     vr = true;
     workd = true;

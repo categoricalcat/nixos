@@ -89,18 +89,33 @@ in
   };
   testDesktopWiring =
     let
-      checkHost =
-        host:
-        let
-          cfg = self.nixosConfigurations.${host}.config;
-          hm = cfg.home-manager.users.yi;
-          n = hm.programs.noctalia.settings;
-          center = n.bar.main.center;
-        in
-        {
-          hasFocusPatch = lib.any (p: lib.hasSuffix "umbriel-focus-delay.patch" (toString p)) (
-            hm.programs.umbriel.package.patches or [ ]
-          );
+      hasFocusPatch =
+        hm:
+        lib.any (p: lib.hasSuffix "umbriel-focus-delay.patch" (toString p)) (
+          hm.programs.umbriel.package.patches or [ ]
+        );
+      yitaishiCfg = self.nixosConfigurations.yitaishi.config;
+      yitaishiHm = yitaishiCfg.home-manager.users.yi;
+      yixiaoqingCfg = self.nixosConfigurations.yixiaoqing.config;
+      yixiaoqingHm = yixiaoqingCfg.home-manager.users.yi;
+      n = yixiaoqingHm.programs.noctalia.settings;
+      center = n.bar.main.center;
+    in
+    {
+      expr = {
+        yitaishi = {
+          hasFocusPatch = hasFocusPatch yitaishiHm;
+          dmsEnabled = yitaishiHm.programs.dank-material-shell.enable;
+          polkitGnomeDisabled = !yitaishiCfg.systemd.user.services.polkit-gnome-agent.enable;
+          dfilesMime =
+            yitaishiCfg.xdg.mime.defaultApplications."inode/directory" == "dev.duxlabs.files.desktop";
+          dfilesPortal = yitaishiCfg.xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser";
+          umbrielPortal = yitaishiCfg.xdg.portal.config.umbriel;
+          barScreenPreferences =
+            (lib.head yitaishiHm.programs.dank-material-shell.settings.barConfigs).screenPreferences;
+        };
+        yixiaoqing = {
+          hasFocusPatch = hasFocusPatch yixiaoqingHm;
           unifiedMediaLyrics =
             lib.elem "media" center
             && !(lib.elem "lyrics" center)
@@ -110,27 +125,33 @@ in
             && !(lib.elem "noctalia/lyrics" n.plugins.enabled);
           mediaInRange = n.widget.media.max_length >= 40 && n.widget.media.max_length <= 800;
           lucioleTemplate = lib.elem "luciole" n.theme.templates.builtin_ids;
-          lucioleMime = cfg.xdg.mime.defaultApplications."inode/directory" == "dev.noctalia.luciole.desktop";
+          lucioleMime =
+            yixiaoqingCfg.xdg.mime.defaultApplications."inode/directory" == "dev.noctalia.luciole.desktop";
           luciolePortal =
-            cfg.xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" == "luciole;gtk";
+            yixiaoqingCfg.xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" == "luciole;gtk";
         };
-      ok = {
-        hasFocusPatch = true;
-        unifiedMediaLyrics = true;
-        mediaInRange = true;
-        lucioleTemplate = true;
-        lucioleMime = true;
-        luciolePortal = true;
-      };
-    in
-    {
-      expr = {
-        yitaishi = checkHost "yitaishi";
-        yixiaoqing = checkHost "yixiaoqing";
       };
       expected = {
-        yitaishi = ok;
-        yixiaoqing = ok;
+        yitaishi = {
+          hasFocusPatch = true;
+          dmsEnabled = true;
+          polkitGnomeDisabled = true;
+          dfilesMime = true;
+          dfilesPortal = "dfiles";
+          umbrielPortal = {
+            default = "umbriel;gtk";
+            "org.freedesktop.impl.portal.FileChooser" = "dfiles";
+          };
+          barScreenPreferences = [ "DP-1" ];
+        };
+        yixiaoqing = {
+          hasFocusPatch = true;
+          unifiedMediaLyrics = true;
+          mediaInRange = true;
+          lucioleTemplate = true;
+          lucioleMime = true;
+          luciolePortal = true;
+        };
       };
     };
   testAnimationRateLaws =
