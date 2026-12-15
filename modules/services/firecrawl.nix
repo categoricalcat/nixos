@@ -37,18 +37,6 @@ let
       exit 1
     '';
 
-  # No start limit, 30s backoff: a start-limit-hit turns a transient crash
-  # loop into a permanent outage needing manual intervention (2026-11-09).
-  # Both units crash-loop on transient network fetches at boot (the
-  # Playwright image's corepack pnpm download races host DNS — EAI_AGAIN
-  # five times in six seconds at the 2026-11-20 17:17 boot kept it down
-  # until manual restart); a failed start retried every 30s without limit
-  # self-heals once the host resolves names again.
-  restartBackoff = {
-    unitConfig.StartLimitIntervalSec = 0;
-    serviceConfig.RestartSec = "30s";
-  };
-
   # Node.js Happy Eyeballs (autoSelectFamily) defaults to a 250ms per-attempt
   # connect timeout; dual-stack hosts with >250ms RTT (e.g. mainland China
   # from South America) abort every IPv4 attempt before SYN-ACK arrives and
@@ -109,30 +97,24 @@ in
       # crashed with eacces (deploy 2026-11-10, fixed by the container account).
       serviceConfig.ExecStartPost = waitFor "firecrawl-rabbitmq" "${pkgs.podman}/bin/podman exec firecrawl-rabbitmq bash -c 'exec 3<>/dev/tcp/127.0.0.1/5672'";
     };
-    "podman-firecrawl-playwright" = lib.mkMerge [
-      {
-        requires = [ "init-firecrawl-network.service" ];
-        after = [ "init-firecrawl-network.service" ];
-      }
-      restartBackoff
-    ];
-    "podman-firecrawl" = lib.mkMerge [
-      {
-        requires = [ "init-firecrawl-network.service" ];
-        after = [
-          "init-firecrawl-network.service"
-          "podman-firecrawl-playwright.service"
-        ];
-        # Playwright crash-loops on transient network fetches at boot (corepack
-        # pnpm download); the app survives its absence (per-scrape errors), so
-        # order after it but never let it block startup (Wants, not Requires).
-        wants = [ "podman-firecrawl-playwright.service" ];
-        # Gate "ready" on the API answering (GET / returns 200), same rationale
-        # as the postgres/rabbitmq gates: After= now means "usable by clients".
-        serviceConfig.ExecStartPost = waitFor "firecrawl" "${pkgs.curl}/bin/curl -sf -o /dev/null http://localhost:${toString firecrawlPort}/";
-      }
-      restartBackoff
-    ];
+    "podman-firecrawl-playwright" = {
+      requires = [ "init-firecrawl-network.service" ];
+      after = [ "init-firecrawl-network.service" ];
+    };
+    "podman-firecrawl" = {
+      requires = [ "init-firecrawl-network.service" ];
+      after = [
+        "init-firecrawl-network.service"
+        "podman-firecrawl-playwright.service"
+      ];
+      # Playwright crash-loops on transient network fetches at boot (corepack
+      # pnpm download); the app survives its absence (per-scrape errors), so
+      # order after it but never let it block startup (Wants, not Requires).
+      wants = [ "podman-firecrawl-playwright.service" ];
+      # Gate "ready" on the API answering (GET / returns 200), same rationale
+      # as the postgres/rabbitmq gates: After= now means "usable by clients".
+      serviceConfig.ExecStartPost = waitFor "firecrawl" "${pkgs.curl}/bin/curl -sf -o /dev/null http://localhost:${toString firecrawlPort}/";
+    };
   };
 
   # Trivy 2026-11: firecrawl 190 / nuq-postgres 218 / playwright 178 C+H;

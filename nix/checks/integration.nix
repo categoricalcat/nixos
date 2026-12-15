@@ -99,10 +99,14 @@
           };
 
           testScript = ''
+            import datetime as dt
+
             start_all()
             server.wait_for_unit("nfs-server.service")
             server.wait_for_unit("nfs-mountd.service")
             client.wait_for_unit("multi-user.target")
+
+            server.succeed("systemd-analyze verify nfs-server.service nfs-server-retry.service")
 
             for node in (server, client):
               failed = node.succeed("systemctl --failed --no-legend").strip()
@@ -126,6 +130,28 @@
             assert server.succeed("cat /srv/shares/share/probe").strip() == "from-client"
             mounts = client.succeed("findmnt -n -o FSTYPE,OPTIONS /mnt/nfs/share")
             assert "nfs4" in mounts and "vers=4.2" in mounts and "proto=tcp" in mounts, f"bad mount opts: {mounts}"
+
+            # Exercise the power-outage retry path: without 100.69.0.6 on eth1,
+            # nfs-wait-tailscale-ip times out (30s) and OnFailure=nfs-server-retry.service
+            # backs off 30s before re-queuing nfs-server.service, bringing both
+            # nfs-server.service and BoundBy=nfs-mountd.service back cleanly.
+            server.succeed("systemctl stop nfs-server.service")
+            server.succeed("ip addr del 100.69.0.6/10 dev eth1")
+            server.succeed("systemctl start --no-block nfs-server.service")
+            server.wait_until_succeeds(
+              'test "$(systemctl show -p ActiveState --value nfs-server-retry.service)" = "activating"',
+              timeout=dt.timedelta(seconds=60),
+            )
+            server.succeed("ip addr add 100.69.0.6/10 dev eth1")
+            server.wait_until_succeeds(
+              'test "$(systemctl show -p ActiveState --value nfs-server.service)" = "active"',
+              timeout=dt.timedelta(seconds=90),
+            )
+            server.wait_for_unit("nfs-mountd.service")
+            failed_after = server.succeed("systemctl --failed --no-legend").strip()
+            assert failed_after == "", f"failed units after retry recovery: {failed_after}"
+            nfs_tcp_after = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
+            assert nfs_tcp_after == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP after retry, got {nfs_tcp_after}"
           '';
         };
 

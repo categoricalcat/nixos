@@ -78,6 +78,39 @@ in
       )
     ) (lib.attrNames self.nixosConfigurations);
 
+  # --- container-restart-policy -----------------------------------------------
+  # Every declared OCI container unit disables start rate limiting and backs off
+  # 30s between automatic restarts so transient boot/DNS outages self-heal
+  # instead of tripping a permanent start-limit-hit (modules/virtualisation/podman.nix).
+  containerRestartPolicy = lib.map (
+    host:
+    let
+      cfg = self.nixosConfigurations.${host}.config;
+      perContainerIssues =
+        name: c:
+        let
+          svc = cfg.systemd.services.${c.serviceName} or null;
+          uc = if svc != null then svc.unitConfig or { } else { };
+          sc = if svc != null then svc.serviceConfig or { } else { };
+        in
+        if svc == null then
+          [ "${name}: missing systemd unit ${c.serviceName}" ]
+        else
+          lib.optional ((uc.StartLimitIntervalSec or null) != "0")
+            "${name} (${c.serviceName}): StartLimitIntervalSec must be \"0\", got ${
+              toString (uc.StartLimitIntervalSec or "unset")
+            }"
+          ++
+            lib.optional ((sc.RestartSec or null) != "30s")
+              "${name} (${c.serviceName}): RestartSec must be \"30s\", got ${
+                toString (sc.RestartSec or "unset")
+              }";
+    in
+    contractIssues "container-restart-policy" host (
+      lib.concatLists (lib.mapAttrsToList perContainerIssues cfg.virtualisation.oci-containers.containers)
+    )
+  ) (lib.attrNames self.nixosConfigurations);
+
   # --- hardening-baseline -----------------------------------------------------
   # Custom long-running units (inventory in modules/hardening.nix) either
   # satisfy every baseline key (scalars equal it, so a stricter scalar is still

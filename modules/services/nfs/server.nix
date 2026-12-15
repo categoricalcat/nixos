@@ -32,7 +32,7 @@ let
     ];
     text = ''
       for _ in $(seq 1 30); do
-        if ip -4 -o addr show dev ${lib.escapeShellArg interface} | grep -Fq ${lib.escapeShellArg "${tsIp}/"}; then
+        if ip -4 -o addr show dev ${lib.escapeShellArg interface} 2>/dev/null | grep -Fq ${lib.escapeShellArg "${tsIp}/"}; then
           exit 0
         fi
         sleep 1
@@ -95,7 +95,25 @@ in
           "network-online.target"
           "tailscaled.service"
         ];
+        # After a power cut tailscaled only reaches Running once yirukou and
+        # the modem are back (2026-12-15: the 30s wait expired and left NFS
+        # down). Restart=on-failure on nfs-server itself is cancelled by
+        # upstream's Requires=nfs-mountd.service <-> BindsTo=nfs-server.service
+        # cycle when ExecStartPre fails, so retry via OnFailure= instead.
+        onFailure = [ "nfs-server-retry.service" ];
+        startLimitIntervalSec = 0;
         serviceConfig.ExecStartPre = lib.getExe waitTailscaleIp;
+      };
+      nfs-server-retry = {
+        description = "Retry starting nfs-server after Tailscale IP wait timeout";
+        startLimitIntervalSec = 0;
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = [
+            "${lib.getExe' pkgs.coreutils "sleep"} 30"
+            "${lib.getExe' config.systemd.package "systemctl"} start --no-block nfs-server.service"
+          ];
+        };
       };
       # Mask NFSv2/v3 NLM status daemons: nfs-server.service Wants= them, and
       # rpc-statd Requires= rpcbind.socket (disabled above for NFSv4.2-only).

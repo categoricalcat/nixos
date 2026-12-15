@@ -34,6 +34,7 @@ let
     fleet.baseline
     ++ ssh.hardening
     ++ fleet.containerIdentity
+    ++ fleet.containerRestartPolicy
     ++ fleet.hardeningBaseline
     ++ fleet.deployRegistry
     ++ crypto.ssh

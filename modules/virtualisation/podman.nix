@@ -15,30 +15,6 @@ let
 
   isLocalImage =
     c: c.imageFile != null || c.imageStream != null || lib.hasPrefix "localhost/" c.image;
-
-  # Unit-level sandboxing safe for rootful podman: the process tree (podman,
-  # conmon, crun, netavark) still needs capabilities, namespaces, setuid file
-  # modes during layer extraction, host /proc/sys writes for bridge setup,
-  # and real /dev (fuse-overlayfs, /dev/net/tun), so the strict
-  # `systemdHardening` set from modules/common.nix cannot apply here.
-  # No ProtectHostname: observed 2026-11-21 (systemd 262, podman 6.1.4) that
-  # it makes every container create fail in crun with "sethostname:
-  # Operation not permitted" — the runtime cannot set the container hostname.
-  podmanUnitHardening = {
-    PrivateTmp = true;
-    ProtectHome = true;
-    ProtectClock = true;
-    ProtectKernelLogs = true;
-    RestrictRealtime = true;
-    LockPersonality = true;
-    RestrictAddressFamilies = [
-      "AF_UNIX"
-      "AF_INET"
-      "AF_INET6"
-      "AF_NETLINK"
-      "AF_PACKET"
-    ];
-  };
 in
 {
   imports = [
@@ -163,8 +139,42 @@ in
     };
     services = lib.mkMerge [
       { podman-prune.after = [ "podman-auto-update.service" ]; }
-      (lib.concatMapAttrs (name: _: {
-        "podman-${name}".serviceConfig = podmanUnitHardening;
+      (lib.concatMapAttrs (_: c: {
+        ${c.serviceName} = {
+          # No start limit, 30s backoff: a start-limit-hit turns a transient
+          # crash loop into a permanent outage needing manual intervention
+          # (2026-11-09). Containers crash-loop on network fetches at boot
+          # (Playwright's corepack pnpm download racing host DNS, 2026-11-20;
+          # cloudflared's argotunnel.com lookup burning the default 5-in-10s
+          # budget in 3s while yirukou and the modem were still booting,
+          # 2026-12-15); a failed start retried every 30s without limit
+          # self-heals once the host resolves names again.
+          startLimitIntervalSec = lib.mkDefault 0;
+          serviceConfig = {
+            RestartSec = lib.mkDefault "30s";
+            # Unit-level sandboxing safe for rootful podman: the process tree (podman,
+            # conmon, crun, netavark) still needs capabilities, namespaces, setuid file
+            # modes during layer extraction, host /proc/sys writes for bridge setup,
+            # and real /dev (fuse-overlayfs, /dev/net/tun), so the strict
+            # `systemdHardening` set from modules/common.nix cannot apply here.
+            # No ProtectHostname: observed 2026-11-21 (systemd 262, podman 6.1.4) that
+            # it makes every container create fail in crun with "sethostname:
+            # Operation not permitted" — the runtime cannot set the container hostname.
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectClock = true;
+            ProtectKernelLogs = true;
+            RestrictRealtime = true;
+            LockPersonality = true;
+            RestrictAddressFamilies = [
+              "AF_UNIX"
+              "AF_INET"
+              "AF_INET6"
+              "AF_NETLINK"
+              "AF_PACKET"
+            ];
+          };
+        };
       }) config.virtualisation.oci-containers.containers)
     ];
   };

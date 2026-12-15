@@ -85,7 +85,7 @@ Pull the image once, outside the service restart loop:
 # podman pull ghcr.io/firecrawl/firecrawl:latest
 ```
 
-Reset the unit's start-limit counter and start it:
+Clear any failed state and start the unit:
 
 ```console
 # systemctl reset-failed podman-firecrawl.service
@@ -106,12 +106,15 @@ the root path need not return `200`.
 
 ## Restart-loop guard
 
-`podman-firecrawl.service` and `podman-firecrawl-playwright.service` have
-no systemd start limit (`StartLimitIntervalSec = 0`): a start-limit-hit once
-turned a transient crash loop into a permanent outage needing manual
-intervention (2026-11-09; the Playwright unit stayed down after its image's
-corepack pnpm download raced host DNS at the 2026-11-20 boot). Instead both
-units back off 30 s between automatic restarts, and the `ExecStartPost`
-readiness gates keep dependent ordering clean, so slow starts self-heal.
+Every OCI container unit (`modules/virtualisation/podman.nix`) has no systemd
+start limit (`StartLimitIntervalSec = 0`): a start-limit-hit once turned a
+transient crash loop into a permanent outage needing manual intervention
+(2026-11-09; the Playwright unit stayed down after its image's corepack pnpm
+download raced host DNS at the 2026-11-20 boot; `podman-cloudflared` hit the
+default 5-in-10 s limit within 3 s at the 2026-12-15 power-outage boot, while
+`yirukou` and the modem were still booting and `yifuwuqi` had no DNS). Instead
+every unit backs off 30 s between automatic restarts, and the Firecrawl
+`ExecStartPost` readiness gates keep dependent ordering clean, so slow starts
+self-heal.
 Diagnose repeated restarts with
 `journalctl -u podman-firecrawl.service --since today --no-pager`.

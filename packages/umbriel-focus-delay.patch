@@ -1,6 +1,6 @@
 --- a/src/input/cursor.cpp
 +++ b/src/input/cursor.cpp
-@@ -1505,7 +1505,38 @@
+@@ -1521,7 +1521,38 @@
      if (entered && alreadyFocused) {
        m_server->notePointerHover(view, true);
      } else if (entered) {
@@ -39,4 +39,4 @@
 +      }
        // Scroll may have moved another surface under the cursor; refresh hit-test for
        // pointer notify only. Keyboard focus stays on the entered view until a real enter.
-       view = m_server->viewAt(m_cursor->x, m_cursor->y, surface, sx, sy, layer);
+       const SceneHit refreshed = m_server->sceneHitAt(m_cursor->x, m_cursor->y);
