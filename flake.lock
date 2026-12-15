@@ -107,11 +107,11 @@
     "dank-qml-common": {
       "flake": false,
       "locked": {
-        "lastModified": 1797276319,
-        "narHash": "sha256-VW8JWM6wWbZ4I/iHgtpDa0hAf3nmmhXJ2OcSRvLyXZg=",
+        "lastModified": 1797360255,
+        "narHash": "sha256-uefdI9q6ueRyXpjQPNEPhhtTdvBTQyDaVQ3szlQIMGY=",
         "owner": "duxlabs-dev",
         "repo": "dux-qml-common",
-        "rev": "c38fe5665b41b06fda204377a703de7170f3674d",
+        "rev": "139bd75926639578672aff54eda6cb1a8220c094",
         "type": "github"
       },
       "original": {
@@ -152,11 +152,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797308703,
-        "narHash": "sha256-zClmRwZ91lEcc4ZWi9Hry8R+9Ax5sVKSG8jaMVnBonw=",
+        "lastModified": 1797361849,
+        "narHash": "sha256-LKy+Ds1vg7kb3H1iUqb/gFXo3z8d6jEH8MtzkFxPYyA=",
         "owner": "AvengeMedia",
         "repo": "DankMaterialShell",
-        "rev": "6a66dd9dda82270aa9971105ea3c9ecfc26e15b6",
+        "rev": "8c653ffdc9d4217523ee190f2c0fb8a571a01bb7",
         "type": "github"
       },
       "original": {
@@ -174,11 +174,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797291328,
-        "narHash": "sha256-6qKSmjrEghSVaVtyigmNg5J5wjHK5Z4wn2trB0GsEWk=",
+        "lastModified": 1797343474,
+        "narHash": "sha256-wfuNpPMqY5aCT5zFQ8nCp+RqIxJYLMIprNQ3Hfk4yVE=",
         "owner": "duxlabs-dev",
         "repo": "dux-qt-base",
-        "rev": "ea3d793b04b9358f035bc4b18ad52041f5eacfef",
+        "rev": "12a2de695cb06eb8fdf6496678d73482060eae4a",
         "type": "github"
       },
       "original": {
@@ -525,11 +525,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797305258,
-        "narHash": "sha256-KO6E5WqkmuJ3CYdWOVSrdi/L/8O/fPYkb+o/DJPwRLk=",
+        "lastModified": 1797357338,
+        "narHash": "sha256-ujB5qyNpUVEitjD7uOpyvggXGQMEw/bHs8L7iGorIBQ=",
         "owner": "noctalia-dev",
         "repo": "luciole",
-        "rev": "366d4cc51e910769734b52ab1fa7cd88e58f8ba1",
+        "rev": "d13ad929d1667dac562e657e38cfa02c03fdad35",
         "type": "github"
       },
       "original": {
@@ -762,11 +762,11 @@
     },
     "nixpkgs_3": {
       "locked": {
-        "lastModified": 1796840808,
-        "narHash": "sha256-/BtPGTioJrhfoKmAmXocXl74Wx/yhWGm0HCiJ/Fvmmk=",
-        "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+        "lastModified": 1797189117,
+        "narHash": "sha256-zsKOzohNknKI3FfrbWAdSFvq2di/VyGUHtca4IMzQO8=",
+        "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1139489.a349d4b3ce42/nixexprs.tar.zst?lastModified=1796840808&rev=a349d4b3ce421fa2a68b233bf13609665ebf0884"
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1142255.39b5f66b5e5b/nixexprs.tar.zst?lastModified=1797189117&rev=39b5f66b5e5b20ccd09f8bb68dfb44126068fe94"
       },
       "original": {
         "type": "tarball",
@@ -802,11 +802,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797266745,
-        "narHash": "sha256-NZYIlTZcO6xKtGzzVaUQIg4oS7UyZ+aA7Yf1aXy9p50=",
+        "lastModified": 1797357516,
+        "narHash": "sha256-+9cSAWUtV3pFKRan2hO9pFiACOuPdihXYFqUUzWiClI=",
         "owner": "noctalia-dev",
         "repo": "noctalia",
-        "rev": "ff89abd23aac80dfcfb2526b8741d066259fb17e",
+        "rev": "193d8644a0b03c85dca39f66d760c0a38422e0ee",
         "type": "github"
       },
       "original": {
@@ -1153,11 +1153,11 @@
         "xdg-desktop-portal-umbriel": "xdg-desktop-portal-umbriel"
       },
       "locked": {
-        "lastModified": 1797297163,
-        "narHash": "sha256-xupPKLs5FVvddHThGkb2oKNQCkHmDhXjYincM2M46wk=",
+        "lastModified": 1797358280,
+        "narHash": "sha256-Tplkf+GWQCznJYs3NxV55uLwS8Mn++Cr/N+4Q5WN8r0=",
         "owner": "noctalia-dev",
         "repo": "umbriel",
-        "rev": "d777933d732bfc7bbd47d99d52a9919cfb1c3079",
+        "rev": "ddbaab46d6052f5b87ad02e1fba3dfede25f09cb",
         "type": "github"
       },
       "original": {
