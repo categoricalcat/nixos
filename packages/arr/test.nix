@@ -333,7 +333,7 @@ in
             api(f"{base}/downloadclient/test", key, "POST", qb)
 
     with subtest("Dirty stale state converges and second run is idempotent"):
-        dirty = textwrap.dedent("""\
+        dirty_prowlarr = textwrap.dedent("""\
             import json, urllib.request
             def call(url, key, method="GET", body=None):
                 req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method, headers={"X-Api-Key": key, "Content-Type": "application/json"})
@@ -341,8 +341,8 @@ in
                     raw = r.read().decode()
                     return json.loads(raw) if raw else None
 
-            pkey, rkey = "e5555555555555555555555555555555", "a1111111111111111111111111111111"
-            pbase, rbase = "http://127.0.0.1:${toString ports.prowlarr}/api/v1", "http://127.0.0.1:${toString ports.radarr}/api/v3"
+            pkey = "e5555555555555555555555555555555"
+            pbase = "http://127.0.0.1:${toString ports.prowlarr}/api/v1"
 
             ti = next(i for i in call(f"{pbase}/indexer", pkey) if i["name"] == "Torrent-Indexer BR")
             call(f"{pbase}/indexer/{ti['id']}", pkey, "DELETE")
@@ -354,33 +354,56 @@ in
                 if f["name"] == "baseUrl":
                     f["value"] = "http://127.0.0.1:${toString ports.torrentIndexer}"
             call(f"{pbase}/indexer?forceSave=true", pkey, "POST", torznab)
-
-            r_torznab = next(s for s in call(f"{rbase}/indexer/schema", rkey) if s["implementation"] == "Torznab")
-            r_torznab["name"] = "Stale Prowlarr"
-            r_torznab["enableRss"] = False
-            for f in r_torznab["fields"]:
-                if f["name"] == "baseUrl":
-                    f["value"] = "https://${prowlarrDomain}/1/"
-                elif f["name"] == "apiKey":
-                    f["value"] = "stale"
-            call(f"{rbase}/indexer?forceSave=true", rkey, "POST", r_torznab)
         """)
-        arr.succeed(f"python3 -c {shlex.quote(dirty)}")
+        arr.succeed(f"python3 -c {shlex.quote(dirty_prowlarr)}")
 
         arr.succeed("systemctl restart arr-reconcile.service")
         indexers2 = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
         ti2 = next(i for i in indexers2 if i["name"] == "Torrent-Indexer BR")
         assert ti2["implementation"] == "Cardigann" and ti2["enable"] is True
+        expected_base = f"http://127.0.0.1:${toString ports.prowlarr}/{ti2['id']}/"
 
-        r_idxs = api("http://127.0.0.1:${toString ports.radarr}/api/v3/indexer", KEYS["radarr"])
-        stale_fixed = next(i for i in r_idxs if i["name"] == "Stale Prowlarr")
-        base_f = next(f["value"] for f in stale_fixed["fields"] if f["name"] == "baseUrl")
-        assert base_f == "http://127.0.0.1:${toString ports.prowlarr}/1/", base_f
-        assert stale_fixed["enableRss"] is True
+        # Wait for Prowlarr's async ApplicationIndexerSync to push the new
+        # indexer ID into Radarr before mutating Radarr, so background cleanup
+        # of the deleted ID cannot race our stale-URL normalization check.
+        def find_radarr_prowlarr_indexer():
+            for idx in api("http://127.0.0.1:${toString ports.radarr}/api/v3/indexer", KEYS["radarr"]):
+                base = next((f.get("value") for f in idx["fields"] if f["name"] == "baseUrl"), "")
+                if base == expected_base:
+                    return idx
+            return None
+
+        arr.wait_until_succeeds(
+            f"curl -sf -H 'X-Api-Key: {KEYS['radarr']}' http://127.0.0.1:${toString ports.radarr}/api/v3/indexer"
+            f" | jq -e --arg u {shlex.quote(expected_base)} 'any(.[]; any(.fields[]; .name == \"baseUrl\" and .value == $u))'",
+            timeout=dt.timedelta(seconds=60),
+        )
+
+        synced = find_radarr_prowlarr_indexer()
+        assert synced is not None, f"missing synced Radarr indexer for {expected_base}"
+        stale_url = f"https://${prowlarrDomain}/{ti2['id']}/"
+        synced["enableRss"] = False
+        for f in synced["fields"]:
+            if f["name"] == "baseUrl":
+                f["value"] = stale_url
+            elif f["name"] == "apiKey":
+                f["value"] = "stale"
+        api(
+            f"http://127.0.0.1:${toString ports.radarr}/api/v3/indexer/{synced['id']}?forceSave=true",
+            KEYS["radarr"],
+            "PUT",
+            synced,
+        )
 
         arr.succeed("systemctl restart arr-reconcile.service")
-        out = arr.succeed("journalctl -u arr-reconcile.service -n 5 --no-pager")
-        assert "prowlarr_changed=False" in out, f"expected idempotent second run, got:\n{out}"
+        inv_id = arr.succeed("systemctl show -p InvocationID --value arr-reconcile.service").strip()
+        out = arr.succeed(f"journalctl _SYSTEMD_INVOCATION_ID={shlex.quote(inv_id)} --no-pager")
+        assert f"{stale_url} -> {expected_base}" in out, f"expected normalization log, got:\n{out}"
+        assert "prowlarr_changed=False" in out, f"expected idempotent Prowlarr run, got:\n{out}"
+
+        fixed = find_radarr_prowlarr_indexer()
+        assert fixed is not None, f"normalized Radarr indexer missing for {expected_base}"
+        assert fixed["enableRss"] is True
 
     with subtest("Bazarr connects to Radarr and Sonarr via declarative Dynaconf settings"):
         arr.wait_until_succeeds(
