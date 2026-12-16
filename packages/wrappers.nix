@@ -25,6 +25,10 @@ let
       exec nix run github:jacopone/code-cursor-nix#cursor -- "$@"
     '';
 
+    nxd-antigravity = pkgs.writeShellScriptBin "nxd-antigravity" ''
+      exec nix run github:jacopone/antigravity-nix#google-antigravity-ide -- "$@"
+    '';
+
     nxd-commit-diff = pkgs.writeShellScriptBin "nxd-commit-diff" (
       builtins.readFile ../nix/scripts/nxd-commit-diff.sh
     );
