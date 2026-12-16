@@ -1,14 +1,14 @@
---- a/packages/client/connection/src/browser-auth.ts
-+++ b/packages/client/connection/src/browser-auth.ts
+--- a/packages/host/authentication-token/src/browser-auth.ts
++++ b/packages/host/authentication-token/src/browser-auth.ts
 @@ -1,6 +1,7 @@
  /** Browser-session authentication for the Host Connection carrier. */
  
  import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 +import { readFileSync } from 'node:fs'
  import type { PeerId } from '@deepseek-ai/dsh-typert-protocol'
- import { CONNECT_PATH, type ConnectionInteractions } from './connect-protocol.ts'
- import { credentialKey } from '@deepseek-ai/dsh-credentials'
-@@ -20,6 +21,18 @@
+ import { CONNECT_PATH } from '@deepseek-ai/dsh-client-connection'
+ import type { ConnectionInteractions } from './types.ts'
+@@ -32,6 +33,18 @@
  const STORED_SECRET_VERSION = 1
  const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/
  const PROCESS_LAUNCH_TOKENS = new WeakMap<object, string>()
@@ -18,16 +18,16 @@
 +  if (credential === undefined || credential.length === 0) return undefined
 +  const credDir = process.env['CREDENTIALS_DIRECTORY']
 +  if (credDir === undefined || credDir.length === 0) {
-+    throw new Error('client-connection: CREDENTIALS_DIRECTORY is unset for DSH_INGRESS_TOKEN_CREDENTIAL')
++    throw new Error('host-authentication-token: CREDENTIALS_DIRECTORY is unset for DSH_INGRESS_TOKEN_CREDENTIAL')
 +  }
 +  const token = readFileSync(`${credDir}/${credential}`, 'utf8').trim()
-+  if (token.length === 0) throw new Error('client-connection: ingress token credential is empty')
++  if (token.length === 0) throw new Error('host-authentication-token: ingress token credential is empty')
 +  return token
 +})()
  
  interface StoredSecretPayload {
    readonly version: typeof STORED_SECRET_VERSION
-@@ -348,12 +361,18 @@
+@@ -409,12 +422,18 @@
    }
  
    /**
