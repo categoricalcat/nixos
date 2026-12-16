@@ -10,6 +10,7 @@
 }:
 let
   sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  inherit (config.yi.services.arr) mediaDir;
 in
 {
   imports = [
@@ -37,6 +38,7 @@ in
     ../../modules/services/monitoring/loki.nix
     ../../modules/services/monitoring/promtail.nix
     ../../modules/services/monitoring/security-monitor
+    ../../modules/services/monitoring/disk-usage.nix
     ../../modules/services/monitoring/grafana.nix
     ../../modules/services/webdav.nix
     ../../modules/services/searxng
@@ -175,6 +177,25 @@ in
     opencode.enable = true;
     dsh.enable = true;
     security-monitor.enable = true;
+    disk-usage = {
+      enable = true;
+      paths = {
+        "${mediaDir}/movies" = "data";
+        "${mediaDir}/tv" = "data";
+        "${mediaDir}/music" = "data";
+        "${mediaDir}/books" = "data";
+        "/persist/media/podcasts" = "data";
+        "/srv/shares/share" = "data";
+        "/home" = "data";
+        "/var/log" = "data";
+        "/nix" = "system";
+        ${addresses.services.postgresql.dataRoot} = "system";
+        ${allAddresses.monitoring.dataRoot} = "system";
+        ${config.virtualisation.containers.storage.rootful.settings.storage.graphroot} = "system";
+        "/var/lib/private/atticd" = "system";
+        ${config.services.forgejo.stateDir} = "system";
+      };
+    };
   };
 
   environment.systemPackages = with pkgs; [

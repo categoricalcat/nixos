@@ -40,6 +40,8 @@ in
     file-roller
     xarchiver
     unar
+    qdirstat
+    czkawka
     zed-editor
     gnome-calculator
     libqalculate

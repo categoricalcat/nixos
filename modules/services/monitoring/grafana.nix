@@ -25,6 +25,7 @@ let
     "security"
     "workloads"
     "containers"
+    "disk"
   ];
 
   mkDashboardLink =

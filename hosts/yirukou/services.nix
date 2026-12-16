@@ -13,6 +13,7 @@
     ../../modules/services/monitoring/exporters.nix
     ../../modules/services/monitoring/promtail.nix
     ../../modules/services/monitoring/security-monitor
+    ../../modules/services/monitoring/disk-usage.nix
     ./goaccess.nix
   ];
 
@@ -36,10 +37,23 @@
     };
   };
 
-  # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).
-  services.security-monitor = {
-    enable = true;
-    unownedSweepRoot = "/persist";
+  services = {
+    # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).
+    security-monitor = {
+      enable = true;
+      unownedSweepRoot = "/persist";
+    };
+
+    disk-usage = {
+      enable = true;
+      paths = {
+        "/var/log" = "data";
+        "/var/lib/systemd/coredump" = "data";
+        "/nix" = "system";
+        "/var/lib/private" = "system";
+        "/var/cache/vulnix" = "system";
+      };
+    };
   };
 
   # yi.netdata = {

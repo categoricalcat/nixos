@@ -193,7 +193,9 @@ ______________________________________________________________________
   - `Loki` (uid: `loki`, url: `http://127.0.0.1:24100`; Loki binds loopback and is otherwise reachable only through the mTLS ingress)
 - **Provisioned Dashboards**:
   - **Vendored JSON Dashboards**: `adguard.json` (grafana.com 23579 rev 3) and `unbound.json` (grafana.com 21006), sanitized during Nix build with `jq` to remove stale IDs and remap datasources.
-  - **Nix Declarative Dashboards**: `systemd-units.json`, `services-overview.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `containers.json`, `workloads.json`.
+  - **Nix Declarative Dashboards**: `systemd-units.json`, `services-overview.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `containers.json`, `workloads.json`, `disk.json`.
+
+The **Disk Usage** dashboard plots filesystem fill and a sorted table of configured directory sizes (`node_disk_path_bytes`, scanned daily by `services.disk-usage` via node-exporter textfiles on `yifuwuqi` and `yirukou`). `kind=data` paths can be cleaned directly over root SSH; `kind=system` paths (`/nix`, databases, container storage) stay on the scheduled maintenance timers.
 
 The **Workloads** dashboard shows top programs and systemd units by resource
 use on every scrape host. The **Containers** dashboard shows Podman CPU,

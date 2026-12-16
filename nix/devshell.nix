@@ -70,7 +70,7 @@
       ];
 
       nixDevPkgs = (import ./cli-tools.nix { inherit pkgs; }) ++ [
-        # Network and container admin CLIs: privileged or interactive,
+        # Network, container and disk admin CLIs: privileged or interactive,
         # needed only while working on the repo, on top of the shared
         # CLI suite.
         pkgs.brotli
@@ -87,6 +87,8 @@
         pkgs.podman-compose
         pkgs.podman-tui
         pkgs.skopeo
+        pkgs.fclones
+        pkgs.gdu
         pkgs.statix # Lints and suggestions for Nix
         pkgs.deadnix # Nix dead code locator
         pkgs.nixf-diagnose # Nix semantic linter and auto-fixer

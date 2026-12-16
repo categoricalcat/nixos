@@ -54,6 +54,7 @@ in
       atticGc = slot "*-*-* 04:30:00" "5m";
       fstrim = slot "Mon *-*-* 04:45:00" "10m";
       cveScan = slot "*-*-* 05,17:30:00" "15m";
+      diskUsage = slot "*-*-* 06:15:00" "10m";
       gluetunRotate = slot "*-*-* 00/6:00:00" "5m";
     };
     description = "Fleet maintenance timetable; every slot-driven timer takes its calendar and delay from here";
