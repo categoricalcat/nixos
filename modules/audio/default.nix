@@ -20,7 +20,10 @@ let
   };
 in
 {
-  imports = [ ./plugins.nix ];
+  imports = [
+    ./easyeffects.nix
+    ./plugins.nix
+  ];
 
   musnix = {
     enable = true;

@@ -118,10 +118,9 @@ in
     pkgs.carla
     pkgs.jalv
 
-    # Routing, Monitoring & DSP
+    # Routing, Monitoring & DSP (easyeffects installed via HM services.easyeffects in easyeffects.nix)
     pkgs.qpwgraph
     pkgs.coppwr
-    pkgs.easyeffects
     pkgs.pavucontrol
     pkgs.alsa-scarlett-gui
 
