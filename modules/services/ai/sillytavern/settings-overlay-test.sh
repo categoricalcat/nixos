@@ -73,10 +73,10 @@ assert_jq "$target" "initial connectionManager profiles/selectedProfile mismatch
       == ($expected.profiles | map(del(.contextLength, .oaiSettings, .reasoningSettings))))
 EOF
 
-assert_jq "$target" "PaintedFantasy upgrade did not retain the saved profile ID" <<'EOF'
+assert_jq "$target" "yitaishi RP upgrade did not retain the saved profile ID" <<'EOF'
   [.extension_settings.connectionManager.profiles[]
     | select(.id == "nix:yitaishi:paintedfantasy-v3-24b-uncensored")
-    | .model] == ["paintedfantasy-v4.1-24b-uncensored"]
+    | .model] == ["cyrogen-vesper-31b-uncensored"]
 EOF
 
 # 2. Idempotence on default Nix profile: f(f(S)) == f(S).

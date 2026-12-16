@@ -1,6 +1,6 @@
 # AI policies for local and remote agents
 
-Status: AI phases 1–4 implemented and offline-verified on 2026-12-16; awaiting user-controlled activation and live fresh-session verification (Rollout step 2).
+Status: AI phases 1–4 implemented and offline-verified; `yifuwuqi` activated and managed-local DSH + OpenCode results recorded in `docs/src/ai-policies.md` on 2026-12-16. Plan stays open pending remaining Rollout step 2 surfaces (remote client homes, headless, remaining runners/scenarios).
 
 ## Objective
 

@@ -21,7 +21,7 @@ let
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./disable-browser-auth.patch ];
     # Local models run 64k-96k windows; upstream's 65536 default headroom leaves
-    # `contextWindow - headroomTokens <= 0` on 64k Ornith and silently disables
+    # `contextWindow - headroomTokens <= 0` on 64k Qwen3.5 9B and silently disables
     # auto-compaction across all nested web presets. Lowering the default to
     # 16384 also sets compaction's own summary maxTokens (default: headroomTokens).
     postPatch = (old.postPatch or "") + ''

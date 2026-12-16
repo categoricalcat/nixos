@@ -5,16 +5,15 @@
 #     -> Starry Ocean 12B (~9.11 GiB i1-Q6_K weights, 9786021504 B + ~0.4 GiB
 #        32k Q8 KV cache via 8 global-attention layers plus the fixed 1024-token
 #        cache for its 40 sliding-window layers)
-#     -> Ornith 1.5 9B (~7.04 GiB Q6_K weights, 7558901152 B +
-#        ~1.1 GiB 64k KV cache via 8 full-attention + 24 DeltaNet layers)
+#     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download; not measured on this APU)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
-#     -> Smaug 27B (~15.41 GiB Q4_K_M weights, 16547400512 B + ~3.2 GB 96k KV
-#        cache via its 16 full-attention layers; 48 DeltaNet layers stay
-#        constant, and this quant preserves ~0.94 GiB more VRAM headroom)
-#     -> PaintedFantasy v4.1 24B (~13.35 GiB Q4_K_M weights, 14333910272 B +
-#        ~5.31 GiB 64k KV cache via its 40 full-attention layers; 96k KV would
-#        take ~7.97 GiB and exceed 24 GiB VRAM once compute buffers and the
-#        ~2 GiB idle desktop are counted)
+#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 32.0 GB download; n-gram engram
+#        table stays on host RAM via `-ot per_layer_token_embd=CPU`; not
+#        measured on this card)
+#     -> Cyrogen Vesper 31B (~17.40 GiB Q4_K_M imatrix weights + ~1.74 GiB
+#        64k Q8 KV cache via 10 global-attention layers with shared K=V plus
+#        fixed 1024-token cache for its 50 sliding-window layers; ~3.07 GiB
+#        upper bound if K/V unshared; not measured on this card)
 #     -> NoobAI-XL Vpred 1.0 (6.62 GiB fp16 checkpoint incl. CLIP-L/G, + SDXL
 #        VAE; trivial headroom in 24 GiB)
 { lib }:
@@ -22,8 +21,8 @@ let
   inherit (import ../../addresses.nix) hosts;
 
   defaultModelIds = {
-    opencodeResearch = "ornith-1.5-9b-uncensored";
-    workstationAgent = "smaug-27b-uncensored";
+    opencodeResearch = "qwen3.5-9b";
+    workstationAgent = "qwen4-35b-a3b";
     sillytavern = "starry-ocean-12b-uncensored";
   };
 
@@ -48,13 +47,14 @@ let
   models = {
     ${defaultModelIds.opencodeResearch} = {
       targetHost = "yifuwuqi";
+      # Saved connections and harness pins from the retired Ornith uncensored tune.
+      legacyId = "ornith-1.5-9b-uncensored";
       tools = true;
       reasoning = true;
       contextLength = 65536;
       llamaCpp = {
-        # Qwen3.5-9B post-training plus norm-preserving abliteration: 0/23
-        # refusals, 87.12 MMLU-Pro and 92.16 HumanEval; static Q6_K quant.
-        hfRepo = "bowmanslayer/Ornith-1.5-9B-Uncensored-GGUF";
+        # Official censored Qwen3.5 9B base; unsloth Dynamic Q6_K GGUF.
+        hfRepo = "unsloth/Qwen3.5-9B-GGUF";
         quant = "Q6_K";
       };
     };
@@ -74,8 +74,9 @@ let
       };
     };
 
-    "paintedfantasy-v4.1-24b-uncensored" = {
+    "cyrogen-vesper-31b-uncensored" = {
       targetHost = "yitaishi";
+      # Gemma 4 31B RP merge (0.75 G4-MeroMero-31B-heretic + 0.25 Vesper-31B-Nocturne).
       # Preserve saved SillyTavern profile selections and direct API callers.
       legacyId = "paintedfantasy-v3-24b-uncensored";
       tools = false;
@@ -83,23 +84,30 @@ let
       reasoningBudget = 0;
       contextLength = 65536;
       llamaCpp = {
-        hfRepo = "zerofata/MS3.2-PaintedFantasy-v4.1-24B-GGUF";
+        hfRepo = "Kainxkitsune/Cyrogen-Vesper-31B";
         quant = "Q4_K_M";
       };
     };
 
     ${defaultModelIds.workstationAgent} = {
       targetHost = "yitaishi";
+      # Saved connections and harness pins from the retired Smaug uncensored tune.
+      legacyId = "smaug-27b-uncensored";
       tools = true;
       reasoning = true;
-      # Smaug's Qwen3.8 template supports xhigh, medium and low.
+      # Qwen4 supports xhigh, high, low and off.
       reasoningEffort = "xhigh";
-      contextLength = 98304;
+      contextLength = 32768;
       llamaCpp = {
-        # DPO uncensored Qwen3.8 tune; exact Q4 scored 87.4 GPQA Diamond, and
-        # its embedded template passed llama.cpp thinking and tool round trips.
-        hfRepo = "abacusai/Smaug-Uncensored-GGUF";
-        quant = "Q4_K_M";
+        # Official censored Qwen4-35B-A3B; unsloth Dynamic IQ4_XS, the 24 GB quant.
+        # The n-gram engram table stays on host RAM (`-ot`), mmap-loaded on demand.
+        hfRepo = "unsloth/Qwen4-35B-A3B-GGUF";
+        quant = "UD-IQ4_XS";
+        extraArgs = {
+          load-mode = "mmap";
+          lazy-mode = "on";
+          override-tensor = "per_layer_token_embd=CPU";
+        };
       };
     };
   };

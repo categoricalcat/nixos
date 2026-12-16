@@ -48,7 +48,7 @@ $stat
 Diff:
 $diff
 EOF
-)" </dev/null | tee "$msg_file"
+)" </dev/null | sed -E '/^[[:space:]]*```[[:alnum:]_-]*[[:space:]]*$/d' | tee "$msg_file"
 
 if [ ! -s "$msg_file" ] || [ "$(tr -d '[:space:]' <"$msg_file")" = "" ]; then
   echo "Failed to generate commit message."

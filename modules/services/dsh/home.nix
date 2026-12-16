@@ -44,8 +44,8 @@ in
               additionalWritableRoots = [ "/tmp/ai" ];
             };
           }
-          # Route first-prompt titles to yifuwuqi's 24/7 Ornith (selected at its
-          # lowest effort, `off`) so Smaug sessions never queue a 5-word title
+          # Route first-prompt titles to yifuwuqi's 24/7 Qwen3.5 9B (selected at its
+          # lowest effort, `off`) so heavy sessions never queue a 5-word title
           # behind yitaishi's `--parallel 1` slot. Restates dsh-base's required
           # execution bounds because a Cordis row patch replaces `config`.
           {

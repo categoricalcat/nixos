@@ -73,9 +73,9 @@ in
       };
     }
     # Local models run 64k-96k windows; upstream's default headroomTokens
-    # (65536) leaves `contextWindow - headroomTokens <= 0` on 64k Ornith.
-    # 16384 triggers compaction at 78.6k/98.3k (80%) on Smaug and
-    # 49.2k/65.5k (75%) on Ornith while defaulting compaction's summary
+    # (65536) leaves `contextWindow - headroomTokens <= 0` on 64k Qwen3.5 9B.
+    # 16384 triggers compaction at 26.2k/32.8k (80%) on Qwen4 and
+    # 49.2k/65.5k (75%) on Qwen3.5 9B while defaulting compaction's summary
     # maxTokens to 16384. Serves CLI/TUI/headless profiles; web presets inherit
     # the same default from dsh.service's postPatch.
     {

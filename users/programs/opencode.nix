@@ -127,11 +127,11 @@ in
 
         # `build` and `plan` inherit built-in `* * allow` (covering MCP
         # `firecrawl_*`) and only add `subagent * allow`. Auxiliary built-in
-        # agents (`title`, `summary`, `explore`) pin `localModel` so Smaug
+        # agents (`title`, `summary`, `explore`) pin `localModel` so heavy
         # sessions never queue titles, short summaries, or codebase searches on
         # yitaishi's `--parallel 1` slot (`title` and `summary` disable thinking
-        # via `#fast`; `compaction` stays unpinned so a 96k Smaug transcript
-        # compacts on Smaug rather than overflowing 64k Ornith).
+        # via `#fast`; `compaction` stays unpinned so a 32k heavy transcript
+        # compacts on the session model rather than overflowing 64k local).
         agents = {
           build.permissions = subagentAllow;
           # `#max` selects the model variant; v2 dropped the agent-level `variant` key.
@@ -142,19 +142,19 @@ in
           title.model = "${localModel}#${fastVariant}";
           summary.model = "${localModel}#${fastVariant}";
           explore = {
-            description = "Read-only search subagent on yifuwuqi's slow single-slot APU (Ornith 9B, ~8.5 tok/s). Use ONLY with \"quick\" thoroughness for small 1-3 step pattern/keyword lookups (one at a time); never fan out parallel calls or use \"medium\"/\"very thorough\", which stalls the session";
+            description = "Read-only search subagent on yifuwuqi's slow single-slot APU (Qwen3.5 9B, ~8.5 tok/s). Use ONLY with \"quick\" thoroughness for small 1-3 step pattern/keyword lookups (one at a time); never fan out parallel calls or use \"medium\"/\"very thorough\", which stalls the session";
             model = localModel;
             steps = lightWorkerSteps;
           };
-          ornith = {
-            description = "Light-work-only worker on yifuwuqi's slow APU (Ornith 9B, ~8.5 tok/s, single slot, 24/7). Use ONLY for small, bounded 1-3 step lookups or short checks (one at a time); never delegate multi-file analysis, coding, or heavy tasks or the session will stall waiting to finish";
+          light = {
+            description = "Light-work-only worker on yifuwuqi's slow APU (Qwen3.5 9B, ~8.5 tok/s, single slot, 24/7). Use ONLY for small, bounded 1-3 step lookups or short checks (one at a time); never delegate multi-file analysis, coding, or heavy tasks or the session will stall waiting to finish";
             mode = "subagent";
             model = localModel;
             steps = lightWorkerSteps;
             permissions = workerPermissions;
           };
-          smaug = {
-            description = "Cross-GPU worker on yitaishi (Smaug 27B, 96k, xhigh reasoning) for deep architecture, debugging, and diff review offload when yitaishi is online";
+          heavy = {
+            description = "Cross-GPU worker on yitaishi (Qwen4-35B-A3B, 32k, xhigh reasoning) for deep architecture, debugging, and diff review offload when yitaishi is online";
             mode = "subagent";
             model = ai.defaultModels.workstationAgent.route;
             permissions = workerPermissions;

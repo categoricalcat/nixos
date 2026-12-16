@@ -296,7 +296,7 @@
               config:
                 maxInputBytes: 4096
                 maxOutputTokens: 4096
-                model: ornith-1.5-9b-uncensored
+                model: qwen3.5-9b
                 provider: local
                 targetCjkCharacters: 10
                 targetWords: 5
@@ -307,9 +307,9 @@
               name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
               config:
                 allowedModels:
-                  - model: ornith-1.5-9b-uncensored
+                  - model: qwen3.5-9b
                     provider: local
-                  - model: smaug-27b-uncensored
+                  - model: qwen4-35b-a3b
                     provider: yitaishi
                 enabled: true
           '';

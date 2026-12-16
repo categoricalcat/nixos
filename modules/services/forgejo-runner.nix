@@ -122,7 +122,7 @@ in
             makeWrapper $out/libexec/ci/build.sh $out/bin/ci-build
           ''
         )
-        # Headless dsh bound to yifuwuqi's local Ornith preset for ci/auto-maintenance.sh.
+        # Headless dsh bound to yifuwuqi's local Qwen3.5 9B preset for ci/auto-maintenance.sh.
         # Outer drop-to-none + bwrap owns kernel isolation, so dsh skips nested bwrap.
         (pkgs.writeShellApplication {
           name = "auto-maintenance-dsh";

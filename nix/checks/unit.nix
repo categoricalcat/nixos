@@ -56,7 +56,7 @@ let
         expected = "10.42.0.2";
       };
       testOpencodeReasoningOutput = {
-        expr = opencodeYifuwuqi."ornith-1.5-9b-uncensored".limit.output;
+        expr = opencodeYifuwuqi."qwen3.5-9b".limit.output;
         expected = 32768;
       };
       testOpencodeTextOutput = {
@@ -74,32 +74,32 @@ let
           explore = {
             inherit (opencodeAgents.explore) model steps;
           };
-          ornith = {
-            inherit (opencodeAgents.ornith) mode model steps;
+          light = {
+            inherit (opencodeAgents.light) mode model steps;
           };
-          smaug = {
-            inherit (opencodeAgents.smaug) mode model;
+          heavy = {
+            inherit (opencodeAgents.heavy) mode model;
           };
           research = opencodeAgents.research.model;
           hasCompactionOverride = opencodeAgents ? compaction;
         };
         expected = {
-          title = "local/ornith-1.5-9b-uncensored#fast";
-          summary = "local/ornith-1.5-9b-uncensored#fast";
+          title = "local/qwen3.5-9b#fast";
+          summary = "local/qwen3.5-9b#fast";
           explore = {
-            model = "local/ornith-1.5-9b-uncensored";
+            model = "local/qwen3.5-9b";
             steps = 4;
           };
-          ornith = {
+          light = {
             mode = "subagent";
-            model = "local/ornith-1.5-9b-uncensored";
+            model = "local/qwen3.5-9b";
             steps = 4;
           };
-          smaug = {
+          heavy = {
             mode = "subagent";
-            model = "yitaishi/smaug-27b-uncensored";
+            model = "yitaishi/qwen4-35b-a3b";
           };
-          research = "local/ornith-1.5-9b-uncensored#research";
+          research = "local/qwen3.5-9b#research";
           hasCompactionOverride = false;
         };
       };

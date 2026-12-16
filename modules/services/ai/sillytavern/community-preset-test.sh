@@ -27,8 +27,10 @@ jq -e --slurpfile base "$base" --slurpfile bias "$bias" '
 
 jq -e --slurpfile baseline "$nix_presets" '
   keys == ($baseline[0] | keys)
-  and length == 5
-  and .["Nix - paintedfantasy-v4.1-24b-uncensored"] == .["Nix - paintedfantasy-v3-24b-uncensored"]
+  and length == 7
+  and .["Nix - cyrogen-vesper-31b-uncensored"] == .["Nix - paintedfantasy-v3-24b-uncensored"]
+  and .["Nix - qwen3.5-9b"] == .["Nix - ornith-1.5-9b-uncensored"]
+  and .["Nix - qwen4-35b-a3b"] == .["Nix - smaug-27b-uncensored"]
 ' "$presets" >/dev/null
 
 names=$(jq -er 'keys[]' "$presets")

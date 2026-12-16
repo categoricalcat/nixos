@@ -48,25 +48,18 @@ let
       promptPostProcessing = "merge";
       reasoningTemplate = "Blank";
     };
-    "paintedfantasy-v4.1-24b-uncensored" = {
-      # v4.1's card admits residual pattern repetition. Its DPO did not remove
-      # verbatim phrase reuse, so use DRY to break repeated n-grams without the
-      # flat prose a high repetition penalty causes.
-      temperature = 0.9;
+    "cyrogen-vesper-31b-uncensored" = {
+      # Gemma 4 31B RP merge (MeroMero-heretic + Vesper-Nocturne): Temp 0.95,
+      # TopP 0.95, MinP 0.05 without extra penalties.
+      temperature = 0.95;
       topP = 0.95;
       topK = 0;
       minP = 0.05;
       presencePenalty = 0.0;
       promptPostProcessing = "merge";
       reasoningTemplate = "Blank";
-      dry = {
-        multiplier = 0.8;
-        base = 1.75;
-        allowedLength = 2;
-        penaltyLastN = 4096;
-      };
     };
-    "ornith-1.5-9b-uncensored" = {
+    "qwen3.5-9b" = {
       # Qwen3.5 post-train: use its thinking samplers and normalize unsupported
       # non-leading system roles with `semi_tools`.
       temperature = 1.0;
@@ -77,9 +70,9 @@ let
       promptPostProcessing = "semi_tools";
       reasoningTemplate = "Think XML";
     };
-    "smaug-27b-uncensored" = {
-      # Qwen3.8 thinking-mode samplers; Smaug's template throws on non-leading
-      # system roles, so normalize them with `semi_tools`.
+    "qwen4-35b-a3b" = {
+      # Qwen4 thinking-mode samplers; normalize non-leading system roles with
+      # `semi_tools` as on the previous Qwen3.8 template.
       temperature = 1.0;
       topP = 0.95;
       topK = 20;

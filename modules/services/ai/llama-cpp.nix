@@ -75,6 +75,7 @@ let
         // lib.optionalAttrs ((m.reasoningEffort or null) != null) {
           reasoning-effort = m.reasoningEffort;
         }
+        // m.llamaCpp.extraArgs or { }
       ) localModels;
     }
   );
