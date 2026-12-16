@@ -86,20 +86,25 @@ in
       # Node.js JIT needs writable executable mappings, and its fs layer
       # chowns (@chown sits outside @system-service; same exception as
       # packages/arr/seerr.nix and the servarr units).
-      serviceConfig = removeAttrs cfg.systemdHardening [ "MemoryDenyWriteExecute" ] // {
-        SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
-        Type = "oneshot";
-        # switch-to-configuration only restarts active units; keep active so
-        # restartTriggers and sops restartUnits re-run reconciliation.
-        RemainAfterExit = true;
-        DynamicUser = true;
-        ExecStart = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets} %d";
-        IPAddressDeny = "any";
-        IPAddressAllow = "localhost";
-        LoadCredential = map (
-          name: "${name}:${config.sops.secrets."arr/${name}_api_key".path}"
-        ) secretNames;
-      };
+      serviceConfig =
+        removeAttrs cfg.systemdHardening [
+          "MemoryDenyWriteExecute"
+          "ProcSubset"
+        ]
+        // {
+          SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
+          Type = "oneshot";
+          # switch-to-configuration only restarts active units; keep active so
+          # restartTriggers and sops restartUnits re-run reconciliation.
+          RemainAfterExit = true;
+          DynamicUser = true;
+          ExecStart = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets} %d";
+          IPAddressDeny = "any";
+          IPAddressAllow = "localhost";
+          LoadCredential = map (
+            name: "${name}:${config.sops.secrets."arr/${name}_api_key".path}"
+          ) secretNames;
+        };
     };
   };
 }

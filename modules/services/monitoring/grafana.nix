@@ -199,9 +199,15 @@ in
     };
   };
 
-  systemd.services.grafana = monitoringLib.mkWantsAfter [
-    "sops-install-secrets.service"
-    "prometheus.service"
-    "loki.service"
-  ];
+  systemd.services.grafana =
+    monitoringLib.mkWantsAfter [
+      "sops-install-secrets.service"
+      "prometheus.service"
+      "loki.service"
+    ]
+    // {
+      # Keep the /run/grafana inode across restarts so confined nginx's bind
+      # mount keeps seeing grafana.sock without restarting nginx.
+      serviceConfig.RuntimeDirectoryPreserve = true;
+    };
 }

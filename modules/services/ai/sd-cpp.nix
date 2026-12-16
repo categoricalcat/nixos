@@ -195,61 +195,66 @@ in
           done
         '';
 
-        serviceConfig = removeAttrs systemdHardening [ "PrivateDevices" ] // {
-          ExecStart = lib.concatStringsSep " " (
-            [
-              (lib.getExe' (
-                if cfg.backend == "vulkan" then
-                  pkgs.stable-diffusion-cpp.override {
-                    vulkanSupport = true;
-                    rocmSupport = false;
-                  }
-                else
-                  pkgs.stable-diffusion-cpp.override {
-                    rocmSupport = true;
-                    vulkanSupport = false;
-                  }
-              ) "sd-server")
-              "--listen-ip ${cfg.listenAddress}"
-              "--listen-port ${toString addresses.services.sd-cpp.port}"
-              "--serve-html-path ${webui}/index.html"
-              "--backend ${if cfg.backend == "vulkan" then "vulkan0" else "rocm0"}"
-              "--offload-to-cpu"
-              "--flash-attn on"
-              "--vae-tiling"
-            ]
-            ++ modelFileFlags
-            ++ lib.optional (defaultModel ? prediction) "--prediction ${defaultModel.prediction}"
-            ++ [
-              "-W ${toString defaultModel.width}"
-              "-H ${toString defaultModel.height}"
-              "--steps ${toString defaultModel.steps}"
-              "--cfg-scale ${defaultModel.cfgScale}"
-              "--sampling-method ${defaultModel.samplingMethod}"
-            ]
-          );
-          CacheDirectory = "sd-cpp";
-          DeviceAllow = [ "char-drm rwm" ];
-          DynamicUser = true;
-          User = "sd-cpp";
-          SupplementaryGroups = [
-            "video"
-            "render"
-          ];
-          TimeoutStartSec = "15min";
-          IPAddressDeny = "any";
-          # The filter matches sources on ingress and destinations on egress,
-          # so a specific bind address has to be listed for the unit's own
-          # readiness probe to reach it. Only this host holds that address, and
-          # WireGuard authenticates peers, so it cannot be spoofed.
-          IPAddressAllow = [
-            "localhost"
+        serviceConfig =
+          removeAttrs systemdHardening [
+            "PrivateDevices"
+            "ProcSubset"
           ]
-          ++ cfg.allowedClients
-          ++ lib.optional (!wildcardBind) cfg.listenAddress;
-          Restart = "on-failure";
-          RestartSec = 5;
-        };
+          // {
+            ExecStart = lib.concatStringsSep " " (
+              [
+                (lib.getExe' (
+                  if cfg.backend == "vulkan" then
+                    pkgs.stable-diffusion-cpp.override {
+                      vulkanSupport = true;
+                      rocmSupport = false;
+                    }
+                  else
+                    pkgs.stable-diffusion-cpp.override {
+                      rocmSupport = true;
+                      vulkanSupport = false;
+                    }
+                ) "sd-server")
+                "--listen-ip ${cfg.listenAddress}"
+                "--listen-port ${toString addresses.services.sd-cpp.port}"
+                "--serve-html-path ${webui}/index.html"
+                "--backend ${if cfg.backend == "vulkan" then "vulkan0" else "rocm0"}"
+                "--offload-to-cpu"
+                "--flash-attn on"
+                "--vae-tiling"
+              ]
+              ++ modelFileFlags
+              ++ lib.optional (defaultModel ? prediction) "--prediction ${defaultModel.prediction}"
+              ++ [
+                "-W ${toString defaultModel.width}"
+                "-H ${toString defaultModel.height}"
+                "--steps ${toString defaultModel.steps}"
+                "--cfg-scale ${defaultModel.cfgScale}"
+                "--sampling-method ${defaultModel.samplingMethod}"
+              ]
+            );
+            CacheDirectory = "sd-cpp";
+            DeviceAllow = [ "char-drm rwm" ];
+            DynamicUser = true;
+            User = "sd-cpp";
+            SupplementaryGroups = [
+              "video"
+              "render"
+            ];
+            TimeoutStartSec = "15min";
+            IPAddressDeny = "any";
+            # The filter matches sources on ingress and destinations on egress,
+            # so a specific bind address has to be listed for the unit's own
+            # readiness probe to reach it. Only this host holds that address, and
+            # WireGuard authenticates peers, so it cannot be spoofed.
+            IPAddressAllow = [
+              "localhost"
+            ]
+            ++ cfg.allowedClients
+            ++ lib.optional (!wildcardBind) cfg.listenAddress;
+            Restart = "on-failure";
+            RestartSec = 5;
+          };
       };
     };
   };

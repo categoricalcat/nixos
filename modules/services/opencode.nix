@@ -115,14 +115,18 @@ in
       # The agent's job is running arbitrary user commands in home dirs: no
       # ProtectHome, ProtectSystem stays full (not strict), and bun's JIT,
       # spawned PTYs and sandboxed tools need the relaxed entries removed.
-      # SystemCallFilter goes too: the shell tool's children inherit it, and
-      # seccomp here kills with SIGSYS (no SystemCallErrorNumber), so chown,
-      # cp -p, podman or a nested bwrap die instead of reporting EPERM.
+      # SystemCallFilter goes too: children inherit it, and calls outside
+      # @system-service (chown, cp -p, podman, nested bwrap) still fail when
+      # the baseline SystemCallErrorNumber=EPERM is set. RemoveIPC stays off
+      # because User=yi; the last agent to stop would drop the session's IPC.
+      # ProcSubset=pid hides the non-pid /proc files those tools read.
       serviceConfig =
         removeAttrs systemdHardening [
           "MemoryDenyWriteExecute"
           "ProtectHome"
           "PrivateDevices"
+          "ProcSubset"
+          "RemoveIPC"
           "RestrictNamespaces"
           "SystemCallFilter"
         ]

@@ -100,9 +100,9 @@ let
     removeAttrs cfg.systemdHardening [
       "ProtectSystem"
       "MemoryDenyWriteExecute"
+      "ProcSubset"
     ]
     // {
-      RemoveIPC = true;
       SystemCallFilter = lib.splitString " " "@system-service ~@privileged ~@debug ~@mount @chown";
     };
 

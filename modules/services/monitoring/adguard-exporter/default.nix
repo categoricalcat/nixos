@@ -3,6 +3,7 @@
   config,
   lib,
   pkgs,
+  systemdHardening,
   ...
 }:
 
@@ -69,6 +70,7 @@ in
         "adguardhome.service"
       ];
       wants = [ "adguardhome.service" ];
+      confinement.enable = true;
 
       environment = {
         ADGUARD_HOST = "http://127.0.0.1:${
@@ -81,40 +83,21 @@ in
         LOG_LEVEL = "WARN";
       };
 
-      serviceConfig = {
+      serviceConfig = systemdHardening // {
         ExecStart = "${adguard-exporter}/bin/adguardexporter";
         Restart = "always";
         DynamicUser = true;
         WorkingDirectory = "/";
-        PrivateTmp = true;
         # The binary ignores `listenAddress` and binds every interface, so the
         # firewall is not what keeps :9617 off the LAN — this filter is.
         IPAddressDeny = "any";
         IPAddressAllow = "localhost";
-        # Hardening
-        CapabilityBoundingSet = [ "" ];
         DeviceAllow = [ "" ];
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
-        NoNewPrivileges = true;
-        PrivateDevices = true;
-        ProtectClock = true;
-        ProtectControlGroups = true;
-        ProtectHome = true;
-        ProtectHostname = true;
-        ProtectKernelLogs = true;
-        ProtectKernelModules = true;
-        ProtectKernelTunables = true;
-        ProtectSystem = "strict";
-        RemoveIPC = true;
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
         ];
-        RestrictNamespaces = true;
-        RestrictRealtime = true;
-        RestrictSUIDSGID = true;
-        SystemCallArchitectures = "native";
+        BindReadOnlyPaths = [ "-/etc/localtime" ];
         UMask = "0077";
       };
     };

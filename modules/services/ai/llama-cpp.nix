@@ -136,26 +136,31 @@ in
           done
         '';
 
-        serviceConfig = removeAttrs systemdHardening [ "PrivateDevices" ] // {
-          ExecStart = lib.concatStringsSep " " [
-            (lib.getExe' package "llama-server")
-            "--models-preset ${presetsFile}"
-            "--models-max 1"
-            "--host ${lib.concatStringsSep "," cfg.listenAddresses}"
-            "--port ${toString addresses.services.llama-cpp.port}"
-            "--no-ui"
-          ];
-          CacheDirectory = "llama-cpp";
-          DeviceAllow = [ "char-drm rwm" ];
-          DynamicUser = true;
-          User = "llama-cpp";
-          SupplementaryGroups = [
-            "video"
-            "render"
-          ];
-          Restart = "on-failure";
-          RestartSec = 5;
-        };
+        serviceConfig =
+          removeAttrs systemdHardening [
+            "PrivateDevices"
+            "ProcSubset"
+          ]
+          // {
+            ExecStart = lib.concatStringsSep " " [
+              (lib.getExe' package "llama-server")
+              "--models-preset ${presetsFile}"
+              "--models-max 1"
+              "--host ${lib.concatStringsSep "," cfg.listenAddresses}"
+              "--port ${toString addresses.services.llama-cpp.port}"
+              "--no-ui"
+            ];
+            CacheDirectory = "llama-cpp";
+            DeviceAllow = [ "char-drm rwm" ];
+            DynamicUser = true;
+            User = "llama-cpp";
+            SupplementaryGroups = [
+              "video"
+              "render"
+            ];
+            Restart = "on-failure";
+            RestartSec = 5;
+          };
       };
 
       # Router has no idle unload: sleep-idle-seconds only drops weights inside the

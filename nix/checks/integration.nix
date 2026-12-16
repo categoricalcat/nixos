@@ -7,6 +7,18 @@
 {
   perSystem = { pkgs, ... }: {
     checks = {
+      nginx-confinement = pkgs.testers.runNixOSTest (
+        import ../../modules/services/nginx/confinement-test.nix {
+          sopsNix = inputs.sops-nix;
+        }
+      );
+
+      service-confinement = pkgs.testers.runNixOSTest (
+        import ./service-confinement-test.nix {
+          sopsNix = inputs.sops-nix;
+        }
+      );
+
       # VM test (impermanence plan, Decision 8): boots the yirukou
       # tmpfs-root + /persist layout with its initrd-critical binds and
       # reboots twice, proving mount ordering, canary persistence, modes

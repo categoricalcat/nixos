@@ -65,6 +65,7 @@ in
       # filesystem accounting keeps covering it; netlink feeds network stats.
       removeAttrs systemdHardening [
         "ProtectProc"
+        "ProcSubset"
         "RestrictNamespaces"
         "CapabilityBoundingSet"
       ]

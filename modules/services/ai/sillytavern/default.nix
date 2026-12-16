@@ -576,6 +576,7 @@ in
       ];
       wants = [ "llama-cpp.service" ];
       wantedBy = [ "multi-user.target" ];
+      confinement.enable = true;
 
       restartTriggers = [
         configYaml
@@ -645,9 +646,23 @@ in
       # Node.js JIT needs writable executable mappings, and its fs layer
       # chowns (@chown sits outside @system-service; same exception as the
       # Arr apps in servarrHardening).
-      // removeAttrs systemdHardening [ "MemoryDenyWriteExecute" ]
+      // removeAttrs systemdHardening [
+        "MemoryDenyWriteExecute"
+        "ProcSubset"
+      ]
       // {
         SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
+        # Node resolves users and may dial external APIs by name: the passwd
+        # set, an optional resolver/localtime, and the CA bundle (bound to the
+        # path Node and clients expect) keep that working inside the chroot.
+        BindReadOnlyPaths = [
+          "/etc/passwd"
+          "/etc/group"
+          "/etc/nsswitch.conf"
+          "-/etc/resolv.conf"
+          "-/etc/localtime"
+          "${config.security.pki.caBundle}:/etc/ssl/certs/ca-certificates.crt"
+        ];
       };
     };
 

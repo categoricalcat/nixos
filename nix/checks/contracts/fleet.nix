@@ -111,64 +111,6 @@ in
     )
   ) (lib.attrNames self.nixosConfigurations);
 
-  # --- hardening-baseline -----------------------------------------------------
-  # Custom long-running units (inventory in modules/hardening.nix) either
-  # satisfy every baseline key (scalars equal it, so a stricter scalar is still
-  # flagged; RestrictAddressFamilies may be a subset; SystemCallFilter may only
-  # append `~` deny groups), carry `minus` with the exact keys they drop/weaken,
-  # or are exempt with a reason.
-  # Upstream-hardened units are deliberately outside the inventory: this
-  # contract guards our attrset spreads, not upstream hardening.
-  hardeningBaseline =
-    let
-      hardening = import ../../../modules/hardening.nix;
-      inherit (hardening) baseline;
-      baselineKeys = lib.attrNames baseline;
-      satisfies =
-        sc: k:
-        let
-          b = baseline.${k};
-          v = sc.${k};
-        in
-        builtins.hasAttr k sc
-        && (
-          v == b
-          || (k == "RestrictAddressFamilies" && builtins.isList v && lib.all (af: lib.elem af b) v)
-          || (
-            k == "SystemCallFilter"
-            && builtins.isList v
-            && lib.take (lib.length b) v == b
-            && lib.all (lib.hasPrefix "~") (lib.drop (lib.length b) v)
-          )
-        );
-      unitIssues =
-        cfg: unit: spec:
-        if !builtins.hasAttr unit cfg.systemd.services then
-          [ "${unit}: inventoried but not defined on this host" ]
-        else if spec ? exempt then
-          [ ]
-        else
-          let
-            sc = cfg.systemd.services.${unit}.serviceConfig;
-            minus = spec.minus or [ ];
-            unknown = lib.filter (k: !builtins.hasAttr k baseline) minus;
-            stale = lib.filter (k: builtins.hasAttr k baseline && satisfies sc k) minus;
-            violated = lib.filter (k: !satisfies sc k) (lib.subtractLists minus baselineKeys);
-          in
-          lib.optional (unknown != [ ]) "${unit}: unknown minus keys ${toString unknown}"
-          ++ lib.optional (stale != [ ]) "${unit}: minus keys already satisfy baseline ${toString stale}"
-          ++ lib.optional (violated != [ ]) "${unit}: missing or weakened baseline keys ${toString violated}";
-      hostIssues =
-        host:
-        let
-          cfg = self.nixosConfigurations.${host}.config;
-        in
-        lib.concatLists (lib.mapAttrsToList (unitIssues cfg) hardening.units.${host});
-    in
-    lib.map (host: contractIssues "hardening-baseline" host (hostIssues host)) (
-      lib.attrNames hardening.units
-    );
-
   deployRegistry = [
     (contract "deploy-registry" "flake" (deployNodes == registryDeployable)
       "deploy.nodes ${toString deployNodes} != registry deployable hosts ${toString registryDeployable}"

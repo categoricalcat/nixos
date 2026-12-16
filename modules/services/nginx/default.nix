@@ -5,6 +5,7 @@
 # identical in both roles live here; each role keeps its own TLS/listener
 # profile in edge.nix and local-ingress.nix.
 {
+  config,
   lib,
   ...
 }:
@@ -42,6 +43,16 @@
     systemd.services.nginx = {
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      confinement.enable = true;
+      serviceConfig.BindReadOnlyPaths = [
+        "/etc/passwd"
+        "/etc/group"
+        "/etc/nsswitch.conf"
+        "-/etc/resolv.conf"
+        "/etc/hosts"
+        "-/etc/localtime"
+      ]
+      ++ lib.optionals config.yi.mtls.enable [ "/persist/keys/mtls" ];
     };
   };
 }

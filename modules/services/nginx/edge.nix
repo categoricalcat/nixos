@@ -58,7 +58,24 @@ in
       group = "nginx";
     };
 
+    systemd.tmpfiles.rules = [
+      "d /var/lib/goaccess 0755 nginx nginx -"
+    ]
+    ++ lib.optionals (config.security.acme.certs ? ${baseDomain}) [
+      "d /var/lib/acme/${baseDomain} 0750 acme nginx -"
+    ];
+
     systemd.services = {
+      nginx.serviceConfig = {
+        # identity would drop host-netns CAP_NET_BIND_SERVICE, and lowering
+        # ip_unprivileged_port_start to 80 would open those ports to every
+        # local user. false keeps the capability and the mtls group.
+        PrivateUsers = lib.mkForce false;
+        BindReadOnlyPaths = [
+          "/var/lib/acme/${baseDomain}"
+          "/var/lib/goaccess"
+        ];
+      };
       "acme-${baseDomain}" = {
         # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
         # via Wants= on every boot, stalling boot for ~80s in serialized lego

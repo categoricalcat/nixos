@@ -24,6 +24,7 @@ let
   };
 
   fleet = import ./fleet.nix args;
+  hardening = import ./hardening.nix args;
   ssh = import ./ssh.nix args;
   crypto = import ./crypto.nix args;
   ingress = import ./ingress.nix args;
@@ -35,7 +36,9 @@ let
     ++ ssh.hardening
     ++ fleet.containerIdentity
     ++ fleet.containerRestartPolicy
-    ++ fleet.hardeningBaseline
+    ++ hardening.baseline
+    ++ hardening.completeness
+    ++ hardening.bindPathsUnique
     ++ fleet.deployRegistry
     ++ crypto.ssh
     ++ crypto.tls

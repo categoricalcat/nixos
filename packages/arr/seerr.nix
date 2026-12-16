@@ -58,14 +58,19 @@ in
       '';
       # Node.js JIT needs writable executable mappings, and its fs layer chowns
       # (@chown sits outside @system-service; same exception as servarrHardening).
-      serviceConfig = removeAttrs cfg.systemdHardening [ "MemoryDenyWriteExecute" ] // {
-        SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
-        UMask = "0077";
-        LoadCredential = [
-          "radarr:${config.sops.secrets."arr/radarr_api_key".path}"
-          "sonarr:${config.sops.secrets."arr/sonarr_api_key".path}"
-        ];
-      };
+      serviceConfig =
+        removeAttrs cfg.systemdHardening [
+          "MemoryDenyWriteExecute"
+          "ProcSubset"
+        ]
+        // {
+          SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
+          UMask = "0077";
+          LoadCredential = [
+            "radarr:${config.sops.secrets."arr/radarr_api_key".path}"
+            "sonarr:${config.sops.secrets."arr/sonarr_api_key".path}"
+          ];
+        };
     };
   };
 }

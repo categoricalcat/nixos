@@ -107,12 +107,14 @@ in
 
         # Same relaxation as opencode: the agent edits its home tree, JITs, and
         # runs arbitrary user commands. SystemCallFilter cannot stay either:
-        # seccomp here kills with SIGSYS (no SystemCallErrorNumber), never
-        # EPERM. dsh-sandbox-local wraps every bash tool call in bwrap, which
-        # needs @mount, pivot_root and capset (outside @system-service), and
-        # the workspace-changes plugin copies .git/index with fs.copyFile after
-        # every turn, where libuv's copyfile calls fchown (@chown ⊂ @privileged).
-        # Appending @chown as the Node units do would still leave bwrap dying.
+        # the baseline sets SystemCallErrorNumber=EPERM, and that still rejects
+        # the calls below instead of letting them succeed. dsh-sandbox-local
+        # wraps every bash tool call in bwrap, which needs @mount, pivot_root
+        # and capset (outside @system-service), and the workspace-changes
+        # plugin copies .git/index with fs.copyFile after every turn, where
+        # libuv's copyfile calls fchown (@chown ⊂ @privileged). Appending
+        # @chown as the Node units do would still leave bwrap dying. RemoveIPC
+        # stays off because User=yi. ProcSubset=pid hides non-pid /proc.
         #
         # ProtectKernelTunables and ProtectKernelLogs overmount paths inside
         # /proc (/proc/sys, /proc/acpi, ..., /proc/kmsg, /proc/kcore). Those
@@ -129,6 +131,8 @@ in
             "MemoryDenyWriteExecute"
             "ProtectHome"
             "PrivateDevices"
+            "ProcSubset"
+            "RemoveIPC"
             "RestrictNamespaces"
             "SystemCallFilter"
             "ProtectKernelTunables"

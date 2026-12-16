@@ -2,6 +2,7 @@
   allAddresses,
   config,
   lib,
+  pkgs,
   systemdHardening,
   ...
 }:
@@ -63,9 +64,30 @@ in
     };
   };
 
-  systemd.services.vector.serviceConfig = systemdHardening // {
-    # Vector here only reads the journal and pushes to Loki; the nixpkgs
-    # default grant is for configs that bind privileged ports.
-    AmbientCapabilities = lib.mkForce "";
+  systemd.services.vector = {
+    confinement.enable = true;
+    # The journald source spawns `journalctl` from PATH; the chroot only
+    # carries Exec* closures, so systemd's binary and PATH entry come along.
+    confinement.packages = [ pkgs.systemd ];
+    path = [ pkgs.systemd ];
+    serviceConfig = removeAttrs systemdHardening [ "ProcSubset" ] // {
+      # Vector here only reads the journal and pushes to Loki; the nixpkgs
+      # default grant is for configs that bind privileged ports.
+      AmbientCapabilities = lib.mkForce "";
+      # identity keeps SupplementaryGroups (systemd-journal, mtls) mapped;
+      # the default "self" namespace would remap both to nobody.
+      PrivateUsers = lib.mkForce "identity";
+      BindReadOnlyPaths = [
+        "/etc/passwd"
+        "/etc/group"
+        "/etc/nsswitch.conf"
+        # journalctl identifies the boot via machine-id and reads the
+        # journal files the systemd-journal group already grants.
+        "/etc/machine-id"
+        "-/var/log/journal"
+        "-/run/log/journal"
+      ]
+      ++ lib.optionals mtls.enable [ "/persist/keys/mtls" ];
+    };
   };
 }

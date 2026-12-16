@@ -25,36 +25,6 @@ let
     slskd = 24530;
     slskdListen = 2234;
   };
-  testHardening = {
-    CapabilityBoundingSet = "";
-    NoNewPrivileges = true;
-    ProtectSystem = "strict";
-    ProtectHome = true;
-    PrivateTmp = true;
-    PrivateDevices = true;
-    ProtectClock = true;
-    ProtectHostname = true;
-    ProtectKernelLogs = true;
-    ProtectKernelModules = true;
-    ProtectKernelTunables = true;
-    ProtectControlGroups = true;
-    ProtectProc = "invisible";
-    RestrictAddressFamilies = [
-      "AF_UNIX"
-      "AF_INET"
-      "AF_INET6"
-    ];
-    RestrictNamespaces = true;
-    RestrictRealtime = true;
-    RestrictSUIDSGID = true;
-    LockPersonality = true;
-    MemoryDenyWriteExecute = true;
-    SystemCallArchitectures = "native";
-    SystemCallFilter = [
-      "@system-service"
-      "~@privileged"
-    ];
-  };
 in
 {
   name = "arr-vm";
@@ -132,7 +102,7 @@ in
       yi.services.arr = {
         enable = true;
         package = lib.mkIf (arrPackage != null) arrPackage;
-        systemdHardening = testHardening;
+        systemdHardening = (import ../../modules/hardening.nix).baseline;
         services = {
           radarr.port = ports.radarr;
           sonarr.port = ports.sonarr;

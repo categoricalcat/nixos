@@ -83,15 +83,25 @@ in
     };
   };
 
-  systemd.services.loki.serviceConfig = systemdHardening // {
-    # The nixpkgs module sets ProtectSystem=full; strict wins here.
-    ProtectSystem = lib.mkForce "strict";
-    # Go's net.Interfaces (ring/memberlist address autodetect) needs netlink.
-    RestrictAddressFamilies = lib.splitString " " "AF_UNIX AF_INET AF_INET6 AF_NETLINK";
-    # Data lives outside the state directory.
-    ReadWritePaths = [ dataDir ];
-    # Loopback only: the ingress reaches Loki in the same netns, and the
-    # central host scrapes it through the same vhost.
-    IPAddressAllow = [ "localhost" ];
+  systemd.services.loki = {
+    confinement.enable = true;
+    serviceConfig = removeAttrs systemdHardening [ "ProcSubset" ] // {
+      # The nixpkgs module sets ProtectSystem=full; strict wins here.
+      ProtectSystem = lib.mkForce "strict";
+      # Go's net.Interfaces (ring/memberlist address autodetect) needs netlink.
+      RestrictAddressFamilies = lib.splitString " " "AF_UNIX AF_INET AF_INET6 AF_NETLINK";
+      # Data lives outside the state directory, on the persistent volume.
+      BindPaths = [ dataDir ];
+      BindReadOnlyPaths = [
+        "/etc/passwd"
+        "/etc/group"
+        "/etc/nsswitch.conf"
+        "-/etc/resolv.conf"
+        "-/etc/localtime"
+      ];
+      # Loopback only: the ingress reaches Loki in the same netns, and the
+      # central host scrapes it through the same vhost.
+      IPAddressAllow = [ "localhost" ];
+    };
   };
 }

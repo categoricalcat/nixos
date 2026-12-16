@@ -15,8 +15,11 @@ let
   commonHardening = systemdHardening // {
     User = "docs";
     Group = "docs";
-    ReadWritePaths = [ "/var/lib/gang-docs" ];
-    SystemCallErrorNumber = "EPERM";
+    BindPaths = [ "/var/lib/gang-docs/book" ];
+    BindReadOnlyPaths = [
+      "/var/lib/gang-docs/src"
+      "-/etc/localtime"
+    ];
     SystemCallFilter = systemdHardening.SystemCallFilter ++ [ "~@resources" ];
   };
 in
@@ -51,6 +54,7 @@ in
           description = "Gang Documentation HTTP Server";
           wantedBy = [ "multi-user.target" ];
           after = [ "network.target" ];
+          confinement.enable = true;
           unitConfig.RequiresMountsFor = [ "/var/lib/gang-docs/src" ];
           preStart = "${buildDocs} /var/lib/gang-docs/src /var/lib/gang-docs/book";
           serviceConfig = commonHardening // {
@@ -68,9 +72,11 @@ in
           wantedBy = [ "multi-user.target" ];
           after = [ "docs.service" ];
           wants = [ "docs.service" ];
+          confinement.enable = true;
           unitConfig.RequiresMountsFor = [ "/var/lib/gang-docs/src" ];
           serviceConfig = commonHardening // {
-            ExecStart = "${lib.getExe pkgs.watchexec} -n -w /var/lib/gang-docs/src --debounce 1500ms --restart -- ${buildDocs} /var/lib/gang-docs/src /var/lib/gang-docs/book";
+            WorkingDirectory = "/var/lib/gang-docs/src";
+            ExecStart = "${lib.getExe pkgs.watchexec} -n --no-discover-ignore --project-origin /var/lib/gang-docs/src -w /var/lib/gang-docs/src --debounce 1500ms --restart -- ${buildDocs} /var/lib/gang-docs/src /var/lib/gang-docs/book";
             Restart = "always";
           };
         };
