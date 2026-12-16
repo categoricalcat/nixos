@@ -4,16 +4,16 @@ Apply these domain rules whenever authoring, refactoring, or reviewing Nix expre
 
 ## 1. Host and mesh context
 
-- Verify which host the workspace is running on once at the start of a session when unknown (`hostname`), without re-running `hostname` before subsequent commands.
+- Identify the workspace host once when unknown (`hostname` if shell use is allowed). Do not infer a host from a checkout path or treat a sandbox as a deployed host.
 - Host configurations live under `hosts/<hostname>/configuration.nix`. Ensure evaluations, builds, and service inspections target the intended host; when editing a different host's configuration, state the target host explicitly.
 - For cross-host read-only inspection (systemd units, journals, runtime state), invoke `ai-ssh <host> <command>` directly without running a local `hostname` check first.
 
 ## 2. Local inputs first (`/etc/nix/inputs`), authoritative fallback second
 
-- Always search and read `/etc/nix/inputs` (`nixpkgs`, `home-manager`, `stylix`, `sops-nix`, `flake-parts`, `treefmt-nix`, etc.) before searching online—it holds the exact locked source trees active on the system.
-- Read native `nixpkgs` library and builder APIs first—check `/etc/nix/inputs/nixpkgs/lib/default.nix` (plus `attrsets.nix`, `lists.nix`, `strings.nix`, `modules.nix`, `options.nix`, `generators.nix`, `cli.nix`, `fileset/`), `/etc/nix/inputs/nixpkgs/pkgs/pkgs-lib/formats.nix`, `/etc/nix/inputs/nixpkgs/pkgs/build-support/trivial-builders/default.nix`, and sibling modules in `/etc/nix/inputs/nixpkgs/nixos/modules/` before writing custom Nix helpers, aliasing/wrapping option schemas, or invoking external format/merge CLIs (`yq`, `jq`, `sed`) in `runCommand`.
+- Inspect local sources first. `/etc/nix/inputs` describes the activated system, not necessarily the checkout's `flake.lock`. Compare the relevant input's resolved store path or locked hash. If absent or different, use the matching locked source from the store or an authorized flake evaluation. Report gaps; do not substitute another version or change the lock to investigate.
+- Interpret `/etc/nix/inputs` examples in the references relative to the matching tree. Before writing helpers, schemas or external formatters, check `nixpkgs/lib/default.nix` and relevant siblings (`attrsets`, `lists`, `strings`, `modules`, `options`, `generators`, `cli`, `fileset`), `pkgs/pkgs-lib/formats.nix`, `pkgs/build-support/trivial-builders/default.nix` and sibling modules.
 - Never guess option names, option types, module internals, or builder arguments; verify them in source.
-- When `/etc/nix/inputs` does not answer the question, consult primary upstream references: [nix.dev Best Practices](https://nix.dev/guides/best-practices), [nix.dev Module System](https://nix.dev/tutorials/module-system), [NixOS Manual — Writing Modules](https://nixos.org/manual/nixos/stable/#sec-writing-modules), [Nixpkgs Manual — Coding Conventions](https://nixos.org/manual/nixpkgs/stable/#chap-conventions), RFC 42 (`settings` / `pkgs.formats`), RFC 45 (quoted URLs), RFC 140 (`pkgs/by-name`), RFC 145 (`nixdoc`), RFC 166 (`nixfmt`), [flake.parts](https://flake.parts/module-arguments.html), and [Noogle](https://noogle.dev/).
+- If local evidence is insufficient, follow the shared web research rules for primary upstream sources: [nix.dev](https://nix.dev/guides/best-practices), [NixOS modules](https://nixos.org/manual/nixos/stable/#sec-writing-modules), [Nixpkgs conventions](https://nixos.org/manual/nixpkgs/stable/#chap-conventions), RFCs 42/45/140/145/166 and [flake.parts](https://flake.parts/module-arguments.html). Distinguish upstream guidance from locked behavior.
 
 ## 3. Functional combinators and `code-quality` in Nix
 
@@ -22,7 +22,7 @@ Apply these domain rules whenever authoring, refactoring, or reviewing Nix expre
 - **Nix calibration for `code-quality`:**
   - Nested attribute paths (`services.foo.settings.bar = ...`) are structural data, not control-flow nesting. Module conditionals must use lazy `lib.mkIf` and `lib.mkMerge` rather than strict `if/else` on `config`.
   - `let cfg = config.services.<name>; in` is idiomatic when `cfg` has 2+ consumers; inline single-use `let` bindings, and use `stdenv.mkDerivation (finalAttrs: ...)` instead of single-use `pname`/`version` bindings.
-  - `packages/<name>/default.nix`, `hosts/<host>/`, and `modules/services/ai/policies/<name>/body.md` are convention entrypoints exempted from the single-file folder rule.
+  - `packages/<name>/default.nix`, `hosts/<host>/` and `packages/ai-policies/<name>/body.md` are convention entry points.
 
 ## 4. Core Nix invariants
 
@@ -32,7 +32,7 @@ Apply these domain rules whenever authoring, refactoring, or reviewing Nix expre
 - **Module laziness and merging:** Keep `imports` static (never conditioned on `config`), never combine `lib.mkIf` blocks with shallow `//` (use `lib.mkMerge`), and avoid Import From Derivation (IFD).
 - **Executables and shell-in-Nix:** Prefer `lib.getExe` / `lib.getExe'` over `"${pkg}/bin/..."`, and prefer `pkgs.writeShellApplication` (or standalone `.sh` files checked by `treefmt`) over `pkgs.writeShellScriptBin` or unchecked inline bash heredocs.
 - **Proportionate verification:** Scale the eval to the edit. A small local change (one file, one option, one host) is verified with `nix eval .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath` plus formatting and lint on the touched files (`nix fmt -- --fail-on-change` or `treefmt --fail-on-change`, `deadnix`, `nixf-diagnose`, `statix check`, `nixfmt --check`); a build only if the change alters a derivation's content. Reserve `nix flake check --no-build` for large or cross-cutting changes — a `flake.nix`/`flake.lock` edit, a new module or host, a `nix/checks/` contract change, or several hosts' module graphs at once — because it re-evaluates every output for little extra signal on a narrow edit.
-- **Activation:** Never run `nixos-rebuild switch`/`boot`, `nix switch`, or remote `nixos-rebuild --target-host`/`--build-host`; hand the verified command to the user. `nixos-rebuild build` is allowed.
+- **Activation:** Use `nix build --no-link` for build evidence when permitted. Leave rebuilds, activation and remote deployments to the user.
 
 ## 5. Route the task
 

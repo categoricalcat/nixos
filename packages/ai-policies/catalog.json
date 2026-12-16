@@ -1,0 +1,11 @@
+{
+  "mandatory": {
+    "etiquette": "All tasks: authority, evidence, privacy, delegation and safe operations.",
+    "code-quality": "Reading, writing or reviewing code. Findings do not authorize edits.",
+    "verbosity": "Every reply: concise answers with evidence and limitations."
+  },
+  "tasks": {
+    "nixos": "Author, debug or review Nix expressions, NixOS or Home Manager modules, packages, overlays and flakes. Not ordinary Linux administration.",
+    "fp-check": "Category theory, functional abstractions, formal specifications, property-based testing, dependent types and proof assistants. Not routine code or example tests."
+  }
+}

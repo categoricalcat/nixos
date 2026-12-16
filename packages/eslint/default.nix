@@ -25,6 +25,7 @@ buildNpmPackage {
       ./package.json
       ./package-lock.json
       ./eslint.config.ts
+      ./tsconfig
       ./tsconfig.json
     ];
   };
@@ -67,6 +68,7 @@ buildNpmPackage {
     # TypeScript config through jiti (eslint's peer).
     install -Dm644 eslint.config.ts $out/lib/eslint-env/eslint.config.ts
     install -Dm644 tsconfig.json $out/lib/eslint-env/tsconfig.json
+    cp -r tsconfig $out/lib/eslint-env/
     makeWrapper ${lib.getExe nodejs_26} $out/bin/eslint \
       --add-flags "$out/lib/eslint-env/node_modules/eslint/bin/eslint.js" \
       --add-flags "--config $out/lib/eslint-env/eslint.config.ts"

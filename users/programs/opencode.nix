@@ -167,7 +167,7 @@ in
             # second agent edit. Agent `request.body` is never sent in v2, so
             # sampling lives on the model variant.
             model = "${localModel}#${researchVariant}";
-            system = builtins.readFile ../../modules/services/ai/research-prompt.md;
+            system = builtins.readFile ../../packages/ai-policies/prompts/research.md;
             # OpenCode 2 evaluates agent permissions last-match-wins, so the
             # blanket deny comes first and explicit allows follow; invariant
             # secret denies apply globally via `policies` (`tool.use`).

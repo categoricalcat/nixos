@@ -99,7 +99,7 @@ in
                 {
                   id = "persona";
                   name = "@deepseek-ai/dsh-persona";
-                  config.prefix = builtins.readFile ../ai/research-prompt.md;
+                  config.prefix = builtins.readFile ../../../packages/ai-policies/prompts/research.md;
                 }
                 {
                   id = "agent-instructions";

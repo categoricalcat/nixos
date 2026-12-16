@@ -19,13 +19,15 @@ stdenv.mkDerivation {
 
   # Only the build inputs, so editing default.nix never changes the store hash.
   src = lib.fileset.toSource {
-    root = ./.;
+    root = ../.;
     fileset = lib.fileset.unions [
       (lib.fileset.fileFilter (file: file.hasExt "ts") ./.)
       ./package.json
       ./tsconfig.json
+      ../eslint/tsconfig
     ];
   };
+  sourceRoot = "source/firecrawl-mcp";
 
   strictDeps = true;
 

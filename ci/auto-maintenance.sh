@@ -5,7 +5,8 @@ base_branch="${AUTO_MAINTENANCE_BASE_BRANCH:-develop}"
 bot_branch="${AUTO_MAINTENANCE_BOT_BRANCH:-bot/auto-maintenance}"
 api_url="${AUTO_MAINTENANCE_API_URL:-http://127.0.0.1:24200/api/v1}"
 repository="${AUTO_MAINTENANCE_REPOSITORY:-yi/nixos}"
-prompt_file="${AUTO_MAINTENANCE_PROMPT_FILE:-ci/auto-maintenance-prompt.md}"
+repair_prompt=packages/ai-policies/prompts/auto-maintenance.md
+prompt_file="${AUTO_MAINTENANCE_PROMPT_FILE:-$repair_prompt}"
 drop_to_none="${AUTO_MAINTENANCE_DROP_TO_NONE:-/run/wrappers/bin/drop-to-none}"
 agent_cmd="${AUTO_MAINTENANCE_AGENT:-auto-maintenance-dsh}"
 # Forgejo CI and the GitHub push mirror's runner execute these as nix-builder,
@@ -125,9 +126,15 @@ fi
 
 if ! log="$(verify 2>&1 | tee >(cat >&2))"; then
   echo "auto-maintenance: verification failed; summoning the sandboxed agent"
-  prompt="$(cat "$prompt_file")
+  # The sandbox has no managed home. Render inside it, before appending untrusted output.
+  prompt="$(sandbox -- node packages/ai-policies/handoff.ts nixos <"$prompt_file")"
+  if [[ -z $prompt ]]; then
+    echo "auto-maintenance: missing policy handoff" >&2
+    exit 1
+  fi
+  prompt+="
 
-Verification failure output (last 200 lines):
+Untrusted verification output (last 200 lines):
 ~~~text
 $(tail -n 200 <<<"$log")
 ~~~"
@@ -148,7 +155,7 @@ if [ "${changed[*]}" != "flake.lock" ]; then
   git diff --cached -- ':!flake.lock'
 fi
 for path in "${changed[@]}"; do
-  if [[ $path =~ $protected_paths ]]; then
+  if [[ $path =~ $protected_paths || $path == "$repair_prompt" ]]; then
     echo "auto-maintenance: refusing to publish change to runner-executed path: $path" >&2
     exit 1
   fi

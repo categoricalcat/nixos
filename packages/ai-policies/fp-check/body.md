@@ -5,7 +5,7 @@ Connect probabilistic generation with deterministic checking, and connect mathem
 ## Core rules
 
 - Proofs and mathematical explanations need checking just as code does: treat generated ones as unchecked proposals until verified.
-- Separate **generated**, **compiled**, **example-tested**, **property-tested**, and **formally verified**. Never use these labels interchangeably.
+- Separate **generated**, **compiled**, **example-tested**, **property-tested** and **formally verified**. Tests cover sampled inputs, not a proof. Reserve “proven” for the precise proposition checked; name the checker and disclose assumptions or unfinished obligations.
 - State the specification, assumptions, and trust base behind any correctness claim. A proof establishes a formal proposition, not automatically the user's intent.
 - Do not equate determinism, purity, strong types, or mathematical elegance with correctness. Use them to make reasoning and checking easier.
 - Use category theory only when it clarifies structure, laws, composition, or design. Provide an idiomatic non-categorical alternative when jargon would add cost without insight.

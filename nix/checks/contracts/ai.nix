@@ -29,16 +29,16 @@ let
       ) f.target
     ) (lib.attrValues hm.home.file);
   hmNonOrchestratorIssues =
-    hm:
+    user: hm:
     let
       leakedPkgs = leakedAgentPkgs hm.home.packages;
       files = hmAgentFiles hm;
     in
-    lib.optional (hm.programs.opencode.enable or false) "yi programs.opencode.enable must be false"
+    lib.optional (hm.programs.opencode.enable or false) "${user} programs.opencode.enable must be false"
     ++ lib.optional (
       leakedPkgs != [ ]
-    ) "yi home.packages carries agent packages: ${toString leakedPkgs}"
-    ++ lib.optional (files != [ ]) "yi home.file carries opencode/dsh files: ${toString files}";
+    ) "${user} home.packages carries agent packages: ${toString leakedPkgs}"
+    ++ lib.optional (files != [ ]) "${user} home.file carries opencode/dsh files: ${toString files}";
 in
 lib.map (
   host:
@@ -104,7 +104,7 @@ lib.map (
         ++ lib.optional (
           leakedSysPkgs != [ ]
         ) "environment.systemPackages carries agent packages: ${toString leakedSysPkgs}"
-        ++ lib.optionals (hmYi != null) (hmNonOrchestratorIssues hmYi)
+        ++ lib.concatLists (lib.mapAttrsToList hmNonOrchestratorIssues (cfg.home-manager.users or { }))
         ++ lib.optional hasDeepseekSecret "sops.secrets.\"tokens/deepseek\" must not exist"
         ++ lib.optional hasOpencodeSecret "sops.secrets.\"passwords/opencode\" must not exist";
   in
@@ -112,6 +112,6 @@ lib.map (
 ) (lib.attrNames self.nixosConfigurations)
 ++ [
   (contractIssues "ai-orchestrator-placement" "yijia" (
-    hmNonOrchestratorIssues self.homeConfigurations.yijia.config
+    hmNonOrchestratorIssues "yijia" self.homeConfigurations.yijia.config
   ))
 ]

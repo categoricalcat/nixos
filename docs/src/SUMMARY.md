@@ -30,6 +30,7 @@
   - [Arr & Media Stack Setup](services/arr-stack.md)
   - [File Sharing (NFSv4.2 & WebDAV)](services/file-sharing.md)
   - [AI & Local Inference](services/ai-rocm.md)
+  - [AI Agent Policies](ai-policies.md)
 - [Nix Mesh & CI/CD](<>)
   - [CI/CD Pipeline & Runners](services/ci-cd.md)
   - [Nix Build Mesh & Binary Cache](services/nix-build-cache.md)

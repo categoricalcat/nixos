@@ -10,7 +10,7 @@ in
 {
   imports = [
     ./shell.nix
-    ./ai-policies.nix
+    ../../packages/ai-policies/home.nix
     ./mcp.nix
     ./rtk.nix
     ../programs/git.nix

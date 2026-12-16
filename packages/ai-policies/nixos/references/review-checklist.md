@@ -5,21 +5,25 @@ Use this reference when auditing Nix diffs, reviewing modules/packages/overlays,
 ## Pass 1 — Automated static and formatting checks
 
 1. **Unified formatter and linter gate:**
-   - Run `nix fmt -- --fail-on-change` (or `treefmt --fail-on-change` inside `nix develop`) to enforce `deadnix`, `nixf-diagnose`, `statix`, `nixfmt` (RFC 166), `shfmt`, `shellcheck`, `shellharden`, `mdformat`, and `eslint --fix` on JS/TS.
+   - For implementation, run `nix fmt -- --fail-on-change` on touched files or build `.#checks.x86_64-linux.treefmt` in isolation. Fail-on-change can still write. In read-only reviews, use only permitted read tools; report unrun checks.
    - When checking specific Nix files directly, run `deadnix <files>`, `nixf-diagnose <files>`, `statix check <file-or-dir>`, and `nixfmt --check <files>`.
 1. **Standalone shell scripts:**
    - For any `.sh` file added or modified alongside Nix expressions, verify `shellcheck <files>`, `shfmt -d -i 2 <files>`, and `shellharden --check <files>`.
 1. **Custom package linting (`nixpkgs-hammer`):**
-   - For derivations under `packages/*`, run `nixpkgs-hammer` when applicable. Because `nixpkgs-hammer` canonicalizes its `-f` path (rejecting `/dev/fd/*` process substitution) and expects a file accepting `{ overlays ? [], ... }:`, write the wrapper expression to the session scratch file in `/tmp/ai/`:
+   - For applicable derivations, use the session script from the Git checkout root. Example for `arr`: feed the importable wrapper to Bubblewrap on FD 3. It exists only in the sandbox's private tmpfs. Bind only required sources read-only. The dummy store cannot supply build logs; report skipped checks and warnings even on exit 0. If tools, locked inputs or isolation are unavailable, report hammer unavailable.
 
 ```bash
-cat <<EOF > /tmp/ai/<session-id>.nix
-{ overlays ? [ ] }:
-(import /etc/nix/inputs/nixpkgs { inherit overlays; }).extend (
-  _: prev: { target = prev.callPackage $PWD/packages/<name> { }; }
-)
-EOF
-nixpkgs-hammer -f /tmp/ai/<session-id>.nix target
+locked=$(nix eval --offline --impure --raw --expr '(builtins.getFlake ("git+file://" + toString ./.)).inputs.nixpkgs.outPath')
+bwrap --unshare-all --die-with-parent --ro-bind /nix/store /nix/store \
+  --ro-bind "$PWD/packages" /src/packages --ro-bind "$PWD/nix" /src/nix \
+  --proc /proc --dev /dev --tmpfs /tmp --chdir /src --clearenv \
+  --setenv HOME /tmp --setenv NIX_REMOTE dummy:// --setenv NIX_CONFIG 'substituters =' \
+  --file 3 /tmp/hammer.nix "$(command -v nixpkgs-hammer)" -f /tmp/hammer.nix arr 3<<NIX
+{ overlays ? [] }:
+(import $locked { inherit overlays; }).extend (_: prev: {
+  arr = prev.callPackage /src/packages/arr {};
+})
+NIX
 ```
 
 ## Pass 2 — Semantic and architectural checklist
@@ -58,10 +62,10 @@ nixpkgs-hammer -f /tmp/ai/<session-id>.nix target
 
 Always state the exact verification commands executed, their outcomes, and the highest evidence level reached—never claim a change is "verified" without naming the boundary left untested.
 
-| Evidence level          | Commands to run                                                                                                                                            | What it establishes                                                           | What remains unverified                                               |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| **Generated**           | *(none)*                                                                                                                                                   | An edit was proposed                                                          | Syntax, formatting, evaluation, build, and runtime behavior           |
-| **Linted & formatted**  | `nix fmt -- --fail-on-change` (or `deadnix`, `nixf-diagnose`, `statix check`, `nixfmt --check`)                                                            | Valid syntax, RFC 166 formatting, no dead bindings or local AST anti-patterns | Module evaluation, option types, derivation builds, runtime behavior  |
-| **Evaluated**           | `nix eval .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`; `nix flake check --no-build` only for large or cross-cutting changes         | Module fixpoint converges, option types and `assertions` pass, no IFD/cycles  | Derivation compilation, `writeShellApplication` `shellcheck`, runtime |
-| **Built**               | `nix flake check` (builds `checks`, including `treefmt` and every `package-*`); `nix build --no-link <flakeref>` or `nixos-rebuild build --flake .#<host>` | Derivations compile, package `doCheck` tests run, format check fails on drift | Live systemd service startup, networking, hardware/GPU state          |
-| **VM / runtime-tested** | `nix build --no-link .#checks.x86_64-linux.<test>` (`pkgs.testers.runNixOSTest`)                                                                           | Multi-unit systemd and network behavior inside a QEMU NixOS VM                | Physical host hardware, target secret decryption, external mesh       |
+| Evidence level          | Commands to run                                                                                                                                    | What it establishes                                                           | What remains unverified                                               |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Generated**           | *(none)*                                                                                                                                           | An edit was proposed                                                          | Syntax, formatting, evaluation, build, and runtime behavior           |
+| **Linted & formatted**  | `nix fmt -- --fail-on-change` (or `deadnix`, `nixf-diagnose`, `statix check`, `nixfmt --check`)                                                    | Valid syntax, RFC 166 formatting, no dead bindings or local AST anti-patterns | Module evaluation, option types, derivation builds, runtime behavior  |
+| **Evaluated**           | `nix eval .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`; `nix flake check --no-build` only for large or cross-cutting changes | Module fixpoint converges, option types and `assertions` pass, no IFD/cycles  | Derivation compilation, `writeShellApplication` `shellcheck`, runtime |
+| **Built**               | `nix flake check` (builds `checks`, including `treefmt` and every `package-*`); `nix build --no-link <flakeref>`                                   | Requested outputs realized; enabled checks on rebuilt derivations ran         | Live systemd service startup, networking, hardware/GPU state          |
+| **VM / runtime-tested** | `nix build --no-link .#checks.x86_64-linux.<test>` (`pkgs.testers.runNixOSTest`)                                                                   | Multi-unit systemd and network behavior inside a QEMU NixOS VM                | Physical host hardware, target secret decryption, external mesh       |
