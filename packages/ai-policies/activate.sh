@@ -66,8 +66,11 @@ prepare() {
     fi
     return 0
   fi
-  # Runners like Gemini CLI/Antigravity touch empty 0-byte placeholders (e.g. ~/.gemini/GEMINI.md).
-  if [[ -v active[$rel] && -f $target && -O $target && ! -s $target ]]; then
+  # Adopt owned 0444 files already byte-identical to the target generation (e.g. left
+  # behind after a rollback to a pre-manifest generation) and empty 0-byte runner
+  # placeholders (e.g. ~/.gemini/GEMINI.md).
+  if [[ -v active[$rel] && -f $target && -O $target ]] &&
+    { [[ ! -s $target ]] || { [[ $(stat -c %a -- "$target") == 444 ]] && cmp -s -- "$sources/$rel" "$target"; }; }; then
     if [[ $phase == release ]]; then
       rm -f -- "$target"
     fi
@@ -84,9 +87,10 @@ done
 for rel in "${!previous[@]}"; do
   [[ $rel == .*/* ]] || conflict "$home/$rel"
   parent=$home/${rel%/*}
-  if [[ $(realpath -m -- "$parent") != "$parent" ]]; then
+  resolved=$(realpath -m -- "$parent")
+  if [[ $resolved != "$parent" ]]; then
     if [[ -v active[$rel] ]]; then
-      conflict "$parent"
+      conflict "$parent (resolves to $resolved)"
     fi
     [[ ! -e $home/$rel && ! -L $home/$rel ]] || keep_retired "$home/$rel"
     continue

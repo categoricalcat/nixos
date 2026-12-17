@@ -1,6 +1,6 @@
 # AI policies for local and remote agents
 
-Status: AI phases 1–4 implemented and offline-verified; `yifuwuqi` activated and managed-local DSH + OpenCode results recorded in `docs/src/ai-policies.md` on 2026-12-16. Plan stays open pending remaining Rollout step 2 surfaces (remote client homes, headless, remaining runners/scenarios).
+Status: AI phases 1–4 implemented and offline-verified; `yifuwuqi`, `yirukou`, and `yitaishi` switched (3/3 client homes active with 53 paths and 0 orchestrator files) and managed-local OpenCode (9,393 B loaded + paired `nix-near-miss`) + DSH (withPolicy + `bwrap` baseline) + `agent mcp` results recorded in `docs/src/ai-policies.md` on 2026-12-16; live `auto-maintenance-dsh` run skipped per owner. Plan stays open pending fresh client-session load and remaining runners/scenarios (or owner sign-off to retire).
 
 ## Objective
 

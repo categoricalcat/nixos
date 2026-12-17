@@ -54,6 +54,17 @@ DRY_RUN=1 "$activate" "$generation" >/dev/null
 check_copies
 [[ ! -e $HOME/.gemini/GEMINI.md.bkp ]]
 
+# Owned 0444 files already byte-identical to the target generation (e.g. left behind
+# after a rollback to a pre-manifest generation) are adopted cleanly without backups.
+fresh_home
+install -Dm0444 "$generation/home-files/.gemini/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+install -Dm0444 "$generation/home-files/.grok/AGENTS.md" "$HOME/.grok/AGENTS.md"
+DRY_RUN=1 "$activate" "$generation" >/dev/null
+[[ ! -e $HOME/.cursor ]]
+"$activate" "$generation"
+check_copies
+[[ ! -e $HOME/.gemini/GEMINI.md.bkp && ! -e $HOME/.grok/AGENTS.md.bkp ]]
+
 fresh_home
 ln -s "$NIX_BUILD_TOP" "$HOME/.cursor"
 expect_conflict "$generation"
