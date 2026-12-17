@@ -205,6 +205,18 @@ let
           deployJobNames = lib.sort lib.lessThan (
             lib.filter (lib.hasPrefix "deploy-") (lib.attrNames self.hydraJobs)
           );
+          syntheticJobs =
+            (import ../../nix/ci.nix {
+              self = {
+                checks.x86_64-linux = { };
+                nixosConfigurations.yichuang.config.system.build.toplevel = "sys-yichuang";
+                deploy.nodes = lib.genAttrs deployNames (h: {
+                  profiles.system.path = "wrapper-${h}";
+                });
+                devShells.x86_64-linux = { };
+              };
+              inherit lib;
+            }).flake.hydraJobs;
         in
         {
           expr =
@@ -216,9 +228,9 @@ let
             ]
             && deployJobNames == map (h: "deploy-${h}") deployNames
             && !(self.hydraJobs ? deploy-yichuang)
-            && lib.all (
-              h: self.hydraJobs."deploy-${h}".drvPath == self.deploy.nodes.${h}.profiles.system.path.drvPath
-            ) deployNames;
+            && lib.all (h: syntheticJobs."deploy-${h}" == "wrapper-${h}") deployNames
+            && !(syntheticJobs ? deploy-yichuang)
+            && syntheticJobs.nixos-yichuang == "sys-yichuang";
           expected = true;
         };
 
