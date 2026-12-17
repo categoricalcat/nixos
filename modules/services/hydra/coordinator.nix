@@ -25,6 +25,11 @@ let
   hydraLocalUrl = "http://127.0.0.1:${toString hydra.port}";
   forgejoLocalUrl = "http://127.0.0.1:${toString forgejo.httpPort}";
   bridgeBin = lib.getExe cfg.package;
+  patchHydraStoreTransfer =
+    pkg:
+    pkg.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
+    });
 
   # Same Node.js relaxation as packages/arr/reconcile.nix.
   nodeHardening =
@@ -174,6 +179,7 @@ in
             };
           };
           queueRunner = {
+            package = patchHydraStoreTransfer pkgs.hydra-queue-runner;
             grpc = {
               address = tsIp;
               port = hydra.grpcPort;
@@ -202,6 +208,7 @@ in
 
         hydra-builder = {
           enable = true;
+          package = patchHydraStoreTransfer pkgs.hydra-builder;
           queueRunnerAddr = "http://${tsIp}:${toString hydra.grpcPort}";
           authorizationFile = config.sops.secrets."tokens/hydra-builder".path;
           settings = {

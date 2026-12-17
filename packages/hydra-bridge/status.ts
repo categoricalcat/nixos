@@ -10,10 +10,14 @@ import {
   fetchBuild,
   fetchBuildLog,
   fetchEvaluationBuilds,
+  fetchFailedSteps,
   fetchJobsetEvaluations,
+  fetchRunningSteps,
   httpJson,
   type HydraBuild,
   type HydraEvaluation,
+  type HydraFailedStep,
+  type HydraRunningStep,
   indexBuilds,
   isRecord,
   type NormalizedBuild,
@@ -21,6 +25,7 @@ import {
   readSecretFile,
   trimTrailingSlash,
 } from "./hydra.ts";
+import { type LiveLogSession, openLiveLog } from "./live-log.ts";
 
 export type ExpectedJobs = readonly string[] | Record<string, ExpectedJobSpec>;
 
@@ -79,22 +84,28 @@ export interface WaitResult {
 
 export interface WatchBuildOptions {
   buildId: number;
+  heartbeatMs?: number;
   hydraUrl: string;
+  onLogLine?: (line: string) => void;
   onProgress?: (message: string) => void;
+  onStreamStart?: () => void;
   pollMs?: number;
   publicHydraUrl?: string;
   timeoutMs?: number;
+  wsUrl?: string;
 }
 
 export interface WatchBuildResult {
   buildStatus: null | number;
   drvPath: null | string;
   durationSeconds: null | number;
+  failedSteps: HydraFailedStep[];
   finished: number;
   id: number;
   job: string;
   log: null | string;
   statusLabel: string;
+  streamedLive: boolean;
   target_url: string;
 }
 
@@ -646,64 +657,190 @@ export const waitForRevision = async (
   }
 };
 
+const formatRunningStep = (
+  step: HydraRunningStep,
+  isHeartbeat: boolean,
+): string => {
+  const hostNote = step.machine === null ? "" : ` on ${step.machine}`;
+  const durationNote =
+    isHeartbeat && step.duration !== null ? ` (${step.duration})` : "";
+  const verb = isHeartbeat ? `still ${step.status}` : step.status;
+  return `[step #${step.stepNumber}] ${verb}${hostNote}${durationNote}: ${step.target}`;
+};
+
+const signatureOfSteps = (steps: readonly HydraRunningStep[]): string =>
+  steps
+    .map(
+      (step) =>
+        `${step.stepNumber}:${step.machine ?? ""}:${step.status}:${step.target}`,
+    )
+    .join("|");
+
+interface StepProgressState {
+  lastEmitAt: number;
+  lastSignature: string;
+  startedAt: number;
+}
+
+const pollRunningProgress = async (
+  hydraBase: string,
+  buildId: number,
+  targetUrl: string,
+  heartbeatMs: number,
+  state: StepProgressState,
+  onProgress?: (message: string) => void,
+): Promise<void> => {
+  if (onProgress === undefined) return;
+
+  let steps: HydraRunningStep[];
+
+  try {
+    steps = await fetchRunningSteps(hydraBase, buildId);
+  } catch {
+    return;
+  }
+
+  const now = Date.now();
+  const signature = signatureOfSteps(steps);
+  const hasChanged = signature !== state.lastSignature;
+  const isHeartbeatDue = now - state.lastEmitAt >= heartbeatMs;
+
+  if (!hasChanged && !isHeartbeatDue) return;
+
+  state.lastSignature = signature;
+  state.lastEmitAt = now;
+
+  if (steps.length > 0) {
+    for (const step of steps) {
+      onProgress(formatRunningStep(step, !hasChanged));
+    }
+
+    return;
+  }
+
+  if (!isHeartbeatDue) return;
+
+  const elapsedSeconds = Math.floor((now - state.startedAt) / 1000);
+  onProgress(`queued in Hydra (${elapsedSeconds}s) — ${targetUrl}`);
+};
+
+const finalizeFinishedBuild = async (
+  hydraBase: string,
+  targetUrl: string,
+  build: HydraBuild,
+  liveLog: LiveLogSession | null,
+): Promise<WatchBuildResult> => {
+  await liveLog?.waitForDrain(500);
+  const streamedLive = liveLog?.hasReceivedOutput() ?? false;
+  const buildStatus = build.buildstatus ?? null;
+  const log = streamedLive ? null : await fetchBuildLog(hydraBase, build.id);
+  const failedSteps =
+    !streamedLive && buildStatus !== 0 && log === null
+      ? await fetchFailedSteps(hydraBase, build.id)
+      : [];
+  const durationSeconds =
+    typeof build.starttime === "number" &&
+    typeof build.stoptime === "number" &&
+    build.stoptime >= build.starttime
+      ? build.stoptime - build.starttime
+      : null;
+
+  return {
+    buildStatus,
+    drvPath: build.drvpath ?? null,
+    durationSeconds,
+    failedSteps,
+    finished: 1,
+    id: build.id,
+    job: build.job ?? String(build.id),
+    log,
+    statusLabel: describeBuildStatus(buildStatus),
+    streamedLive,
+    target_url: targetUrl,
+  };
+};
+
 export const watchBuild = async (
   options: WatchBuildOptions,
 ): Promise<WatchBuildResult> => {
   const hydraBase = trimTrailingSlash(options.hydraUrl);
   const publicHydra = trimTrailingSlash(options.publicHydraUrl ?? hydraBase);
   const pollMs = options.pollMs ?? 5000;
+  const heartbeatMs = options.heartbeatMs ?? 30_000;
   const timeoutMs = options.timeoutMs ?? 10_800_000;
-  const deadline = Date.now() + timeoutMs;
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
   const targetUrl = `${publicHydra}/build/${options.buildId}`;
   let hasLoggedWait = false;
+  const progressState: StepProgressState = {
+    lastEmitAt: startedAt,
+    lastSignature: "",
+    startedAt,
+  };
+  const liveLog =
+    options.wsUrl === undefined || options.onLogLine === undefined
+      ? null
+      : openLiveLog({
+          buildId: options.buildId,
+          onLogLine: options.onLogLine,
+          ...(options.onStreamStart !== undefined && {
+            onStreamStart: options.onStreamStart,
+          }),
+          wsUrl: options.wsUrl,
+        });
 
-  while (true) {
-    const build = await fetchBuild(hydraBase, options.buildId);
+  try {
+    while (true) {
+      const build = await fetchBuild(hydraBase, options.buildId);
 
-    if (build.finished === 1) {
-      const log = await fetchBuildLog(hydraBase, options.buildId);
-      const buildStatus = build.buildstatus ?? null;
-      const durationSeconds =
-        typeof build.starttime === "number" &&
-        typeof build.stoptime === "number" &&
-        build.stoptime >= build.starttime
-          ? build.stoptime - build.starttime
-          : null;
+      if (build.finished === 1) {
+        return await finalizeFinishedBuild(
+          hydraBase,
+          targetUrl,
+          build,
+          liveLog,
+        );
+      }
 
-      return {
-        buildStatus,
-        drvPath: build.drvpath ?? null,
-        durationSeconds,
-        finished: 1,
-        id: build.id,
-        job: build.job ?? String(build.id),
-        log,
-        statusLabel: describeBuildStatus(buildStatus),
-        target_url: targetUrl,
-      };
+      if (!hasLoggedWait) {
+        hasLoggedWait = true;
+        options.onProgress?.(
+          `watching Hydra build #${options.buildId} (${build.job ?? "unknown"}) — ${targetUrl}`,
+        );
+      }
+
+      liveLog?.requestStart();
+
+      if (!(liveLog?.isStreaming() ?? false)) {
+        await pollRunningProgress(
+          hydraBase,
+          options.buildId,
+          targetUrl,
+          heartbeatMs,
+          progressState,
+          options.onProgress,
+        );
+      }
+
+      if (Date.now() >= deadline) {
+        return {
+          buildStatus: null,
+          drvPath: build.drvpath ?? null,
+          durationSeconds: null,
+          failedSteps: [],
+          finished: 0,
+          id: build.id,
+          job: build.job ?? String(build.id),
+          log: null,
+          statusLabel: "timed out waiting for Hydra build",
+          streamedLive: liveLog?.hasReceivedOutput() ?? false,
+          target_url: targetUrl,
+        };
+      }
+
+      await delay(pollMs);
     }
-
-    if (!hasLoggedWait) {
-      hasLoggedWait = true;
-      options.onProgress?.(
-        `waiting for Hydra build #${options.buildId} (${build.job ?? "unknown"}) — ${targetUrl}`,
-      );
-    }
-
-    if (Date.now() >= deadline) {
-      return {
-        buildStatus: null,
-        drvPath: build.drvpath ?? null,
-        durationSeconds: null,
-        finished: 0,
-        id: build.id,
-        job: build.job ?? String(build.id),
-        log: null,
-        statusLabel: "timed out waiting for Hydra build",
-        target_url: targetUrl,
-      };
-    }
-
-    await delay(pollMs);
+  } finally {
+    liveLog?.close();
   }
 };

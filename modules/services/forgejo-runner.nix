@@ -190,6 +190,7 @@ in
     environment = {
       # Hydra and Harmonia bind loopback behind local ingress; the runner is on-host.
       HYDRA_INTERNAL_URL = "http://127.0.0.1:${toString services.hydra.port}";
+      HYDRA_WS_INTERNAL_URL = "ws://127.0.0.1:${toString services.hydra.wsPort}";
       NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:${toString services.nix-cache.port}";
     };
     serviceConfig = {

@@ -10,7 +10,12 @@ import { parseArgs } from "node:util";
 import { initEmptyCacheDatabase, syncCache } from "./cache.ts";
 import { resolveDeploy } from "./deploy-gate.ts";
 import { readSecretFile, syncJobsets, triggerJobset } from "./hydra.ts";
-import { reportStatus, waitForRevision, watchBuild } from "./status.ts";
+import {
+  reportStatus,
+  waitForRevision,
+  watchBuild,
+  type WatchBuildResult,
+} from "./status.ts";
 
 class UsageError extends Error {}
 
@@ -220,6 +225,60 @@ const runWait = async (arguments_: readonly string[]): Promise<void> => {
   }
 };
 
+const writeLogBlock = (log: null | string, emptyMessage: string): void => {
+  if (log === null || log.trim() === "") {
+    console.log(emptyMessage);
+    return;
+  }
+
+  process.stdout.write(log);
+  if (!log.endsWith("\n")) console.log("");
+};
+
+const printWatchBody = (result: WatchBuildResult): void => {
+  if (result.log !== null) {
+    writeLogBlock(result.log, "(build completed with empty log)");
+    return;
+  }
+
+  if (result.failedSteps.length > 0) {
+    for (const step of result.failedSteps) {
+      const hostNote = step.machine === null ? "" : ` on ${step.machine}`;
+      console.log(`Failed dependency step #${step.stepNumber}${hostNote}:`);
+      if (step.drvPath !== null) console.log(`Drv: ${step.drvPath}`);
+      console.log(`Log: ${result.target_url}/step/${step.stepNumber}/log`);
+      console.log("");
+      writeLogBlock(step.log, "(step log unavailable)");
+      console.log("");
+    }
+
+    return;
+  }
+
+  console.log(
+    result.buildStatus === 0
+      ? "(cached output — no build log)"
+      : `(no build log recorded — see ${result.target_url})`,
+  );
+};
+
+const printWatchOutput = (result: WatchBuildResult): void => {
+  const duration =
+    result.durationSeconds === null ? "" : ` (${result.durationSeconds}s)`;
+
+  if (!result.streamedLive) {
+    console.log(`Hydra build #${result.id}: ${result.job}${duration}`);
+    console.log(`URL: ${result.target_url}`);
+    if (result.drvPath !== null) console.log(`Drv: ${result.drvPath}`);
+    console.log("");
+    printWatchBody(result);
+  }
+
+  console.log("");
+  const icon = result.buildStatus === 0 ? "✔" : "✘";
+  console.log(`${icon} ${result.job}: ${result.statusLabel}${duration}`);
+};
+
 const runWatchBuild = async (arguments_: readonly string[]): Promise<void> => {
   const { values } = parseArgs({
     args: [...arguments_],
@@ -229,11 +288,13 @@ const runWatchBuild = async (arguments_: readonly string[]): Promise<void> => {
       "poll-seconds": { type: "string" },
       "public-hydra-url": { type: "string" },
       "timeout-seconds": { type: "string" },
+      "ws-url": { type: "string" },
     },
     strict: true,
   });
   const buildId = parseInteger(requireString(values, "build-id"), 0);
   const publicHydraUrl = optionalString(values, "public-hydra-url");
+  const wsUrl = optionalString(values, "ws-url");
   const pollSeconds = parseInteger(optionalString(values, "poll-seconds"), 5);
   const timeoutSeconds = parseInteger(
     optionalString(values, "timeout-seconds"),
@@ -242,33 +303,22 @@ const runWatchBuild = async (arguments_: readonly string[]): Promise<void> => {
   const result = await watchBuild({
     buildId,
     hydraUrl: requireString(values, "hydra-url"),
+    onLogLine: (line) => {
+      process.stdout.write(`${line}\n`);
+    },
     onProgress: (message) => {
       console.error(message);
+    },
+    onStreamStart: () => {
+      console.log(`--- live build log (#${buildId}) ---`);
     },
     pollMs: pollSeconds * 1000,
     ...(publicHydraUrl !== undefined && { publicHydraUrl }),
     timeoutMs: timeoutSeconds * 1000,
+    ...(wsUrl !== undefined && { wsUrl }),
   });
 
-  const duration =
-    result.durationSeconds === null ? "" : ` (${result.durationSeconds}s)`;
-  console.log(`Hydra build #${result.id}: ${result.job}${duration}`);
-  console.log(`URL: ${result.target_url}`);
-  if (result.drvPath !== null) console.log(`Drv: ${result.drvPath}`);
-  console.log("");
-
-  if (result.log === null) {
-    console.log("(cached output — no build log)");
-  } else if (result.log.trim() === "") {
-    console.log("(build completed with empty log)");
-  } else {
-    process.stdout.write(result.log);
-    if (!result.log.endsWith("\n")) console.log("");
-  }
-
-  console.log("");
-  const icon = result.buildStatus === 0 ? "✔" : "✘";
-  console.log(`${icon} ${result.job}: ${result.statusLabel}`);
+  printWatchOutput(result);
   if (result.buildStatus !== 0) process.exitCode = 1;
 };
 

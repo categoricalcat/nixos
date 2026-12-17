@@ -89,7 +89,10 @@ in
         ./module.nix
       ];
 
-      virtualisation.memorySize = 3072;
+      virtualisation = {
+        cores = 4;
+        memorySize = 3072;
+      };
       # Bazarr's tzlocal warns on every start without /etc/localtime.
       time.timeZone = "UTC";
       networking = {

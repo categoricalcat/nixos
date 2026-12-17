@@ -1,11 +1,15 @@
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
-import type { HydraBuild, HydraEvaluation } from "./hydra.ts";
-
+import {
+  extractRunningSteps,
+  type HydraBuild,
+  type HydraEvaluation,
+} from "./hydra.ts";
 import { decideStatus, waitForRevision, watchBuild } from "./status.ts";
 
 const SHA1 = "1".repeat(40);
@@ -399,8 +403,34 @@ test("waitForRevision evalOnly selects newly built/pending jobs and watchBuild s
     }
 
     if (request.url === "/build/90") {
+      if (request.headers.accept === "application/json") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify(makeBuild(90, "broken-dep", 2, 1)));
+      } else {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(
+          '<h3>Failed build steps</h3><table><tr><td><a href="http://127.0.0.1/build/90/step/11">11</a></td><td><a href="http://127.0.0.1/build/90/step/11/log">log</a>, <a href="http://127.0.0.1/build/90/step/11/log/raw">raw</a></td></tr></table>',
+        );
+      }
+
+      return;
+    }
+
+    if (request.url === "/build/90/step/11") {
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify(makeBuild(90, "broken-dep", 2, 1)));
+      response.end(
+        JSON.stringify({
+          drvpath: "/nix/store/aaaa-broken-dep.drv",
+          machine: "yitaishi",
+          stepnr: 11,
+        }),
+      );
+      return;
+    }
+
+    if (request.url === "/build/90/step/11/log/raw") {
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("ERROR: substituteStream failed\n");
       return;
     }
 
@@ -454,7 +484,160 @@ test("waitForRevision evalOnly selects newly built/pending jobs and watchBuild s
     assert.equal(watchedFailed.buildStatus, 2);
     assert.equal(watchedFailed.log, null);
     assert.equal(watchedFailed.statusLabel, "dependency failed");
+    assert.deepEqual(watchedFailed.failedSteps, [
+      {
+        drvPath: "/nix/store/aaaa-broken-dep.drv",
+        log: "ERROR: substituteStream failed\n",
+        machine: "yitaishi",
+        stepNumber: 11,
+      },
+    ]);
   } finally {
+    server.close();
+  }
+});
+
+const encodeWsTextFrame = (text: string): Buffer => {
+  const payload = Buffer.from(text, "utf8");
+  const header = Buffer.from(
+    payload.length < 126
+      ? [0x81, payload.length]
+      : [0x81, 126, payload.length >> 8, payload.length & 0xff],
+  );
+  return Buffer.concat([header, payload]);
+};
+
+test("extractRunningSteps parses Hydra running steps HTML and watchBuild streams live logs", async () => {
+  const sampleHtml = `
+    <h3>Running build steps</h3>
+    <table><tbody>
+      <tr>
+        <td><a class="row-link" href="http://127.0.0.1:24204/build/141/step/700">700</a></td>
+        <td>Build of <tt>/nix/store/${"a".repeat(32)}-vimplugin-queries</tt></td>
+        <td>3m&nbsp;12s</td>
+        <td>yitaishi</td>
+        <td class="step-status"><strong>Building</strong> (<a href="/build/141/step/700/log">log</a>)</td>
+      </tr>
+    </tbody></table>
+  `;
+
+  assert.deepEqual(extractRunningSteps(sampleHtml, 141), [
+    {
+      duration: "3m 12s",
+      machine: "yitaishi",
+      status: "Building",
+      stepNumber: 700,
+      target: "vimplugin-queries",
+    },
+  ]);
+
+  let pollCount = 0;
+
+  const server = createServer((request, response) => {
+    if (request.url === "/build/141") {
+      if (request.headers.accept === "application/json") {
+        pollCount += 1;
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(
+          JSON.stringify(
+            makeBuild(141, "nixos-yitaishi", 0, pollCount >= 4 ? 1 : 0),
+          ),
+        );
+      } else {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(sampleHtml);
+      }
+
+      return;
+    }
+
+    response.writeHead(404);
+    response.end();
+  });
+
+  const sockets = new Set<Socket>();
+
+  server.on("upgrade", (request, socket) => {
+    sockets.add(socket as Socket);
+    const key = request.headers["sec-websocket-key"] ?? "";
+    // eslint-disable-next-line sonarjs/hashing -- RFC 6455 Sec-WebSocket-Accept mandates SHA-1.
+    const accept = createHash("sha1")
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest("base64");
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\n" +
+        "Upgrade: websocket\r\n" +
+        "Connection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+
+    let isSent = false;
+    socket.on("data", () => {
+      if (isSent) return;
+      isSent = true;
+      socket.write(
+        encodeWsTextFrame(
+          JSON.stringify({
+            buildId: 141,
+            details: "",
+            stepId: null,
+            success: true,
+            type: "logsStart",
+          }),
+        ),
+      );
+      socket.write(
+        encodeWsTextFrame(
+          JSON.stringify({
+            buildId: 141,
+            line: "live line 1",
+            stepId: null,
+            type: "logLine",
+          }),
+        ),
+      );
+      socket.write(
+        encodeWsTextFrame(
+          JSON.stringify({ buildId: 141, type: "buildFinished" }),
+        ),
+      );
+      socket.write(Buffer.from([0x88, 0x00]));
+      socket.end();
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    const liveLines: string[] = [];
+    const progress: string[] = [];
+    const result = await watchBuild({
+      buildId: 141,
+      hydraUrl: `http://127.0.0.1:${port}`,
+      onLogLine: (line) => {
+        liveLines.push(line);
+      },
+      onProgress: (message) => {
+        progress.push(message);
+      },
+      pollMs: 25,
+      publicHydraUrl: "https://hydra.aset.love",
+      timeoutMs: 5000,
+      wsUrl: `ws://127.0.0.1:${port}`,
+    });
+
+    assert.equal(result.buildStatus, 0);
+    assert.equal(result.streamedLive, true);
+    assert.equal(result.log, null);
+    assert.deepEqual(liveLines, ["live line 1"]);
+    assert.ok(
+      progress.some((entry) => entry.includes("watching Hydra build #141")),
+    );
+  } finally {
+    for (const socket of sockets) socket.destroy();
     server.close();
   }
 });

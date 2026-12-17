@@ -38,9 +38,9 @@ in
     package = pkgs.searxng.overridePythonAttrs (old: {
       postPatch = (old.postPatch or "") + ''
         substituteInPlace searx/engines/duckduckgo.py \
-          --replace-fail '    params["headers"]["Content-Type"] = "application/x-www-form-urlencoded"' ""
+          --replace-fail $'            "Content-Type": "application/x-www-form-urlencoded",\n' ""
         substituteInPlace searx/engines/duckduckgo_extra.py \
-          --replace-fail $'        headers=params["headers"],\n        timeout=2,' '        headers=params["headers"],'
+          --replace-fail $'        impersonate=params["impersonate"],\n        timeout=2,' '        impersonate=params["impersonate"],'
         substituteInPlace searx/engines/bing_news.py \
           --replace-fail '    dom = resp.html()' $'    if not resp.text.strip():\n        return results\n\n    dom = resp.html()'
           substituteInPlace searx/engines/json_engine.py \

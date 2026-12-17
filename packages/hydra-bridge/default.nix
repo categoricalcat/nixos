@@ -60,7 +60,7 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/lib/hydra-bridge \
-      cache.ts cli.ts deploy-gate.ts hydra.ts package.json status.ts
+      cache.ts cli.ts deploy-gate.ts hydra.ts live-log.ts package.json status.ts
     # Silence node:sqlite ExperimentalWarning so JSON stdout/stderr stays clean.
     makeWrapper ${lib.getExe nodejs_26} $out/bin/hydra-bridge \
       --add-flags "--disable-warning=ExperimentalWarning" \

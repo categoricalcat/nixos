@@ -26,6 +26,21 @@ export interface HydraEvaluation {
   timestamp?: number;
 }
 
+export interface HydraFailedStep {
+  drvPath: null | string;
+  log: null | string;
+  machine: null | string;
+  stepNumber: number;
+}
+
+export interface HydraRunningStep {
+  duration: null | string;
+  machine: null | string;
+  status: string;
+  stepNumber: number;
+  target: string;
+}
+
 export interface NormalizedBuild {
   buildStatus: null | number;
   drvPath: null | string;
@@ -194,6 +209,16 @@ export const assertHttpUrl = (url: string): URL => {
   return parsed;
 };
 
+export const assertWsUrl = (url: string): URL => {
+  const parsed = new URL(url);
+
+  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+    throw new Error(`unsupported WebSocket URL scheme: ${url}`);
+  }
+
+  return parsed;
+};
+
 export const extractCookieHeader = (headers: Headers): string =>
   headers
     .getSetCookie()
@@ -311,6 +336,195 @@ export const fetchBuildLog = async (
   }
 
   return response.text();
+};
+
+const fetchTextOptional = async (
+  url: string,
+  accept = "*/*",
+): Promise<null | string> => {
+  assertHttpUrl(url);
+  const response = await fetch(url, {
+    headers: { Accept: accept },
+    redirect: "follow",
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+
+  return response.status === 404 || !response.ok ? null : response.text();
+};
+
+export const extractFailedStepNumbers = (
+  buildHtml: string,
+  buildId: number,
+): number[] => {
+  const marker = "<h3>Failed build steps</h3>";
+  const start = buildHtml.indexOf(marker);
+  if (start === -1) return [];
+
+  const tableEnd = buildHtml.indexOf("</table>", start);
+  const section =
+    tableEnd === -1 ? buildHtml.slice(start) : buildHtml.slice(start, tableEnd);
+  const pattern = new RegExp(
+    String.raw`/build/${buildId}/step/(\d+)/log/raw`,
+    "g",
+  );
+  const seen = new Set<number>();
+
+  for (const match of section.matchAll(pattern)) {
+    const rawNumber = match[1];
+    if (rawNumber !== undefined) seen.add(Number(rawNumber));
+  }
+
+  return [...seen].toSorted((left, right) => left - right);
+};
+
+export const fetchFailedSteps = async (
+  hydraUrl: string,
+  buildId: number,
+): Promise<HydraFailedStep[]> => {
+  const base = trimTrailingSlash(hydraUrl);
+  const html = await fetchTextOptional(`${base}/build/${buildId}`, "text/html");
+  if (html === null) return [];
+
+  const stepNumbers = extractFailedStepNumbers(html, buildId);
+  const steps: HydraFailedStep[] = [];
+
+  for (const stepNumber of stepNumbers) {
+    let drvPath: null | string = null;
+    let machine: null | string = null;
+
+    try {
+      const info = await httpJson(
+        `${base}/build/${buildId}/step/${stepNumber}`,
+      );
+
+      if (isRecord(info)) {
+        if (typeof info["drvpath"] === "string") drvPath = info["drvpath"];
+        if (typeof info["machine"] === "string") machine = info["machine"];
+      }
+    } catch {
+      // Fall back to step number + raw log if metadata JSON is unavailable.
+    }
+
+    const log = await fetchTextOptional(
+      `${base}/build/${buildId}/step/${stepNumber}/log/raw`,
+    );
+    steps.push({ drvPath, log, machine, stepNumber });
+  }
+
+  return steps;
+};
+
+const stripHtmlTags = (raw: string): string => {
+  let out = "";
+  let isInTag = false;
+
+  for (const ch of raw) {
+    if (ch === "<") {
+      isInTag = true;
+      out += " ";
+    } else if (ch === ">") {
+      isInTag = false;
+    } else if (!isInTag) {
+      out += ch;
+    }
+  }
+
+  return out;
+};
+
+const cleanHtmlText = (raw: string): string =>
+  stripHtmlTags(raw.replaceAll("&nbsp;", " ")).replaceAll(/\s+/g, " ").trim();
+
+const extractTableCells = (rowHtml: string): string[] => {
+  const cells: string[] = [];
+
+  for (const part of rowHtml.split("<td").slice(1)) {
+    const start = part.indexOf(">");
+    const end = part.indexOf("</td>");
+
+    if (start !== -1 && end !== -1 && end > start) {
+      cells.push(part.slice(start + 1, end));
+    }
+  }
+
+  return cells;
+};
+
+const formatStepTarget = (rawTargetCell: string): string => {
+  const cleaned = cleanHtmlText(rawTargetCell).replace(/^Build of\s+/i, "");
+  return cleaned.replace(/^\/nix\/store\/[0-9a-z]{32}-/, "");
+};
+
+const extractStepStatus = (rawStatusCell: string): string => {
+  const strongStart = rawStatusCell.indexOf("<strong>");
+  const strongEnd = rawStatusCell.indexOf("</strong>", strongStart);
+
+  if (strongStart !== -1 && strongEnd !== -1) {
+    return cleanHtmlText(rawStatusCell.slice(strongStart + 8, strongEnd));
+  }
+
+  const text = cleanHtmlText(rawStatusCell);
+  const parenIndex = text.indexOf("(");
+  return (parenIndex === -1 ? text : text.slice(0, parenIndex)).trim();
+};
+
+const parseRunningStepRow = (
+  row: string,
+  stepPattern: RegExp,
+): HydraRunningStep | null => {
+  const [stepCell, targetCell, durationCell, machineCell, statusCell] =
+    extractTableCells(row);
+  if (stepCell === undefined || targetCell === undefined) return null;
+
+  const stepMatch = stepPattern.exec(stepCell);
+  if (stepMatch?.[1] === undefined) return null;
+
+  const duration =
+    durationCell === undefined ? "" : cleanHtmlText(durationCell);
+  const machine = machineCell === undefined ? "" : cleanHtmlText(machineCell);
+  const status =
+    statusCell === undefined ? "Running" : extractStepStatus(statusCell);
+
+  return {
+    duration: duration === "" ? null : duration,
+    machine: machine === "" ? null : machine,
+    status: status === "" ? "Running" : status,
+    stepNumber: Number(stepMatch[1]),
+    target: formatStepTarget(targetCell),
+  };
+};
+
+export const extractRunningSteps = (
+  buildHtml: string,
+  buildId: number,
+): HydraRunningStep[] => {
+  const marker = "<h3>Running build steps</h3>";
+  const start = buildHtml.indexOf(marker);
+  if (start === -1) return [];
+
+  const tableEnd = buildHtml.indexOf("</table>", start);
+  const section =
+    tableEnd === -1 ? buildHtml.slice(start) : buildHtml.slice(start, tableEnd);
+  const bodyStart = section.indexOf("<tbody>");
+  const body = bodyStart === -1 ? section : section.slice(bodyStart);
+  const stepPattern = new RegExp(String.raw`/build/${buildId}/step/(\d+)`);
+  const steps: HydraRunningStep[] = [];
+
+  for (const row of body.split("<tr").slice(1)) {
+    const parsed = parseRunningStepRow(row, stepPattern);
+    if (parsed !== null) steps.push(parsed);
+  }
+
+  return steps.toSorted((left, right) => left.stepNumber - right.stepNumber);
+};
+
+export const fetchRunningSteps = async (
+  hydraUrl: string,
+  buildId: number,
+): Promise<HydraRunningStep[]> => {
+  const base = trimTrailingSlash(hydraUrl);
+  const html = await fetchTextOptional(`${base}/build/${buildId}`, "text/html");
+  return html === null ? [] : extractRunningSteps(html, buildId);
 };
 
 export const waitForHydra = async (

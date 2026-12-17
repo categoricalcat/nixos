@@ -120,6 +120,7 @@ jobs:
           build_id="${ITEM##*#}"
           hydra-bridge watch-build \
             --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
+            --ws-url "${HYDRA_WS_INTERNAL_URL:-ws://127.0.0.1:24207}" \
             --public-hydra-url "https://hydra.aset.love" \
             --build-id "$build_id" \
             --poll-seconds 5 \

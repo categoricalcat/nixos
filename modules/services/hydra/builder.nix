@@ -4,6 +4,7 @@
   allAddresses,
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -33,6 +34,9 @@ in
 
     services.hydra-builder = {
       enable = true;
+      package = pkgs.hydra-builder.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
+      });
       queueRunnerAddr = "http://${yifuwuqi.network.tailscale.ipv4.host}:${toString hydra.grpcPort}";
       authorizationFile = config.sops.secrets."tokens/hydra-builder".path;
       settings = {
