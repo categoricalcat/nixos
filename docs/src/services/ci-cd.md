@@ -43,7 +43,7 @@ ______________________________________________________________________
 │           Manual CD (`cd.yml` → `ci/deploy.sh`)             │
 │  • `hydra-bridge resolve-cd`: verifies exact SHA eval,      │
 │    matching `nixos-<host>` + `deploy-<host>` drv/out paths, │
-│    and Ed25519-signed full closure on `nix-cache.aset.love` │
+│    and `nix store verify` of the signed cache closure       │
 │  • Zero compilation (`max-jobs 0`, `builders ""`)           │
 │  • Per-host isolation, `yifuwuqi` activated last            │
 └─────────────────────────────────────────────────────────────┘
@@ -113,7 +113,7 @@ The automated gang deployment pipeline runs via `deploy-rs` on Forgejo Actions u
 - **Per-host Failure Isolation**: `ci/deploy.sh` runs each host in its own errexit subshell. A host blocked by preflight or activation is skipped without blocking remaining hosts; `yifuwuqi` is always sorted last.
 - **Hydra Signed Cache Gate**: `ci/deploy.sh` resolves one per-run result keyed by `(repository, revision, host)` via `hydra-bridge resolve-cd`:
   - Requires a clean Git revision and matching succeeded `nixos-<host>` + `deploy-<host>` jobs in Hydra with exact `drvPath` and output path parity against the checkout.
-  - Verifies the full transitive `.narinfo` closure on `http://127.0.0.1:24209` against `secrets/keys/nix-cache.pub` (Ed25519).
+  - Verifies the full transitive closure on `http://127.0.0.1:24209` with `nix store verify --no-contents --sigs-needed 1` against `secrets/keys/nix-cache.pub`.
   - Never compiles during CD (`--option max-jobs 0 --option builders "" --option narinfo-cache-negative-ttl 0`).
 - **`dry` (Dry-run & Diff)**: Substitutes the signed toplevel from Harmonia, copies to remote targets, runs `switch-to-configuration dry-activate`, and prints `dix diff`.
 - **`switch` / `boot`**: Substitutes both `deploy-<host>` wrapper and `nixos-<host>` toplevel with builds disabled, activates via `deploy --skip-checks --no-progress` (`magicRollback` enabled), and pushes the `.drv` closure so `vulnix` sees nixpkgs patch metadata.

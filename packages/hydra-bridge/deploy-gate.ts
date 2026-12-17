@@ -2,17 +2,16 @@
 // - Verifies exact repository + 40-hex revision attribution
 // - Rejects missing, stale, ambiguous, malformed, or conflicting Hydra evals
 // - Requires succeeded nixos-<host> + deploy-<host> with exact drv/out parity
-// - Verifies full transitive signed .narinfo closures (Ed25519) in the cache
+// - Requires `nix store verify` of the signed closure in the cache
 // - Evaluates each host independently for mixed host success / failure isolation
 
-import { createPublicKey, type KeyObject, verify } from "node:crypto";
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { promisify } from "node:util";
 
 import {
   areRecordsEqual,
   assertHttpUrl,
-  compareCodeUnit,
   fetchEvaluationBuilds,
   fetchJobsetEvaluations,
   type HydraBuild,
@@ -24,15 +23,21 @@ import {
   trimTrailingSlash,
 } from "./hydra.ts";
 
+const execFileAsync = promisify(execFile);
+
+export interface CacheVerifyResult {
+  ok: boolean;
+  reason: null | string;
+}
+
 export interface DecideDeployInput {
   buildsByEvaluation: ReadonlyMap<number, readonly HydraBuild[]>;
+  cacheByHost: Readonly<Record<string, CacheVerifyResult>>;
   evaluations: readonly HydraEvaluation[];
   expectedByHost: Readonly<Record<string, ExpectedHostPaths>>;
   hosts: readonly string[];
-  narinfos: ReadonlyMap<string, null | string>;
   repository: string;
   revision: string;
-  trustedPublicKeys: readonly string[];
 }
 
 export interface DeployRunResult {
@@ -58,15 +63,6 @@ export interface HostDeployDecision {
   wrapperDrvPath: null | string;
 }
 
-export interface NarinfoEntry {
-  narHash: string;
-  narSize: string;
-  references: string[];
-  signatures: string[];
-  storePath: string;
-  url: string;
-}
-
 export interface ResolveDeployOptions {
   cacheUrl: string;
   expectedHostsPath: string;
@@ -80,15 +76,10 @@ export interface ResolveDeployOptions {
   trustedPublicKeys: readonly string[];
 }
 
-interface ParsedPublicKey {
-  key: KeyObject;
-  name: string;
-}
-
-const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const REVISION_RE = /^[0-9a-f]{40}$/i;
-const DIGITS_RE = /^\d+$/;
 const STORE_PREFIX = "/nix/store/";
+const VERIFY_TIMEOUT_MS = 180_000;
+const VERIFY_MAX_BUFFER = 32 * 1024 * 1024;
 
 const failHost = (
   reason: string,
@@ -125,169 +116,139 @@ export const parseFlakeRepository = (
   }
 };
 
-export const storeHashPart = (storePath: string): null | string => {
-  if (!storePath.startsWith(STORE_PREFIX)) return null;
-  const base = path.posix.basename(storePath);
-  const dash = base.indexOf("-");
-  return dash === 32 ? base.slice(0, 32) : null;
+const matchedStorePath = (stderr: string, marker: string): null | string => {
+  const pattern = new RegExp(
+    String.raw`path '(\/nix\/store\/[^']+)' is ${marker}`,
+  );
+  return pattern.exec(stderr)?.[1] ?? null;
 };
 
-export const parsePublicKey = (raw: string): null | ParsedPublicKey => {
-  const colon = raw.indexOf(":");
-  if (colon <= 0) return null;
+// Maps `nix store verify` stderr into the CD gate's stable reason strings.
+export const cacheFailureReason = (stderr: string, status: number): string => {
+  const untrusted = matchedStorePath(stderr, "untrusted");
 
-  const name = raw.slice(0, colon).trim();
-  const encoded = raw.slice(colon + 1).trim();
-  if (name === "" || encoded === "") return null;
+  if (untrusted !== null) {
+    return `invalid or untrusted signature for ${untrusted}`;
+  }
+
+  const missing = matchedStorePath(stderr, "not valid");
+  if (missing !== null) return `missing cached narinfo for ${missing}`;
+
+  if (stderr.includes("key is corrupt")) {
+    return "no valid trusted public keys configured";
+  }
+
+  const errorLine = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.startsWith("error:"));
+  return errorLine ?? `cache verification failed (exit ${status})`;
+};
+
+const commandFailure = (
+  error: unknown,
+): { reason: string; status: number; stderr: string } => {
+  if (typeof error !== "object" || error === null) {
+    return { reason: "", status: 1, stderr: "" };
+  }
+
+  const code = "code" in error ? error.code : undefined;
+
+  if (code === "ENOENT") {
+    return {
+      reason: "nix is not available for cache verification",
+      status: 1,
+      stderr: "",
+    };
+  }
+
+  let stderr = "";
+
+  if ("stderr" in error && typeof error.stderr === "string") {
+    stderr = error.stderr;
+  } else if ("stderr" in error && error.stderr instanceof Uint8Array) {
+    stderr = Buffer.from(error.stderr).toString("utf8");
+  }
+
+  return {
+    reason: "",
+    status: typeof code === "number" ? code : 1,
+    stderr,
+  };
+};
+
+export const verifyCacheClosure = async (
+  cacheUrl: string,
+  roots: readonly string[],
+  trustedPublicKeys: readonly string[],
+): Promise<CacheVerifyResult> => {
+  assertHttpUrl(cacheUrl);
+  const keys = trustedPublicKeys
+    .map((key) => key.trim())
+    .filter((key) => key !== "");
+
+  if (keys.length === 0) {
+    return { ok: false, reason: "no valid trusted public keys configured" };
+  }
 
   try {
-    const rawKey = Buffer.from(encoded, "base64");
-    if (rawKey.length !== 32) return null;
-
-    const der = Buffer.concat([ED25519_SPKI_PREFIX, rawKey]);
+    await execFileAsync(
+      "nix",
+      [
+        "--extra-experimental-features",
+        "nix-command",
+        "store",
+        "verify",
+        "--store",
+        cacheUrl,
+        "--eval-store",
+        cacheUrl,
+        "--recursive",
+        "--no-contents",
+        "--sigs-needed",
+        "1",
+        "--quiet",
+        "--option",
+        "narinfo-cache-negative-ttl",
+        "0",
+        "--option",
+        "substituters",
+        "",
+        "--option",
+        "extra-substituters",
+        "",
+        "--option",
+        "builders",
+        "",
+        "--option",
+        "max-jobs",
+        "0",
+        "--option",
+        "trusted-public-keys",
+        keys.join(" "),
+        "--option",
+        "extra-trusted-public-keys",
+        "",
+        "--",
+        ...roots,
+      ],
+      {
+        encoding: "utf8",
+        maxBuffer: VERIFY_MAX_BUFFER,
+        timeout: VERIFY_TIMEOUT_MS,
+      },
+    );
+    return { ok: true, reason: null };
+  } catch (error: unknown) {
+    const failed = commandFailure(error);
     return {
-      key: createPublicKey({ format: "der", key: der, type: "spki" }),
-      name,
-    };
-  } catch {
-    return null;
-  }
-};
-
-export const parseNarinfo = (raw: string): NarinfoEntry | null => {
-  const fields = new Map<string, string>();
-  const signatures: string[] = [];
-
-  for (const line of raw.split(/\r?\n/)) {
-    if (line === "") continue;
-    const separator = line.indexOf(": ");
-    if (separator <= 0) return null;
-
-    const key = line.slice(0, separator);
-    const value = line.slice(separator + 2);
-
-    if (key === "Sig") {
-      signatures.push(value);
-    } else {
-      fields.set(key, value);
-    }
-  }
-
-  const storePath = fields.get("StorePath");
-  const narHash = fields.get("NarHash");
-  const narSize = fields.get("NarSize");
-  const url = fields.get("URL");
-
-  if (
-    storePath === undefined ||
-    narHash === undefined ||
-    narHash === "" ||
-    narSize === undefined ||
-    url === undefined ||
-    url === "" ||
-    !storePath.startsWith(STORE_PREFIX) ||
-    !DIGITS_RE.test(narSize)
-  ) {
-    return null;
-  }
-
-  const rawReferences = fields.get("References") ?? "";
-  const references = rawReferences
-    .split(/\s+/)
-    .filter((entry) => entry !== "")
-    .map((entry) =>
-      entry.startsWith(STORE_PREFIX) ? entry : `${STORE_PREFIX}${entry}`,
-    )
-    .toSorted(compareCodeUnit);
-
-  return { narHash, narSize, references, signatures, storePath, url };
-};
-
-export const narinfoFingerprint = (entry: NarinfoEntry): string =>
-  `1;${entry.storePath};${entry.narHash};${entry.narSize};${entry.references.join(",")}`;
-
-export const isNarinfoSignatureValid = (
-  entry: NarinfoEntry,
-  trustedKeys: readonly ParsedPublicKey[],
-): boolean => {
-  const message = Buffer.from(narinfoFingerprint(entry), "utf8");
-
-  for (const signatureLine of entry.signatures) {
-    const colon = signatureLine.indexOf(":");
-    if (colon <= 0) continue;
-
-    const sigName = signatureLine.slice(0, colon);
-    const sigBytes = Buffer.from(signatureLine.slice(colon + 1), "base64");
-    if (sigBytes.length !== 64) continue;
-
-    for (const candidate of trustedKeys) {
-      if (candidate.name !== sigName) continue;
-      if (verify(null, message, candidate.key, sigBytes)) return true;
-    }
-  }
-
-  return false;
-};
-
-export const verifySignedClosure = (
-  roots: readonly string[],
-  narinfos: ReadonlyMap<string, null | string>,
-  trustedPublicKeys: readonly string[],
-): { checked: number; ok: boolean; reason: null | string } => {
-  const parsedKeys = trustedPublicKeys
-    .map((entry) => parsePublicKey(entry))
-    .filter((entry): entry is ParsedPublicKey => entry !== null);
-
-  if (parsedKeys.length === 0) {
-    return {
-      checked: 0,
       ok: false,
-      reason: "no valid trusted public keys configured",
+      reason:
+        failed.reason === ""
+          ? cacheFailureReason(failed.stderr, failed.status)
+          : failed.reason,
     };
   }
-
-  const queue = [...roots];
-  const visited = new Set<string>();
-
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (current === undefined || visited.has(current)) continue;
-    visited.add(current);
-
-    const raw = narinfos.get(current);
-
-    if (raw === undefined || raw === null) {
-      return {
-        checked: visited.size,
-        ok: false,
-        reason: `missing cached narinfo for ${current}`,
-      };
-    }
-
-    const entry = parseNarinfo(raw);
-
-    if (entry === null || entry.storePath !== current) {
-      return {
-        checked: visited.size,
-        ok: false,
-        reason: `malformed narinfo for ${current}`,
-      };
-    }
-
-    if (!isNarinfoSignatureValid(entry, parsedKeys)) {
-      return {
-        checked: visited.size,
-        ok: false,
-        reason: `invalid or untrusted signature for ${current}`,
-      };
-    }
-
-    for (const reference of entry.references) {
-      if (!visited.has(reference)) queue.push(reference);
-    }
-  }
-
-  return { checked: visited.size, ok: true, reason: null };
 };
 
 const areBuildsEquivalent = (
@@ -404,6 +365,15 @@ const checkBuildParity = (
   return null;
 };
 
+const cacheResultFor = (
+  host: string,
+  cacheByHost: Readonly<Record<string, CacheVerifyResult>>,
+): CacheVerifyResult =>
+  cacheByHost[host] ?? {
+    ok: false,
+    reason: "signed closure verification failed",
+  };
+
 const evaluateHost = (
   host: string,
   matchingIds: readonly number[],
@@ -448,16 +418,7 @@ const evaluateHost = (
   );
   if (wrapperIssue !== null) return failHost(wrapperIssue, resolved.evalId);
 
-  const closure = verifySignedClosure(
-    [
-      expected.systemOutPath,
-      expected.wrapperOutPath,
-      expected.systemDrvPath,
-      expected.wrapperDrvPath,
-    ],
-    input.narinfos,
-    input.trustedPublicKeys,
-  );
+  const closure = cacheResultFor(host, input.cacheByHost);
 
   if (!closure.ok) {
     return failHost(
@@ -537,76 +498,6 @@ export const decideDeploy = (input: DecideDeployInput): DeployRunResult => {
   };
 };
 
-const fetchTextOptional = async (url: string): Promise<null | string> => {
-  assertHttpUrl(url);
-
-  try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    return response.ok ? await response.text() : null;
-  } catch {
-    return null;
-  }
-};
-
-const isUrlHeadOk = async (url: string): Promise<boolean> => {
-  assertHttpUrl(url);
-
-  try {
-    const response = await fetch(url, {
-      method: "HEAD",
-      signal: AbortSignal.timeout(15_000),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
-};
-
-export const fetchSignedNarinfoClosure = async (
-  cacheUrl: string,
-  roots: readonly string[],
-): Promise<Map<string, null | string>> => {
-  const base = trimTrailingSlash(cacheUrl);
-  const narinfos = new Map<string, null | string>();
-  const queue = [...roots];
-
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (current === undefined || narinfos.has(current)) continue;
-
-    const hashPart = storeHashPart(current);
-
-    if (hashPart === null) {
-      narinfos.set(current, null);
-      continue;
-    }
-
-    const raw = await fetchTextOptional(`${base}/${hashPart}.narinfo`);
-
-    if (raw === null) {
-      narinfos.set(current, null);
-      continue;
-    }
-
-    const parsed = parseNarinfo(raw);
-
-    if (parsed === null || !(await isUrlHeadOk(`${base}/${parsed.url}`))) {
-      narinfos.set(current, null);
-      continue;
-    }
-
-    narinfos.set(current, raw);
-
-    for (const reference of parsed.references) {
-      if (!narinfos.has(reference)) queue.push(reference);
-    }
-  }
-
-  return narinfos;
-};
-
 const loadExpectedHosts = (
   filePath: string,
 ): Record<string, ExpectedHostPaths> => {
@@ -618,6 +509,13 @@ const loadExpectedHosts = (
 
   return parsed as Record<string, ExpectedHostPaths>;
 };
+
+const hostCacheRoots = (expected: ExpectedHostPaths): string[] => [
+  expected.systemOutPath,
+  expected.wrapperOutPath,
+  expected.systemDrvPath,
+  expected.wrapperDrvPath,
+];
 
 export const resolveDeploy = async (
   options: ResolveDeployOptions,
@@ -654,33 +552,27 @@ export const resolveDeploy = async (
     );
   }
 
-  const cacheRoots: string[] = [];
+  const cacheByHost: Record<string, CacheVerifyResult> = {};
 
   for (const host of options.hosts) {
     const expected = expectedByHost[host];
     if (!isExpectedHostValid(expected)) continue;
 
-    cacheRoots.push(
-      expected.systemOutPath,
-      expected.wrapperOutPath,
-      expected.systemDrvPath,
-      expected.wrapperDrvPath,
+    cacheByHost[host] = await verifyCacheClosure(
+      options.cacheUrl,
+      hostCacheRoots(expected),
+      options.trustedPublicKeys,
     );
   }
 
-  const narinfos = await fetchSignedNarinfoClosure(
-    options.cacheUrl,
-    cacheRoots,
-  );
   const result = decideDeploy({
     buildsByEvaluation,
+    cacheByHost,
     evaluations,
     expectedByHost,
     hosts: options.hosts,
-    narinfos,
     repository: options.repository,
     revision: options.revision,
-    trustedPublicKeys: options.trustedPublicKeys,
   });
 
   if (options.outputPath !== undefined) {

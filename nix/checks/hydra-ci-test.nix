@@ -13,8 +13,7 @@
 #   builder, held KVM job, and recovery on reconnect.
 # - Pinned Hydra API (flake rev attribution, eval membership, output paths,
 #   terminal status, reused builds), signed Gitea webhooks from real Forgejo
-#   (`POST /api/push-gitea`), `GiteaStatus.pm` non-support on flake jobsets,
-#   and Forgejo commit status reporting.
+#   (`POST /api/push-gitea`), and `GiteaStatus.pm` non-support on flake jobsets.
 { nixpkgs, hydraBridge }:
 { pkgs, lib, ... }:
 let
@@ -634,108 +633,6 @@ in
     assert eval_d2_builds["always-same"]["buildstatus"] == 0
     assert count_builder_executions("-hydra-ci-git-same.drv") == 1
     assert count_builder_executions("-hydra-ci-git-rev.drv") == 2
-
-    # Report aggregate status for sha2 to Forgejo via hydra-bridge, comparing
-    # against a clean checkout eval (exact drvPath/outPath parity) and proving
-    # missing jobs block green, duplicate/reordered deliveries stay idempotent,
-    # and two quick pushes produce accurate per-SHA statuses.
-    coordinator.succeed(f"printf '%s' '{api_token}' > /run/forgejo-token")
-
-    clean_sha2 = json.loads(
-        coordinator.succeed(
-            "nix eval --json 'git+file:///tmp/demo-git#hydraJobs' --apply "
-            "'jobs: builtins.mapAttrs (_: j: { drvPath = j.drvPath; outputs = { out = j.outPath; }; }) jobs'"
-        )
-    )
-    coordinator.succeed(
-        f"cat > /tmp/expected-sha2.json <<'EOF'\n{json.dumps(clean_sha2)}\nEOF"
-    )
-
-    # Missing expected job prevents green CI status.
-    missing_expected = dict(clean_sha2)
-    missing_expected["deploy-missing"] = {"drvPath": "/nix/store/00000000000000000000000000000000-missing.drv"}
-    coordinator.succeed(
-        f"cat > /tmp/expected-missing.json <<'EOF'\n{json.dumps(missing_expected)}\nEOF"
-    )
-    missing_res = json.loads(
-        coordinator.succeed(
-            f"hydra-bridge report --hydra-url http://127.0.0.1:3000 "
-            f"--forgejo-url http://127.0.0.1:3001 --token-file /run/forgejo-token "
-            f"--project ci --jobset develop --repo test/demo --rev {sha2} "
-            f"--expected-jobs /tmp/expected-missing.json --dry-run"
-        )
-    )
-    assert missing_res[0]["state"] == "failure" and missing_res[0]["missing"] == ["deploy-missing"]
-
-    # Report sha2 with clean-checkout parity (exact match -> success).
-    rep2 = json.loads(
-        coordinator.succeed(
-            f"hydra-bridge report --hydra-url http://127.0.0.1:3000 "
-            f"--forgejo-url http://127.0.0.1:3001 --token-file /run/forgejo-token "
-            f"--project ci --jobset develop --repo test/demo --rev {sha2} "
-            f"--expected-jobs /tmp/expected-sha2.json"
-        )
-    )
-    assert rep2[0]["state"] == "success", rep2
-
-    # Reordered delivery (sha1 reported after sha2) + duplicate delivery (sha2 again).
-    rep1 = json.loads(
-        coordinator.succeed(
-            f"hydra-bridge report --hydra-url http://127.0.0.1:3000 "
-            f"--forgejo-url http://127.0.0.1:3001 --token-file /run/forgejo-token "
-            f"--project ci --jobset develop --repo test/demo --rev {sha1}"
-        )
-    )
-    rep2_dup = json.loads(
-        coordinator.succeed(
-            f"hydra-bridge report --hydra-url http://127.0.0.1:3000 "
-            f"--forgejo-url http://127.0.0.1:3001 --token-file /run/forgejo-token "
-            f"--project ci --jobset develop --repo test/demo --rev {sha2} "
-            f"--expected-jobs /tmp/expected-sha2.json"
-        )
-    )
-    assert rep1[0]["state"] == "success" and rep1[0]["rev"] == sha1
-    assert rep2_dup == rep2
-
-    # Two quick pushes back-to-back (sha3 then sha4): final tip sha4 must be
-    # evaluated and reported cleanly without corrupting prior sha statuses.
-    coordinator.succeed(
-        "echo push3 > /tmp/demo-git/p3 && git -C /tmp/demo-git add p3 && "
-        "git -C /tmp/demo-git commit -m 'quick push 3' && "
-        "git -C /tmp/demo-git push origin develop && "
-        "echo push4 > /tmp/demo-git/p4 && git -C /tmp/demo-git add p4 && "
-        "git -C /tmp/demo-git commit -m 'quick push 4' && "
-        "git -C /tmp/demo-git push origin develop"
-    )
-    sha4 = coordinator.succeed("git -C /tmp/demo-git rev-parse HEAD").strip()
-    coordinator.wait_until_succeeds(
-        f'curl -fsS -H "Accept: application/json" http://localhost:3000/jobset/ci/develop/evals '
-        f'| jq -e --arg rev "rev={sha4}" ".evals | any(.flake | contains(\\$rev))"'
-    )
-    eval_d4_id = coordinator.succeed(
-        f'curl -fsS -H "Accept: application/json" http://localhost:3000/jobset/ci/develop/evals '
-        f'| jq -r --arg rev "rev={sha4}" ".evals[] | select(.flake | contains(\\$rev)) | .id" | head -n1'
-    ).strip()
-    wait_finished(eval_d4_id, "changes-with-rev", 0)
-    rep4 = json.loads(
-        coordinator.succeed(
-            f"hydra-bridge report --hydra-url http://127.0.0.1:3000 "
-            f"--forgejo-url http://127.0.0.1:3001 --token-file /run/forgejo-token "
-            f"--project ci --jobset develop --repo test/demo --rev {sha4}"
-        )
-    )
-    assert rep4[0]["state"] == "success" and rep4[0]["rev"] == sha4
-
-    for want_sha in (sha1, sha2, sha4):
-        combined = json.loads(
-            coordinator.succeed(
-                f"curl -fsS -H 'Authorization: token {api_token}' "
-                f"http://127.0.0.1:3001/api/v1/repos/test/demo/commits/{want_sha}/status"
-            )
-        )
-        assert combined["state"] == "success", combined
-        assert combined["sha"] == want_sha, combined
-        assert combined["statuses"][0]["context"] == "ci/hydra", combined
 
     # Manual branch trigger succeeds via hydra-bridge trigger.
     coordinator.succeed(

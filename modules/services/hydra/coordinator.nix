@@ -48,7 +48,7 @@ in
       package = lib.mkOption {
         type = lib.types.package;
         default = pkgs.callPackage ../../../packages/hydra-bridge { };
-        description = "Hydra bridge package (jobset reconciler, status reporter, isolated cache DB sync).";
+        description = "Hydra bridge package (jobset reconciler, build watcher, isolated cache DB sync).";
       };
       repoOwner = lib.mkOption {
         type = lib.types.singleLineStr;
@@ -71,7 +71,6 @@ in
         description = "Polling interval in seconds (0 = signed Forgejo webhooks + manual triggers only).";
       };
       ciTrigger.enable = lib.mkEnableOption "least-privilege forgejo-trigger Hydra user (eval-jobset role) for Forgejo CI";
-      reportStatus.enable = lib.mkEnableOption "posting exact-SHA ci/hydra commit statuses to Forgejo";
     };
 
     nixCache = {
@@ -127,13 +126,6 @@ in
             group = "nogroup";
             mode = "0400";
             restartUnits = [ "hydra-bootstrap-admin.service" ];
-          };
-        }
-        // lib.optionalAttrs cfg.reportStatus.enable {
-          "tokens/hydra-forgejo-status" = {
-            owner = "root";
-            group = "root";
-            mode = "0400";
           };
         };
         templates."hydra-webhook.conf" = {
@@ -340,57 +332,10 @@ in
             };
           };
 
-          hydra-status-report = lib.mkIf cfg.reportStatus.enable {
-            description = "Report exact-SHA Hydra CI commit statuses to Forgejo";
-            after = [
-              "hydra-server.service"
-              "hydra-sync-jobsets.service"
-              "forgejo.service"
-            ];
-            wants = [ "hydra-server.service" ];
-            serviceConfig = nodeHardening // {
-              Type = "oneshot";
-              DynamicUser = true;
-              IPAddressDeny = "any";
-              IPAddressAllow = "localhost";
-              Slice = "system-hydra.slice";
-              LoadCredential = "forgejo-token:${config.sops.secrets."tokens/hydra-forgejo-status".path}";
-              ExecStart = lib.escapeShellArgs [
-                bridgeBin
-                "report"
-                "--hydra-url"
-                hydraLocalUrl
-                "--public-hydra-url"
-                "https://${hydra.domain}"
-                "--forgejo-url"
-                forgejoLocalUrl
-                "--token-file"
-                "%d/forgejo-token"
-                "--project"
-                "nixos"
-                "--jobsets"
-                "main,develop"
-                "--repo"
-                "${cfg.repoOwner}/${cfg.repoName}"
-                "--context"
-                "ci/hydra"
-                "--limit"
-                (toString cfg.keepNr)
-              ];
-            };
-          };
         };
         timers = {
           "postgresqlBackup-hydra" = {
             inherit (backupSlot) timerConfig;
-          };
-          hydra-status-report = lib.mkIf cfg.reportStatus.enable {
-            description = "Periodic Hydra -> Forgejo commit status sync";
-            wantedBy = [ "timers.target" ];
-            timerConfig = {
-              OnActiveSec = "2m";
-              OnUnitActiveSec = "1m";
-            };
           };
         };
       };

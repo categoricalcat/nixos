@@ -78,7 +78,7 @@ stdenv.mkDerivation {
   '';
 
   meta = {
-    description = "Thin Hydra <-> Forgejo status reporter, jobset reconciler, and isolated Harmonia cache DB sync";
+    description = "Thin Hydra jobset reconciler, build watcher, and isolated Harmonia cache DB sync";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
     mainProgram = "hydra-bridge";

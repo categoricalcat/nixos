@@ -1,4 +1,4 @@
-// Pure Hydra -> Forgejo commit status decision and HTTP reporter.
+// Hydra evaluation and build watch decisions.
 
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -22,7 +22,6 @@ import {
   isRecord,
   type NormalizedBuild,
   parseFlakeRevision,
-  readSecretFile,
   trimTrailingSlash,
 } from "./hydra.ts";
 import { type LiveLogSession, openLiveLog } from "./live-log.ts";
@@ -35,21 +34,6 @@ export interface HydraJobsetState {
   lastcheckedtime?: null | number;
   starttime?: null | number;
   triggertime?: null | number;
-}
-
-export interface ReportStatusOptions {
-  context: string;
-  dryRun: boolean;
-  expectedJobsPath?: string;
-  forgejoUrl: string;
-  hydraUrl: string;
-  jobsets: readonly string[];
-  limit: number;
-  project: string;
-  publicHydraUrl?: string;
-  repository: string;
-  revision?: string;
-  tokenFile?: string;
 }
 
 export interface StatusDecision {
@@ -290,141 +274,6 @@ const loadExpectedJobs = (filePath: string): ExpectedJobs => {
   }
 
   throw new Error(`invalid expected-jobs JSON: ${filePath}`);
-};
-
-const collectTargetRevisions = (
-  evaluations: readonly HydraEvaluation[],
-  limit: number,
-  explicitRevision?: string,
-): string[] => {
-  if (explicitRevision !== undefined) return [explicitRevision.toLowerCase()];
-
-  const unique: string[] = [];
-  const seen = new Set<string>();
-
-  for (const evaluation of evaluations.slice(0, limit)) {
-    const revision = parseFlakeRevision(evaluation.flake);
-
-    if (revision === null || seen.has(revision)) {
-      continue;
-    }
-
-    seen.add(revision);
-    unique.push(revision);
-  }
-
-  return unique;
-};
-
-const fetchBuildsForTargets = async (
-  hydraBase: string,
-  evaluations: readonly HydraEvaluation[],
-  targetSet: ReadonlySet<string>,
-): Promise<Map<number, HydraBuild[]>> => {
-  const buildsByEvaluation = new Map<number, HydraBuild[]>();
-
-  for (const evaluation of evaluations) {
-    const revision = parseFlakeRevision(evaluation.flake);
-
-    if (
-      revision === null ||
-      !targetSet.has(revision) ||
-      buildsByEvaluation.has(evaluation.id)
-    ) {
-      continue;
-    }
-
-    buildsByEvaluation.set(
-      evaluation.id,
-      await fetchEvaluationBuilds(hydraBase, evaluation.id),
-    );
-  }
-
-  return buildsByEvaluation;
-};
-
-const postForgejoStatus = async (
-  forgejoBase: string,
-  publicHydra: string,
-  token: string,
-  jobset: string,
-  decision: StatusDecision,
-  options: ReportStatusOptions,
-): Promise<void> => {
-  const targetUrl =
-    decision.eval_id === null
-      ? `${publicHydra}/jobset/${options.project}/${jobset}`
-      : `${publicHydra}/eval/${decision.eval_id}`;
-  await httpJson(
-    `${forgejoBase}/api/v1/repos/${options.repository}/statuses/${decision.rev}`,
-    {
-      body: {
-        context: options.context,
-        description: decision.description.slice(0, 140),
-        state: decision.state,
-        target_url: targetUrl,
-      },
-      headers: { Authorization: `token ${token}` },
-      method: "POST",
-    },
-  );
-};
-
-export const reportStatus = async (
-  options: ReportStatusOptions,
-): Promise<StatusDecision[]> => {
-  const hydraBase = trimTrailingSlash(options.hydraUrl);
-  const forgejoBase = trimTrailingSlash(options.forgejoUrl);
-  const publicHydra = trimTrailingSlash(options.publicHydraUrl ?? hydraBase);
-  const expectedJobs =
-    options.expectedJobsPath === undefined
-      ? null
-      : loadExpectedJobs(options.expectedJobsPath);
-  const token =
-    options.tokenFile === undefined || options.dryRun
-      ? ""
-      : readSecretFile(options.tokenFile);
-  const results: StatusDecision[] = [];
-
-  for (const jobset of options.jobsets) {
-    const evaluations = await fetchJobsetEvaluations(
-      hydraBase,
-      options.project,
-      jobset,
-    );
-    const targetRevisions = collectTargetRevisions(
-      evaluations,
-      options.limit,
-      options.revision,
-    );
-    const buildsByEvaluation = await fetchBuildsForTargets(
-      hydraBase,
-      evaluations,
-      new Set(targetRevisions),
-    );
-
-    for (const revision of targetRevisions) {
-      const decision = decideStatus(
-        evaluations,
-        buildsByEvaluation,
-        revision,
-        expectedJobs,
-      );
-      results.push(decision);
-      if (options.dryRun) continue;
-
-      await postForgejoStatus(
-        forgejoBase,
-        publicHydra,
-        token,
-        jobset,
-        decision,
-        options,
-      );
-    }
-  }
-
-  return results;
 };
 
 const fetchJobsetState = async (

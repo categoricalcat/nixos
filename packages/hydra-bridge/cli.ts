@@ -1,7 +1,6 @@
 // CLI entrypoint for hydra-bridge:
 // - sync-jobsets: declaratively reconcile Hydra project and branch jobsets
 // - trigger: manually trigger an allowed branch jobset
-// - report: evaluate exact-SHA Hydra builds and post Forgejo commit status
 // - init-cache: ensure empty isolated Harmonia SQLite schema exists
 // - sync-cache: index retained Hydra closures into isolated Harmonia DB
 
@@ -11,7 +10,6 @@ import { initEmptyCacheDatabase, syncCache } from "./cache.ts";
 import { resolveDeploy } from "./deploy-gate.ts";
 import { readSecretFile, syncJobsets, triggerJobset } from "./hydra.ts";
 import {
-  reportStatus,
   waitForRevision,
   watchBuild,
   type WatchBuildResult,
@@ -121,55 +119,6 @@ const runTrigger = async (arguments_: readonly string[]): Promise<void> => {
     ...(username !== undefined && { username }),
   });
   console.log(JSON.stringify(result));
-};
-
-const runReport = async (arguments_: readonly string[]): Promise<void> => {
-  const { values } = parseArgs({
-    args: [...arguments_],
-    options: {
-      context: { type: "string" },
-      "dry-run": { type: "boolean" },
-      "expected-jobs": { type: "string" },
-      "forgejo-url": { type: "string" },
-      "hydra-url": { type: "string" },
-      jobset: { type: "string" },
-      jobsets: { type: "string" },
-      limit: { type: "string" },
-      project: { type: "string" },
-      "public-hydra-url": { type: "string" },
-      repo: { type: "string" },
-      rev: { type: "string" },
-      "token-file": { type: "string" },
-    },
-    strict: true,
-  });
-  const jobsetsRaw =
-    optionalString(values, "jobsets") ?? optionalString(values, "jobset");
-
-  if (jobsetsRaw === undefined) {
-    throw new UsageError("missing required option --jobset or --jobsets");
-  }
-
-  const expectedJobsPath = optionalString(values, "expected-jobs");
-  const publicHydraUrl = optionalString(values, "public-hydra-url");
-  const revision = optionalString(values, "rev");
-  const tokenFile = optionalString(values, "token-file");
-
-  const results = await reportStatus({
-    context: optionalString(values, "context") ?? "ci/hydra",
-    dryRun: values["dry-run"] === true,
-    ...(expectedJobsPath !== undefined && { expectedJobsPath }),
-    forgejoUrl: requireString(values, "forgejo-url"),
-    hydraUrl: requireString(values, "hydra-url"),
-    jobsets: splitList(jobsetsRaw, []),
-    limit: parseInteger(optionalString(values, "limit"), 3),
-    project: requireString(values, "project"),
-    ...(publicHydraUrl !== undefined && { publicHydraUrl }),
-    repository: requireString(values, "repo"),
-    ...(revision !== undefined && { revision }),
-    ...(tokenFile !== undefined && { tokenFile }),
-  });
-  console.log(JSON.stringify(results));
 };
 
 const runWait = async (arguments_: readonly string[]): Promise<void> => {
@@ -413,7 +362,7 @@ const runResolveCd = async (arguments_: readonly string[]): Promise<void> => {
 };
 
 const USAGE =
-  "usage: hydra-bridge <sync-jobsets|trigger|report|wait|watch-build|init-cache|sync-cache|resolve-cd> [options]";
+  "usage: hydra-bridge <sync-jobsets|trigger|wait|watch-build|init-cache|sync-cache|resolve-cd> [options]";
 
 export const main = async (
   argv: readonly string[] = process.argv.slice(2),
@@ -424,11 +373,6 @@ export const main = async (
     switch (command) {
       case "init-cache": {
         runInitCache(rest);
-        return;
-      }
-
-      case "report": {
-        await runReport(rest);
         return;
       }
 

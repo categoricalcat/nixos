@@ -180,8 +180,8 @@ let
       !lib.elem "hydra-cache-init.service" (c.systemd.services.harmonia.requires or [ ])
     ) "harmonia must require hydra-cache-init.service so db.sqlite exists on cold boot"
     ++ lib.optional (
-      c.systemd.services ? hydra-status-report && (c.systemd.services.hydra-status-report.enable or false)
-    ) "hydra-status-report must stay disabled until reportStatus.enable is flipped at cutover"
+      c.systemd.services ? hydra-status-report
+    ) "hydra-status-report must not exist; Forgejo Actions owns commit status"
     ++
       lib.optional
         (

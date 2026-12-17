@@ -1,63 +1,17 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { test } from "node:test";
 
 import {
+  cacheFailureReason,
+  type CacheVerifyResult,
   decideDeploy,
   type ExpectedHostPaths,
   parseFlakeRepository,
-  parseNarinfo,
-  verifySignedClosure,
 } from "./deploy-gate.ts";
-import {
-  compareCodeUnit,
-  type HydraBuild,
-  type HydraEvaluation,
-} from "./hydra.ts";
+import { type HydraBuild, type HydraEvaluation } from "./hydra.ts";
 
 const SHA1 = "1".repeat(40);
 const SHA2 = "2".repeat(40);
-
-const makeKeyPair = (name: string) => {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const spkiDer = publicKey.export({ format: "der", type: "spki" });
-  const rawPublic = spkiDer.subarray(-32).toString("base64");
-  return {
-    name,
-    privateKey,
-    publicKeyString: `${name}:${rawPublic}`,
-  };
-};
-
-const signNarinfo = (
-  storePath: string,
-  references: readonly string[],
-  signer: { name: string; privateKey: KeyObject },
-): string => {
-  const narHash = "sha256:0j3arxq9s3scs19qrfl8hlwgx5q6h3c8x8z2ic1dlzr6b4v9mzrr";
-  const narSize = "128";
-  const sortedReferences = [...references].toSorted(compareCodeUnit);
-  const fingerprint = `1;${storePath};${narHash};${narSize};${sortedReferences.join(",")}`;
-  const signature = sign(
-    null,
-    Buffer.from(fingerprint, "utf8"),
-    signer.privateKey,
-  ).toString("base64");
-  const referenceBasenames = sortedReferences.map((entry) =>
-    entry.replace("/nix/store/", ""),
-  );
-
-  return [
-    `StorePath: ${storePath}`,
-    `URL: nar/fake.nar.zst`,
-    "Compression: zstd",
-    `NarHash: ${narHash}`,
-    `NarSize: ${narSize}`,
-    `References: ${referenceBasenames.join(" ")}`,
-    `Sig: ${signer.name}:${signature}`,
-    "",
-  ].join("\n");
-};
 
 const storePath = (char: string, label: string): string =>
   `/nix/store/${char.repeat(32)}-${label}`;
@@ -92,6 +46,11 @@ const makeHostBuilds = (
     job: `deploy-${host}`,
   },
 ];
+
+const verified = (
+  hosts: readonly string[],
+): Record<string, CacheVerifyResult> =>
+  Object.fromEntries(hosts.map((host) => [host, { ok: true, reason: null }]));
 
 const mulberry32 = (seed: number) => {
   let state = seed;
@@ -131,147 +90,67 @@ test("parseFlakeRepository normalizes .git suffix and slashes", () => {
   assert.equal(parseFlakeRepository("not-a-url"), null);
 });
 
-test("verifySignedClosure accepts valid Ed25519 closure and rejects wrong key, tamper, or partial cache", () => {
-  const trusted = makeKeyPair("nix-cache-1");
-  const attacker = makeKeyPair("nix-cache-evil-1");
-  const dependency = storePath("d", "dep");
-  const top = storePath("e", "top");
-  const narinfos = new Map<string, null | string>([
-    [dependency, signNarinfo(dependency, [], trusted)],
-    [top, signNarinfo(top, [dependency], trusted)],
-  ]);
-
-  assert.equal(parseNarinfo(narinfos.get(top) ?? "")?.storePath, top);
-  assert.deepEqual(
-    verifySignedClosure([top], narinfos, [trusted.publicKeyString]),
-    { checked: 2, ok: true, reason: null },
-  );
-
-  // Wrong signing key rejected.
+test("cacheFailureReason maps nix store verify failures", () => {
+  const path = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-dep";
   assert.equal(
-    verifySignedClosure([top], narinfos, [attacker.publicKeyString]).ok,
-    false,
-  );
-
-  // Tampered NarSize breaks signature.
-  const tampered = new Map(narinfos);
-  tampered.set(
-    top,
-    (narinfos.get(top) ?? "").replace("NarSize: 128", "NarSize: 999"),
+    cacheFailureReason(`path '${path}' is untrusted\n`, 2),
+    `invalid or untrusted signature for ${path}`,
   );
   assert.equal(
-    verifySignedClosure([top], tampered, [trusted.publicKeyString]).ok,
-    false,
+    cacheFailureReason(`error: path '${path}' is not valid\n`, 1),
+    `missing cached narinfo for ${path}`,
   );
-
-  // Partial cache: top exists and is signed, transitive dep missing -> rejected.
-  const partial = new Map<string, null | string>([
-    [dependency, null],
-    [top, signNarinfo(top, [dependency], trusted)],
-  ]);
-  const partialResult = verifySignedClosure([top], partial, [
-    trusted.publicKeyString,
-  ]);
-  assert.equal(partialResult.ok, false);
-  assert.match(partialResult.reason ?? "", /missing cached narinfo/);
+  assert.equal(
+    cacheFailureReason("error: key is corrupt\n", 1),
+    "no valid trusted public keys configured",
+  );
+  assert.equal(
+    cacheFailureReason("error: something else\n", 4),
+    "error: something else",
+  );
+  assert.equal(cacheFailureReason("", 4), "cache verification failed (exit 4)");
 });
 
 test("wrong SHA with identical outputs and wrong repository both fail closed", () => {
-  const signer = makeKeyPair("nix-cache-1");
   const expected = makeExpected("yifuwuqi", "a");
-  const narinfos = new Map<string, null | string>([
-    [expected.systemDrvPath, signNarinfo(expected.systemDrvPath, [], signer)],
-    [expected.systemOutPath, signNarinfo(expected.systemOutPath, [], signer)],
-    [expected.wrapperDrvPath, signNarinfo(expected.wrapperDrvPath, [], signer)],
-    [expected.wrapperOutPath, signNarinfo(expected.wrapperOutPath, [], signer)],
-  ]);
   const evaluations: HydraEvaluation[] = [
     { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 10 },
   ];
   const buildsByEvaluation = new Map<number, HydraBuild[]>([
     [10, makeHostBuilds("yifuwuqi", expected, 1)],
   ]);
+  const cacheByHost = verified(["yifuwuqi"]);
 
-  // Wrong SHA with identical expected outputs.
   const wrongSha = decideDeploy({
     buildsByEvaluation,
+    cacheByHost,
     evaluations,
     expectedByHost: { yifuwuqi: expected },
     hosts: ["yifuwuqi"],
-    narinfos,
     repository: "yi/nixos",
     revision: SHA2,
-    trustedPublicKeys: [signer.publicKeyString],
   });
   assert.equal(wrongSha.hosts["yifuwuqi"]?.ok, false);
   assert.equal(wrongSha.hosts["yifuwuqi"]?.evalId, null);
 
-  // Wrong repository with identical SHA and outputs.
   const wrongRepository = decideDeploy({
     buildsByEvaluation,
+    cacheByHost,
     evaluations,
     expectedByHost: { yifuwuqi: expected },
     hosts: ["yifuwuqi"],
-    narinfos,
     repository: "other/nixos",
     revision: SHA1,
-    trustedPublicKeys: [signer.publicKeyString],
   });
   assert.equal(wrongRepository.hosts["yifuwuqi"]?.ok, false);
 });
 
 test("mixed host success isolates failed, missing-wrapper, and partial-cache hosts", () => {
-  const signer = makeKeyPair("nix-cache-1");
-  const dependency = storePath("9", "shared-dep");
   const expGood = makeExpected("yitaishi", "a");
   const expPartial = makeExpected("yirukou", "b");
   const expFailed = makeExpected("yixiaoqing", "c");
   const expMissingWrapper = makeExpected("yifuwuqi", "d");
-
-  const narinfos = new Map<string, null | string>([
-    [dependency, signNarinfo(dependency, [], signer)],
-    [expFailed.systemDrvPath, signNarinfo(expFailed.systemDrvPath, [], signer)],
-    [expFailed.systemOutPath, signNarinfo(expFailed.systemOutPath, [], signer)],
-    [
-      expFailed.wrapperDrvPath,
-      signNarinfo(expFailed.wrapperDrvPath, [], signer),
-    ],
-    [
-      expFailed.wrapperOutPath,
-      signNarinfo(expFailed.wrapperOutPath, [], signer),
-    ],
-    [expGood.systemDrvPath, signNarinfo(expGood.systemDrvPath, [], signer)],
-    [
-      expGood.systemOutPath,
-      signNarinfo(expGood.systemOutPath, [dependency], signer),
-    ],
-    [expGood.wrapperDrvPath, signNarinfo(expGood.wrapperDrvPath, [], signer)],
-    [
-      expGood.wrapperOutPath,
-      signNarinfo(expGood.wrapperOutPath, [expGood.systemOutPath], signer),
-    ],
-    [
-      expPartial.systemDrvPath,
-      signNarinfo(expPartial.systemDrvPath, [], signer),
-    ],
-    // Partial cache for yirukou: top-level system exists, transitive missing dep does not.
-    [
-      expPartial.systemOutPath,
-      signNarinfo(
-        expPartial.systemOutPath,
-        [storePath("0", "missing-dep")],
-        signer,
-      ),
-    ],
-    [
-      expPartial.wrapperDrvPath,
-      signNarinfo(expPartial.wrapperDrvPath, [], signer),
-    ],
-    [
-      expPartial.wrapperOutPath,
-      signNarinfo(expPartial.wrapperOutPath, [], signer),
-    ],
-  ]);
+  const missingDependency = storePath("0", "missing-dep");
 
   const evaluations: HydraEvaluation[] = [
     { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 42 },
@@ -290,6 +169,13 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
 
   const decision = decideDeploy({
     buildsByEvaluation: new Map([[42, allBuilds]]),
+    cacheByHost: {
+      ...verified(["yitaishi", "yixiaoqing", "yifuwuqi"]),
+      yirukou: {
+        ok: false,
+        reason: `missing cached narinfo for ${missingDependency}`,
+      },
+    },
     evaluations,
     expectedByHost: {
       yifuwuqi: expMissingWrapper,
@@ -298,10 +184,8 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
       yixiaoqing: expFailed,
     },
     hosts: ["yitaishi", "yirukou", "yixiaoqing", "yifuwuqi"],
-    narinfos,
     repository: "yi/nixos",
     revision: SHA1,
-    trustedPublicKeys: [signer.publicKeyString],
   });
 
   assert.equal(decision.hosts["yitaishi"]?.ok, true);
@@ -325,14 +209,7 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
 });
 
 test("ambiguous evaluations disagreeing on a host block that host", () => {
-  const signer = makeKeyPair("nix-cache-1");
   const expected = makeExpected("yifuwuqi", "a");
-  const narinfos = new Map<string, null | string>([
-    [expected.systemDrvPath, signNarinfo(expected.systemDrvPath, [], signer)],
-    [expected.systemOutPath, signNarinfo(expected.systemOutPath, [], signer)],
-    [expected.wrapperDrvPath, signNarinfo(expected.wrapperDrvPath, [], signer)],
-    [expected.wrapperOutPath, signNarinfo(expected.wrapperOutPath, [], signer)],
-  ]);
   const evaluations: HydraEvaluation[] = [
     { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 10 },
     { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 11 },
@@ -344,13 +221,12 @@ test("ambiguous evaluations disagreeing on a host block that host", () => {
 
   const decision = decideDeploy({
     buildsByEvaluation,
+    cacheByHost: verified(["yifuwuqi"]),
     evaluations,
     expectedByHost: { yifuwuqi: expected },
     hosts: ["yifuwuqi"],
-    narinfos,
     repository: "yi/nixos",
     revision: SHA1,
-    trustedPublicKeys: [signer.publicKeyString],
   });
   assert.equal(decision.hosts["yifuwuqi"]?.ok, false);
   assert.match(decision.hosts["yifuwuqi"]?.reason ?? "", /ambiguous/);
@@ -358,20 +234,8 @@ test("ambiguous evaluations disagreeing on a host block that host", () => {
 
 test("property: replaying API fixtures in any order with duplicates yields identical deploy decisions", () => {
   const random = mulberry32(0x20_26_12_18);
-  const signer = makeKeyPair("nix-cache-1");
   const expA = makeExpected("yitaishi", "a");
   const expB = makeExpected("yifuwuqi", "b");
-  const narinfos = new Map<string, null | string>([
-    [expA.systemDrvPath, signNarinfo(expA.systemDrvPath, [], signer)],
-    [expA.systemOutPath, signNarinfo(expA.systemOutPath, [], signer)],
-    [expA.wrapperDrvPath, signNarinfo(expA.wrapperDrvPath, [], signer)],
-    [expA.wrapperOutPath, signNarinfo(expA.wrapperOutPath, [], signer)],
-    [expB.systemDrvPath, signNarinfo(expB.systemDrvPath, [], signer)],
-    [expB.systemOutPath, signNarinfo(expB.systemOutPath, [], signer)],
-    [expB.wrapperDrvPath, signNarinfo(expB.wrapperDrvPath, [], signer)],
-    [expB.wrapperOutPath, signNarinfo(expB.wrapperOutPath, [], signer)],
-  ]);
-
   const evaluation1: HydraEvaluation = {
     flake: `git+http://127.0.0.1:24200/yi/nixos?ref=develop&rev=${SHA1}`,
     id: 10,
@@ -393,13 +257,12 @@ test("property: replaying API fixtures in any order with duplicates yields ident
       [12, combined],
       [13, makeHostBuilds("yitaishi", expA, 9, 0)],
     ]),
+    cacheByHost: verified(["yitaishi", "yifuwuqi"]),
     evaluations: [evaluation1, evaluation2, evaluationOther],
     expectedByHost: { yifuwuqi: expB, yitaishi: expA },
     hosts: ["yitaishi", "yifuwuqi"],
-    narinfos,
     repository: "yi/nixos",
     revision: SHA1,
-    trustedPublicKeys: [signer.publicKeyString],
   };
   const baseline = decideDeploy(baseInput);
   assert.equal(baseline.hosts["yitaishi"]?.ok, true);

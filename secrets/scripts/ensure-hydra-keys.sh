@@ -5,7 +5,7 @@
 # secrets/keys/nix-cache.pub and syncs /persist/keys/sops/secrets.yaml.
 #
 # Usage (as root on yifuwuqi from repo root):
-#   bash secrets/scripts/ensure-hydra-keys.sh [--rotate] [--forgejo-status-token]
+#   bash secrets/scripts/ensure-hydra-keys.sh [--rotate]
 set -euo pipefail
 
 HYDRA_HOST="${HYDRA_HOST:-yifuwuqi}"
@@ -14,13 +14,11 @@ SOPS_FILE="secrets/secrets.yaml"
 PUB_OUT="secrets/keys/nix-cache.pub"
 
 rotate=false
-prompt_forgejo_token=false
 for arg in "$@"; do
   case "$arg" in
   --rotate) rotate=true ;;
-  --forgejo-status-token) prompt_forgejo_token=true ;;
   -h | --help)
-    echo "Usage: $0 [--rotate] [--forgejo-status-token]" >&2
+    echo "Usage: $0 [--rotate]" >&2
     exit 0
     ;;
   *)
@@ -124,22 +122,6 @@ install -d -m 0755 -o yi -g yi "$(dirname "$PUB_OUT")"
 printf '%s\n' "$pub_value" | install -m 0644 -o yi -g yi /dev/stdin "$PUB_OUT"
 echo "-> wrote public cache key to $PUB_OUT:"
 echo "   $pub_value"
-
-if [ "$prompt_forgejo_token" = "true" ]; then
-  fj_extract='["tokens"]["hydra-forgejo-status"]'
-  fj_file="$tmp_dir/hydra-forgejo-status"
-  printf 'Enter Forgejo status API token (write:repository scope, hidden): ' >&2
-  IFS= read -r -s fj_token
-  printf '\n' >&2
-  if [ "$fj_token" = "" ]; then
-    echo "-> refused: empty Forgejo token" >&2
-    exit 1
-  fi
-  printf '%s' "$fj_token" >"$fj_file"
-  unset fj_token
-  echo "-> ingesting tokens/hydra-forgejo-status into $SOPS_FILE"
-  set_secret_from_file "$fj_extract" "$fj_file"
-fi
 
 echo "-> syncing $SOPS_FILE to /persist/keys/sops/secrets.yaml"
 install -d -m 0700 -o root -g root /persist/keys/sops
