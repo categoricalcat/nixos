@@ -100,29 +100,11 @@ in
         pkgs.deploy-rs
         config.nix.package
         config.yi.services.hydra.package
-        pkgs.attic-client
         # ci.yml's audit job calls these by name. The runner PATH is hostPackages,
         # not a nix shell, and flake-checker needs the real clock.
         pkgs.flake-checker
         pkgs.trivy
-        pkgs.nix-eval-jobs
         pkgs.nix-fast-build
-        # Immutable store copy of the CI orchestrator so `.forgejo/workflows/ci.yml`
-        # never executes `ci/build.sh` from an untrusted pull-request worktree.
-        (pkgs.runCommand "ci-build"
-          {
-            nativeBuildInputs = [
-              pkgs.makeWrapper
-              pkgs.shellcheck
-            ];
-          }
-          ''
-            install -Dm755 ${../../ci/build.sh} $out/libexec/ci/build.sh
-            install -Dm644 ${../../ci/lib.sh} $out/libexec/ci/lib.sh
-            shellcheck -P "$out/libexec" -x "$out/libexec/ci/build.sh" "$out/libexec/ci/lib.sh"
-            makeWrapper $out/libexec/ci/build.sh $out/bin/ci-build
-          ''
-        )
         # Headless dsh bound to yifuwuqi's local Qwen3.5 9B preset for ci/auto-maintenance.sh.
         # Outer drop-to-none + bwrap owns kernel isolation, so dsh skips nested bwrap.
         (pkgs.writeShellApplication {
@@ -168,8 +150,8 @@ in
         })
       ];
       settings = {
-        # Build matrix jobs only run thin `nix build <drv>` clients; `ci/build.sh eval`
-        # serializes flake evaluation with `flock` so eval RAM never multiplies.
+        # Runs audit, Hydra trigger/wait, manual CD, and auto-maintenance jobs;
+        # committed Nix evaluations and builds are scheduled solely by Hydra.
         runner = {
           capacity = 4;
           labels = [ "native:host" ];
@@ -205,9 +187,7 @@ in
     # Nix builds need full system access — chroot, mount, /nix/store writes,
     # and process namespacing.
     environment = {
-      # Attic, Hydra, and Harmonia bind loopback behind local ingress; the runner is on-host.
-      ATTIC_INTERNAL_URL = "http://127.0.0.1:${toString services.attic.port}";
-      ATTIC_CACHE_NAME = services.attic.cacheName;
+      # Hydra and Harmonia bind loopback behind local ingress; the runner is on-host.
       HYDRA_INTERNAL_URL = "http://127.0.0.1:${toString services.hydra.port}";
       NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:${toString services.nix-cache.port}";
     };

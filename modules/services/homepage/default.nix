@@ -41,10 +41,6 @@ let
 
   serviceMeta = {
     adguardhome.description = "DNS & adblock";
-    attic = {
-      description = "Nix binary cache";
-      healthPath = "/yi/nix-cache-info";
-    };
     authelia = {
       description = "SSO & 2FA";
       healthPath = "/api/health";
@@ -59,12 +55,17 @@ let
     forgejo.description = "Git forge";
     goaccess.description = "Web analytics";
     grafana.description = "Metrics & logs";
+    hydra.description = "Nix CI";
     jellyfin = {
       description = "Media streaming";
       healthPath = "/health";
     };
     jellyseerr.description = "Media requests";
     lidarr.description = "Music";
+    nix-cache = {
+      description = "Signed Nix cache";
+      healthPath = "/nix-cache-info";
+    };
     opencode.description = "AI coding agent";
     pinepods.description = "Podcasts";
     prowlarr.description = "Indexers";

@@ -218,7 +218,6 @@ in
   # spread. A row whose unit leaves the target set fails the contract.
   upstreamAllowlist = {
     yifuwuqi = {
-      atticd = "upstream attic server";
       authelia = "upstream Authelia";
       bazarr = "upstream bazarr; only the media-path override, not the servarr spread";
       chronyd = reason.chrony;

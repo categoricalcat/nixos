@@ -6,11 +6,11 @@
 # `survivor` plays a keyed host walking the enrollment path (host SSH key
 # migration -> age identity derivation -> sops encrypt to its own recipient,
 # the secrets package's real commands from default.nix) and holds the backups
-# (PostgreSQL dumps for forgejo and atticd). `rebuilt` plays the lost machine
-# reinstalled from scratch: fresh identity, nothing decryptable until the
-# survivor rekeys via `sops updatekeys` with the real creation-rules renderer
-# (secrets/keys.nix sopsYamlFor), then restore, re-activate, and serve the
-# restored state through the real local ingress.
+# (PostgreSQL dump for forgejo and SOPS-encrypted cache signing key). `rebuilt`
+# plays the lost machine reinstalled from scratch: fresh identity, nothing
+# decryptable until the survivor rekeys via `sops updatekeys` with the real
+# creation-rules renderer (secrets/keys.nix sopsYamlFor), then restore,
+# re-activate, and serve the restored state through the real local ingress.
 #
 # Deliberately out of scope: the `nixos-install` step itself (upstream-tested)
 # and the AdGuard->Unbound resolver chain (modules/services/unbound.nix needs
@@ -25,8 +25,8 @@ let
   yi = allAddresses.hosts.yifuwuqi;
   lan = yi.network.lan.ipv4.host;
   gateway = allAddresses.hosts.yirukou.network.lan.ipv4.host;
-  inherit (yi.services) attic ingress;
-  inherit (attic) domain;
+  inherit (yi.services) nix-cache ingress;
+  inherit (nix-cache) domain;
 
   # The production creation-rules shape, rendered at test time with the two
   # in-test recipients. Placeholder lines are replaced in the test script;
@@ -42,7 +42,10 @@ in
   name = "dr-recovery";
 
   defaults =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
+    let
+      hydraBridge = pkgs.callPackage ../packages/hydra-bridge { };
+    in
     {
       _module.args.allAddresses = allAddresses;
       networking = {
@@ -81,8 +84,45 @@ in
         ../modules/options/server-mode.nix
         ../modules/maintenance.nix
         ../modules/services/postgresql.nix
-        ../modules/services/attic/server.nix
       ];
+
+      sops.secrets."keys/nix-cache-signing" = {
+        owner = "root";
+        group = "root";
+        mode = "0400";
+        restartUnits = [ "harmonia.service" ];
+      };
+
+      services.harmonia.cache = {
+        enable = true;
+        signKeyPaths = [ config.sops.secrets."keys/nix-cache-signing".path ];
+        settings = {
+          bind = "127.0.0.1:${toString nix-cache.port}";
+          priority = 35;
+          real_nix_store = "/nix/store";
+          nix_db_path = "/var/lib/nix-cache/db.sqlite";
+        };
+      };
+
+      systemd = {
+        tmpfiles.rules = [ "d /var/lib/nix-cache 0755 root root -" ];
+        services = {
+          hydra-cache-init = {
+            before = [ "harmonia.service" ];
+            wantedBy = [ "multi-user.target" ];
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              ExecStart = "${pkgs.lib.getExe hydraBridge} init-cache --cache-db /var/lib/nix-cache/db.sqlite";
+            };
+          };
+          harmonia = {
+            after = [ "hydra-cache-init.service" ];
+            requires = [ "hydra-cache-init.service" ];
+            serviceConfig.ReadOnlyPaths = [ "/var/lib/nix-cache" ];
+          };
+        };
+      };
     };
 
   nodes = {
@@ -122,12 +162,12 @@ in
   testScript = ''
     import base64
 
-    secret_path = "/run/secrets/tokens/attic-server-jwt-env"
+    secret_path = "/run/secrets/keys/nix-cache-signing"
     host_key = "/persist/keys/ssh/ssh_host_ed25519_key"
     sops_yaml = "/persist/keys/sops/secrets.yaml"
     repo_yaml = "/root/repo/.sops.yaml"  # stands in for the repo's rendered .sops.yaml
     ingress = "http://${lan}:${toString ingress.port}"
-    attic_host = "Host: ${domain}"
+    cache_host = "Host: ${domain}"
     # The enrollment steps, shared by both nodes' walks.
     enroll = (
         f"ensure-host-key {host_key} yifuwuqi"
@@ -142,8 +182,8 @@ in
             m.wait_for_unit("postgresql.service")
             # No host identity at /persist: sops cannot decrypt anything yet.
             m.wait_until_succeeds("systemctl is-failed --quiet sops-install-secrets.service")
-            m.wait_until_succeeds("systemctl show -p Result --value atticd.service | grep -qx resources")
-            m.fail("systemctl is-active --quiet atticd.service")
+            m.fail("systemctl start harmonia.service")
+            m.fail("systemctl is-active --quiet harmonia.service")
             m.fail(f"test -e {secret_path}")
 
     with subtest("survivor walks the enrollment path with the real scripts"):
@@ -157,12 +197,12 @@ in
         spq = survivor.succeed("cat /tmp/age-pq.pub").strip()
         assert spq.startswith("age1pq1"), "age-pq recipient missing"
 
-        # 48 raw bytes, standard base64. atticd's HS256 decoder rejects PEM.
-        jwt_b64 = survivor.succeed("openssl rand -base64 48 | tr -d '\\n'").strip()
-        jwt_env = f"ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64={jwt_b64}"
+        sign_key = survivor.succeed(
+            "nix --extra-experimental-features nix-command key generate-secret --key-name ${domain}-1"
+        ).strip()
         survivor.succeed(
-            "printf 'tokens:\\n  attic-server-jwt-env: |\\n    %s\\n' "
-            f"'{jwt_env}' >/tmp/secrets-plain.yaml"
+            "printf 'keys:\\n  nix-cache-signing: %s\\n' "
+            f"'{sign_key}' >/tmp/secrets-plain.yaml"
         )
         # /persist/keys/sops exists with the declarative layout from
         # secrets/sops.nix (boot tmpfiles); only the repo copy and rules
@@ -175,18 +215,14 @@ in
         survivor.succeed("systemctl restart sops-install-secrets.service")
         owner = survivor.succeed(f"stat -c '%U:%G:%a' {secret_path}").strip()
         assert owner == "root:root:400", f"secret rendered as {owner}"
-        survivor.succeed("systemctl restart atticd.service")
-        survivor.wait_for_unit("atticd.service")
-        survivor.wait_for_open_port(${toString attic.port})
-
-        token = survivor.succeed(
-            "atticd-atticadm make-token --sub yi --validity '1 hour' "
-            "--pull '*' --push '*' --create-cache '*' --configure-cache '*'"
-        ).strip()
         survivor.succeed(
-            f"attic login local http://127.0.0.1:${toString attic.port} '{token}' "
-            "&& attic cache create local:yi"
+            "systemctl reset-failed harmonia.service harmonia.socket"
+            " && systemctl restart harmonia.socket hydra-cache-init.service harmonia.service"
         )
+        survivor.wait_for_unit("harmonia.service")
+        survivor.wait_for_open_port(${toString nix-cache.port})
+        info = survivor.succeed("curl -sf http://127.0.0.1:${toString nix-cache.port}/nix-cache-info")
+        assert "Priority: 35" in info, f"unexpected cache info: {info!r}"
 
     with subtest("survivor produces the backup artifacts"):
         survivor.succeed(
@@ -196,7 +232,6 @@ in
             "runuser -u postgres -- psql -d forgejo -c \"insert into drill_recovery values ('restored-payload')\""
         )
         survivor.succeed("runuser -u postgres -- pg_dump -d forgejo -f /tmp/forgejo.sql")
-        survivor.succeed("runuser -u postgres -- pg_dump -d atticd -f /tmp/atticd.sql")
 
     with subtest("rebuilt reinstalls onto the prepared disk"):
         # Safety guards rehearsed: the running-root disk (/dev/vda) and the
@@ -243,11 +278,11 @@ in
         )
         survivor.succeed("grep -q age1pq1 /root/repo/secrets/secrets.yaml")
         survivor.succeed(f"install -m 0600 -o root -g root /root/repo/secrets/secrets.yaml {sops_yaml}")
-        survivor.succeed(f"cp {sops_yaml} /tmp/forgejo.sql /tmp/atticd.sql /tmp/shared/")
+        survivor.succeed(f"cp {sops_yaml} /tmp/forgejo.sql /tmp/shared/")
 
     with subtest("rebuilt restores identity, secrets, and data"):
         rebuilt.succeed(f"install -m 0600 -o root -g root /tmp/shared/secrets.yaml {sops_yaml}")
-        rebuilt.succeed("cp /tmp/shared/forgejo.sql /tmp/shared/atticd.sql /tmp/")
+        rebuilt.succeed("cp /tmp/shared/forgejo.sql /tmp/")
         # Postgres moves onto the prepared disk: the tmpfiles sweep above
         # recreated the data roots there and a restart initdb's a fresh
         # cluster to restore into.
@@ -261,35 +296,34 @@ in
         row = rebuilt.succeed("runuser -u postgres -- psql -tAd forgejo -c 'select proof from drill_recovery'").strip()
         assert row == "restored-payload", f"pg restore returned {row!r}"
 
-        rebuilt.succeed("runuser -u postgres -- psql -d atticd -f /tmp/atticd.sql >/dev/null")
-        cache = rebuilt.succeed("runuser -u postgres -- psql -tAd atticd -c \"select name from cache where name = 'yi'\"").strip()
-        assert cache == "yi", f"atticd restore returned {cache!r}"
-
         rebuilt.succeed("systemctl restart sops-install-secrets.service")
         decrypted = rebuilt.succeed(f"cat {secret_path}").strip()
-        assert decrypted == jwt_env, "rekeyed secrets do not decrypt under the rebuilt identity"
-        rebuilt.succeed("systemctl restart atticd.service")
-        rebuilt.wait_for_unit("atticd.service")
-        rebuilt.wait_for_open_port(${toString attic.port})
+        assert decrypted == sign_key, "rekeyed secrets do not decrypt under the rebuilt identity"
+        rebuilt.succeed(
+            "systemctl reset-failed harmonia.service harmonia.socket"
+            " && systemctl restart harmonia.socket hydra-cache-init.service harmonia.service"
+        )
+        rebuilt.wait_for_unit("harmonia.service")
+        rebuilt.wait_for_open_port(${toString nix-cache.port})
 
     with subtest("restored state is served through the real local ingress"):
         survivor.wait_until_succeeds("ping -c 1 -W 1 ${lan}")
         # The gateway allowlist in proxy-vhosts.nix admits only yirukou's LAN
-        # address; the survivor holds it, so it can query the restored private
-        # cache with the JWT signed by the pre-rebuild key through the ingress.
-        survivor.wait_until_succeeds(
-            f"curl -sf -H 'Authorization: Bearer {token}' -H '{attic_host}' "
-            f"{ingress}/_api/v1/cache-config/yi -o /tmp/cache.json"
+        # address; the survivor holds it, so it can fetch /nix-cache-info from
+        # the restored Harmonia daemon through the local ingress.
+        cache_info = survivor.wait_until_succeeds(
+            f"curl -sf -H '{cache_host}' {ingress}/nix-cache-info"
         )
-        # An unauthenticated request must be rejected by the restored daemon.
-        unauth = survivor.succeed(
-            f"curl -s -o /dev/null -w '%{{http_code}}' -H '{attic_host}' "
-            f"{ingress}/_api/v1/cache-config/yi"
+        assert "Priority: 35" in cache_info, f"unexpected ingress cache info: {cache_info!r}"
+        # An unindexed path must return 404 (isolated Harmonia DB, never host store).
+        missing = survivor.succeed(
+            f"curl -s -o /dev/null -w '%{{http_code}}' -H '{cache_host}' "
+            f"{ingress}/00000000000000000000000000000000.narinfo"
         ).strip()
-        assert unauth in ("401", "403"), f"unauthenticated request answered {unauth}"
+        assert missing == "404", f"unexpected status for unindexed path: {missing}"
         # A non-gateway source is denied at the door, exactly as in production.
         denied = rebuilt.succeed(
-            f"curl -s -o /dev/null -w '%{{http_code}}' -H '{attic_host}' {ingress}/"
+            f"curl -s -o /dev/null -w '%{{http_code}}' -H '{cache_host}' {ingress}/"
         ).strip()
         assert denied == "403", f"ingress answered {denied} to a non-gateway peer"
 

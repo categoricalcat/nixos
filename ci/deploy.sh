@@ -4,11 +4,9 @@ set -euo pipefail
 # shellcheck source=ci/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-STATE_BASE=$(ci_state_base)
 SSH_KEY=$(ci_ssh_key)
 
 RUNNER_HOST="yifuwuqi"
-DEPLOY_GATE="${DEPLOY_GATE:-attic}"
 DEPLOY_REGISTRY_FILE="${DEPLOY_REGISTRY_FILE:-modules/addresses.nix}"
 DEPLOY_REPO="${DEPLOY_REPO:-yi/nixos}"
 HYDRA_INTERNAL_URL="${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}"
@@ -152,9 +150,9 @@ hydra_nix_opts() {
   fi
 }
 
-# Hydra CD path: resolve one per-run result keyed by repository, revision, and
-# host via hydra-bridge resolve-cd (separating fetching from the pure decision).
-resolve_targets_hydra() {
+# Resolve one per-run result keyed by repository, revision, and host via
+# hydra-bridge resolve-cd (separating fetching from the pure decision).
+resolve_targets() {
   local sha status
   sha=$(git rev-parse HEAD 2>/dev/null || true)
   status=$(git status --porcelain 2>/dev/null || true)
@@ -180,7 +178,7 @@ resolve_targets_hydra() {
   elif [ -r secrets/keys/nix-cache.pub ]; then
     key_args=(--public-key-file secrets/keys/nix-cache.pub)
   else
-    echo "::error::NIX_CACHE_PUBKEY or NIX_CACHE_PUBKEY_FILE is required when DEPLOY_GATE=hydra" >&2
+    echo "::error::NIX_CACHE_PUBKEY or NIX_CACHE_PUBKEY_FILE is required for Hydra CD" >&2
     exit 1
   fi
 
@@ -210,92 +208,35 @@ resolve_targets_hydra() {
   rm -f "$expected_file"
 }
 
-# Resolve {toplevel, drvPath} once for all targets.
-resolve_targets() {
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    resolve_targets_hydra
-    return 0
-  fi
-
-  local state="{}"
-  if [ -s "$DEPLOY_STATE_FILE" ]; then
-    state=$(<"$DEPLOY_STATE_FILE")
-  fi
-
-  local sha cache_file
-  sha=$(git rev-parse HEAD 2>/dev/null || true)
-  cache_file="$STATE_BASE/ci-eval-cache/${sha}.json"
-  if [ "$sha" != "" ] && [ -r "$cache_file" ] && [ "$(git status --porcelain 2>/dev/null || true)" = "" ]; then
-    state=$(jq -cn --argjson cur "$state" --slurpfile ci "$cache_file" '$ci[0] * $cur')
-  fi
-
-  local -a missing=()
-  local t
-  for t in "${targets[@]}"; do
-    if ! jq -e --arg h "$t" '.[$h].toplevel != null and .[$h].drvPath != null' <<<"$state" >/dev/null 2>&1; then
-      missing+=("$t")
-    fi
-  done
-
-  if [ "${#missing[@]}" -gt 0 ]; then
-    local list_nix="" evaluated
-    for t in "${missing[@]}"; do
-      list_nix+="\"$t\" "
-    done
-    evaluated=$(nix eval --json .#nixosConfigurations --apply "cfgs: builtins.listToAttrs (map (h: { name = h; value = let p = cfgs.\${h}.config.system.build.toplevel; in { toplevel = p.outPath; drvPath = p.drvPath; }; }) [ ${list_nix}])")
-    state=$(jq -cn --argjson cur "$state" --argjson eval "$evaluated" '$cur * $eval')
-  fi
-
-  printf '%s\n' "$state" >"$DEPLOY_STATE_FILE"
-}
-
 target_field() {
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    local sha
-    sha=$(git rev-parse HEAD 2>/dev/null || true)
-    jq -er --arg repo "$DEPLOY_REPO" --arg rev "$sha" --arg h "$1" --arg f "$2" \
-      'select(.repository == $repo and .revision == $rev and .hosts[$h].ok == true) | .hosts[$h][$f]' \
-      "$DEPLOY_STATE_FILE"
-  else
-    jq -er --arg h "$1" --arg f "$2" '.[$h][$f]' "$DEPLOY_STATE_FILE"
-  fi
+  local sha
+  sha=$(git rev-parse HEAD 2>/dev/null || true)
+  jq -er --arg repo "$DEPLOY_REPO" --arg rev "$sha" --arg h "$1" --arg f "$2" \
+    'select(.repository == $repo and .revision == $rev and .hosts[$h].ok == true) | .hosts[$h][$f]' \
+    "$DEPLOY_STATE_FILE"
 }
 
 gate() {
-  local target="$1" new_system
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    local sha ok reason eval_id
-    sha=$(git rev-parse HEAD 2>/dev/null || true)
-    echo "::group::Verify Hydra CD gate for $target"
-    if ! jq -e --arg repo "$DEPLOY_REPO" --arg rev "$sha" \
-      '.repository == $repo and .revision == $rev and (.hosts | type == "object")' \
-      "$DEPLOY_STATE_FILE" >/dev/null 2>&1; then
-      echo "::endgroup::"
-      echo "::error::per-run CD result is missing, stale, or malformed for $DEPLOY_REPO@$sha" >&2
-      exit 1
-    fi
-    ok=$(jq -r --arg h "$target" '.hosts[$h].ok // false' "$DEPLOY_STATE_FILE")
-    if [ "$ok" != "true" ]; then
-      reason=$(jq -r --arg h "$target" '.hosts[$h].reason // "unknown reason"' "$DEPLOY_STATE_FILE")
-      echo "::endgroup::"
-      echo "::error::Hydra CD gate blocked $target: $reason" >&2
-      exit 1
-    fi
-    new_system=$(target_field "$target" toplevel)
-    eval_id=$(target_field "$target" evalId)
-    ci_ok "Hydra CD gate passed" "for $(ci_tint '1;36' "$target") (eval #$eval_id, $new_system)"
+  local target="$1" sha ok reason eval_id new_system
+  sha=$(git rev-parse HEAD 2>/dev/null || true)
+  echo "::group::Verify Hydra CD gate for $target"
+  if ! jq -e --arg repo "$DEPLOY_REPO" --arg rev "$sha" \
+    '.repository == $repo and .revision == $rev and (.hosts | type == "object")' \
+    "$DEPLOY_STATE_FILE" >/dev/null 2>&1; then
     echo "::endgroup::"
-    return 0
-  fi
-
-  echo "::group::Verify Attic cache for $target"
-  new_system=$(target_field "$target" toplevel)
-  if ! in_attic "$new_system"; then
-    echo "::endgroup::"
-    echo "::error::$new_system is not in attic; wait for CI on ${GITHUB_SHA:-HEAD}" >&2
+    echo "::error::per-run CD result is missing, stale, or malformed for $DEPLOY_REPO@$sha" >&2
     exit 1
   fi
-  ci_ok "Attic cache hit" "for $(ci_tint '1;36' "$target") ($new_system)"
+  ok=$(jq -r --arg h "$target" '.hosts[$h].ok // false' "$DEPLOY_STATE_FILE")
+  if [ "$ok" != "true" ]; then
+    reason=$(jq -r --arg h "$target" '.hosts[$h].reason // "unknown reason"' "$DEPLOY_STATE_FILE")
+    echo "::endgroup::"
+    echo "::error::Hydra CD gate blocked $target: $reason" >&2
+    exit 1
+  fi
+  new_system=$(target_field "$target" toplevel)
+  eval_id=$(target_field "$target" evalId)
+  ci_ok "Hydra CD gate passed" "for $(ci_tint '1;36' "$target") (eval #$eval_id, $new_system)"
   echo "::endgroup::"
 }
 
@@ -309,18 +250,14 @@ copy_to() {
     --to "ssh-ng://root@${HOST_IP[$target]}" "$@"
 }
 
-# Realise the cached toplevel on the runner (builds disabled under Hydra CD)
-# and push it to remote targets instead of letting the target substitute alone.
+# Realise the cached toplevel on the runner (builds disabled) and push it to
+# remote targets instead of letting the target substitute alone.
 dry_activate() {
   local target="$1" new_system
   echo "::group::Dry-activate $target"
   new_system=$(target_field "$target" toplevel)
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    hydra_nix_opts
-    nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_system"
-  else
-    nix build --no-link --option narinfo-cache-negative-ttl 0 "$new_system"
-  fi
+  hydra_nix_opts
+  nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_system"
   [ "$target" = "$(uname -n)" ] || copy_to "$target" "$new_system"
   ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"${HOST_IP[$target]}" \
     'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; "$sys/bin/switch-to-configuration" dry-activate' \
@@ -330,7 +267,7 @@ dry_activate() {
 }
 
 diff_closure() {
-  local target="$1" target_ip new_system current_system diff_out cache_label
+  local target="$1" target_ip new_system current_system diff_out
   echo "::group::Diff package closures for $target"
   target_ip="${HOST_IP[$target]}"
   new_system=$(target_field "$target" toplevel)
@@ -345,12 +282,6 @@ diff_closure() {
   printf '%s\n' "$diff_out"
   echo "::endgroup::"
 
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    cache_label="Hydra Signed Cache"
-  else
-    cache_label="Attic Cache (${ATTIC_CACHE_NAME:-yi})"
-  fi
-
   if can_write_summary; then
     {
       printf '## Deployment Preflight: \140%s\140\n\n' "$target"
@@ -358,7 +289,7 @@ diff_closure() {
       printf '| **Host** | \140%s\140 (\140%s\140) |\n' "$target" "$target_ip"
       printf '| **Current System** | \140%s\140 |\n' "$current_system"
       printf '| **Target System** | \140%s\140 |\n' "$new_system"
-      printf '| **Binary Cache** | Verified in \140%s\140 |\n\n' "$cache_label"
+      printf '| **Binary Cache** | Verified in \140Hydra Signed Cache\140 |\n\n'
       printf '### Package Closure Diff (\140dix\140)\n\n~~~text\n%s\n~~~\n\n' "$diff_out"
     } >>"$GITHUB_STEP_SUMMARY"
   fi
@@ -372,10 +303,8 @@ push_derivers() {
   local target="$1" drv="$2"
   [ "$target" = "$(uname -n)" ] && return 0
   echo "::group::Push derivation closure to $target"
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    hydra_nix_opts
-    nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${HYDRA_NIX_OPTS[@]}" "$drv"
-  fi
+  hydra_nix_opts
+  nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${HYDRA_NIX_OPTS[@]}" "$drv"
   if copy_to "$target" --derivation "$drv"; then
     ci_ok "Derivation closure pushed" "for $target"
   else
@@ -387,7 +316,7 @@ push_derivers() {
 # switch and boot differ only in data (deploy flag, wording, summary fields);
 # one body serves both.
 deploy_action() {
-  local target="$1" new_system new_drv label heading act field ok note
+  local target="$1" new_system new_drv new_wrapper label heading act field ok note
   local -a flags=()
   case "$action" in
   boot)
@@ -412,19 +341,14 @@ deploy_action() {
   echo "::group::Deploy $label $target"
   new_system=$(target_field "$target" toplevel)
   new_drv=$(target_field "$target" drvPath)
+  new_wrapper=$(target_field "$target" wrapper)
   local -a deploy_ssh_opts=()
   if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
     deploy_ssh_opts=(--ssh-opts "${SSH_ROOT_OPTS[*]} ${SSH_KEY_ARGS[*]}")
   fi
-  if [ "$DEPLOY_GATE" = "hydra" ]; then
-    local new_wrapper
-    new_wrapper=$(target_field "$target" wrapper)
-    hydra_nix_opts
-    nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_wrapper" "$new_system"
-    deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" "${flags[@]}" ".#$target" -- "${HYDRA_NIX_OPTS[@]}"
-  else
-    deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" ".#$target" "${flags[@]}"
-  fi
+  hydra_nix_opts
+  nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_wrapper" "$new_system"
+  deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" "${flags[@]}" ".#$target" -- "${HYDRA_NIX_OPTS[@]}"
   ci_ok "$ok" "for ${target}${note} ($new_system)"
   echo "::endgroup::"
   push_derivers "$target" "$new_drv"

@@ -126,9 +126,9 @@ ______________________________________________________________________
 │ goaccess.aset.love           │ /var/lib/goaccess + :7890 ws │
 ├──────────────────────────────┼──────────────────────────────┤
 │ docs / grafana / cockpit /   │ 10.42.0.2:24120 (yifuwuqi    │
-│ searxng / attic / forgejo /  │ local ingress, mTLS;         │
-│ opencode / sillytavern /     │ routes on Host to loopback)  │
-│ homepage / authelia / ...    │                              │
+│ searxng / hydra / nix-cache /│ local ingress, mTLS;         │
+│ forgejo / opencode /         │ routes on Host to loopback)  │
+│ sillytavern / homepage / ... │                              │
 │ sd-cpp.aset.love             │ 100.69.0.4:11437 (yitaishi)  │
 └──────────────────────────────┴──────────────────────────────┘
 ```
@@ -150,7 +150,7 @@ A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 red
 ### 2.2 Access Control & Security
 
 - `restrictedProxyConfig` allows only the trusted LAN (IPv4 `10.42.0.0/24` and IPv6 `fd75:c55f:6d19:1::/64`) on `yirukou`'s proxied and file-serving locations. Tailnet clients reach them through `yirukou`'s subnet route, SNAT'd to `10.42.0.1`. On `yifuwuqi`, app vhosts allow only the gateway's LAN IP at server scope. All their locations, including `/theme-fonts/`, inherit that rule; `ingress-allowlist` rejects location overrides. The default machine vhost keeps its own policy.
-- WebSocket proxying (`proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";`) enabled per-service on both hops (defaults on; disabled for attic, docs, forgejo, and searxng which do not use WebSockets).
+- WebSocket proxying (`proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";`) enabled per-service on both hops (defaults on; disabled for docs, forgejo, nix-cache, and searxng which do not use WebSockets; `hydra.aset.love/ws` proxies live build logs to `hydra-ws`).
 
 ### 2.2.1 Authelia Gate (forward auth)
 

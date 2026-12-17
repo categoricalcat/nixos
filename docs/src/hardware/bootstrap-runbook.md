@@ -200,7 +200,7 @@ the secrets and restart the units that consume them:
 
 ```bash
 systemctl restart sops-install-secrets.service
-systemctl restart atticd.service        # every unit that wants a sops secret
+systemctl restart harmonia.service      # every unit that wants a sops secret
 ```
 
 The clean-VM drill (`secrets/test.nix`) rehearses exactly this
@@ -229,17 +229,17 @@ ______________________________________________________________________
 
 ## 7. Step 6: Post-Deployment Service Initialization
 
-### 7.1 Attic Binary Cache (on `yifuwuqi`)
+### 7.1 Hydra CI & Signed Binary Cache (on `yifuwuqi`)
 
 ```bash
-# 1. Login to Attic server
-attic login local http://127.0.0.1:24203 <admin-token>
+# 1. Mint & ingest Hydra/Harmonia credentials (as root from repo root)
+bash secrets/scripts/ensure-hydra-keys.sh
 
-# 2. Create the default binary cache
-attic cache create yi --public --priority 38
+# 2. Verify coordinator, local builder, and Harmonia units
+systemctl status hydra-server hydra-evaluator hydra-queue-runner hydra-builder harmonia hydra-cache-sync.timer
 
-# 3. Verify closure-keeper unit
-systemctl status attic-closure-keeper.timer
+# 3. Verify signed cache endpoint
+curl -sf http://127.0.0.1:24209/nix-cache-info
 ```
 
 ### 7.2 Forgejo Git Server (on `yifuwuqi`, as `root`)

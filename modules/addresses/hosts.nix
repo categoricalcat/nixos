@@ -90,7 +90,6 @@ in
       pgSocketDir = "/run/postgresql";
       pgDatabases = {
         forgejo = "forgejo";
-        atticd = "atticd";
         grafana = "grafana";
         authelia = "authelia";
       };
@@ -219,7 +218,6 @@ in
           socketDir = pgSocketDir;
           dataRoot = "/persist/postgresql";
           databases = pgDatabases;
-          urls.atticd = "postgres://atticd@localhost/${pgDatabases.atticd}?host=${pgSocketDir}";
         };
         forgejo = {
           name = "Forgejo";
@@ -231,19 +229,6 @@ in
           proxy = {
             websockets = false;
             bodySize = "512M";
-          };
-        };
-        attic = {
-          name = "Attic Cache";
-          group = "Infrastructure";
-          icon = "nixos.png";
-          desktopIcon = "distributor-logo-nixos.svg";
-          domain = "attic.${baseDomain}";
-          port = 24203;
-          cacheName = "yi";
-          proxy = {
-            websockets = false;
-            authExempt = "Nix substituters and attic push use Attic tokens and cannot follow a login redirect";
           };
         };
         hydra = {

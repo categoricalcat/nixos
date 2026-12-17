@@ -114,14 +114,16 @@ nix:
         access-tokens = github.com=<PAT>
 keys:
     deploy: string
+    nix-cache-signing: string
 passwords:
     nextcloud: string
     opencode: string
     yi: string # crypt hash, not a password
 tokens:
-    attic-server-jwt-env: |
-        ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64=<base64-rsa-key>
-    attic-push-token: string
+    hydra-builder: string
+    hydra-webhook: string
+    hydra-admin-password: string
+    hydra-trigger-password: string
     cloudflared: string
     deepseek: string
     forgejo-runner: string
@@ -148,20 +150,22 @@ services:
 ```
 
 PostgreSQL on `yifuwuqi` uses local Unix socket peer authentication. It creates
-service-matching roles and databases (`forgejo`, `atticd`, `grafana`,
-`authelia`), so there are no PostgreSQL passwords to add to SOPS.
+service-matching roles and databases (`forgejo`, `grafana`, `authelia`; `hydra`
+is created and owned solely by `hydra-init.service`), so there are no PostgreSQL
+passwords to add to SOPS.
 
 Keep app identity secrets stable across database resets:
 
-- Attic JWT signing: `tokens/attic-server-jwt-env`
-- Attic push token: `tokens/attic-push-token`
+- Nix cache signing key: `keys/nix-cache-signing` (public key in `secrets/keys/nix-cache.pub`)
+- Hydra runtime credentials: `tokens/hydra-{builder,webhook,admin-password,trigger-password}`
 - Grafana encryption key: `services/grafana/secret-key`
 - Forgejo generated runtime secrets:
   `/var/lib/forgejo/custom/conf/{secret_key,internal_token,oauth2_jwt_secret,lfs_jwt_secret}`
 
 Database data can be dropped or recreated without rotating these secrets. Losing
 database data may still require service bootstrap again: Forgejo admin/mirrors,
-Attic cache/tokens, or non-declarative Grafana state.
+or non-declarative Grafana state (Hydra users and jobsets are reconciled
+declaratively by `hydra-bootstrap-admin` and `hydra-sync-jobsets`).
 
 > **Note on Forgejo Runners:** If you wipe the Forgejo database, you must also delete the runner's local state directory (`rm -rf /var/lib/forgejo-runner/yifuwuqi` as root) before restarting the runner, otherwise it will try to authenticate using its stale state and fail.
 
@@ -176,28 +180,28 @@ sops secrets/secrets.yaml
 Recipes (`openssl` is not on the default PATH; enter `nix shell nixpkgs#openssl`
 first):
 
-| SOPS key                                   | Value format      | How to get it                                                                                             |
-| ------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------- |
-| `tokens/attic-server-jwt-env`              | env file          | Generate locally; command below                                                                           |
-| `tokens/attic-push-token`                  | raw token         | Generate with `atticd-atticadm` after `atticd` starts; command below                                      |
-| `tokens/forgejo-runner`                    | raw token         | Forgejo UI: Site Administration -> Actions -> Runners -> Create new runner                                |
-| `tokens/github-runner-nixos`               | raw token         | GitHub repo: Settings -> Actions -> Runners -> New self-hosted runner                                     |
-| `keys/deploy`                              | PEM string        | Generated via `nix run .#secrets` (or `-- --rotate`) on any configured host                               |
-| `services/grafana/secret-key`              | random string     | Generate locally: `openssl rand -hex 32`. Keep stable; it encrypts Grafana DB secrets                     |
-| `cloudflare_api_token`                     | env file          | Cloudflare API token with DNS edit for the ACME zone, stored as `CLOUDFLARE_DNS_API_TOKEN=<token>`        |
-| `tokens/cloudflared`                       | raw token         | Cloudflare Zero Trust -> Networks -> Tunnels -> create/select tunnel -> copy tunnel token                 |
-| `tokens/playit-agent`                      | env file          | playit.gg agent setup token, stored as the full env line expected by the container, e.g. `SECRET_KEY=...` |
-| `tokens/localtonet-authtoken`              | raw token         | Localtonet dashboard auth token                                                                           |
-| `tokens/deepseek`                          | raw API key       | DeepSeek console API key                                                                                  |
-| `nix/access-tokens`                        | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                             |
-| `passwords/nextcloud`                      | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                   |
-| `passwords/opencode`                       | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it            |
-| `passwords/yi`                             | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`         |
-| `services/authelia/storage-encryption-key` | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP |
-| `services/authelia/session-secret`         | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                   |
-| `services/authelia/users/yi`               | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)  |
-| `services/proton/wireguard_private_key`    | raw token         | ProtonVPN Dashboard -> Downloads -> WireGuard -> generate & copy `PrivateKey` from `.conf`                |
-| `samba/credentials/yi`                     | credentials file  | WebDAV (`dufs`) credentials (legacy key name): `username=...` and `password=...`                          |
+| SOPS key                                                         | Value format      | How to get it                                                                                                 |
+| ---------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| `keys/nix-cache-signing`                                         | Nix signing key   | Generated via `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi` (writes `secrets/keys/nix-cache.pub`) |
+| `tokens/hydra-{builder,webhook,admin-password,trigger-password}` | raw token         | Generated via `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`                                       |
+| `tokens/forgejo-runner`                                          | raw token         | Forgejo UI: Site Administration -> Actions -> Runners -> Create new runner                                    |
+| `tokens/github-runner-nixos`                                     | raw token         | GitHub repo: Settings -> Actions -> Runners -> New self-hosted runner                                         |
+| `keys/deploy`                                                    | PEM string        | Generated via `nix run .#secrets` (or `-- --rotate`) on any configured host                                   |
+| `services/grafana/secret-key`                                    | random string     | Generate locally: `openssl rand -hex 32`. Keep stable; it encrypts Grafana DB secrets                         |
+| `cloudflare_api_token`                                           | env file          | Cloudflare API token with DNS edit for the ACME zone, stored as `CLOUDFLARE_DNS_API_TOKEN=<token>`            |
+| `tokens/cloudflared`                                             | raw token         | Cloudflare Zero Trust -> Networks -> Tunnels -> create/select tunnel -> copy tunnel token                     |
+| `tokens/playit-agent`                                            | env file          | playit.gg agent setup token, stored as the full env line expected by the container, e.g. `SECRET_KEY=...`     |
+| `tokens/localtonet-authtoken`                                    | raw token         | Localtonet dashboard auth token                                                                               |
+| `tokens/deepseek`                                                | raw API key       | DeepSeek console API key                                                                                      |
+| `nix/access-tokens`                                              | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                 |
+| `passwords/nextcloud`                                            | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                       |
+| `passwords/opencode`                                             | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                |
+| `passwords/yi`                                                   | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`             |
+| `services/authelia/storage-encryption-key`                       | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP     |
+| `services/authelia/session-secret`                               | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                       |
+| `services/authelia/users/yi`                                     | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)      |
+| `services/proton/wireguard_private_key`                          | raw token         | ProtonVPN Dashboard -> Downloads -> WireGuard -> generate & copy `PrivateKey` from `.conf`                    |
+| `samba/credentials/yi`                                           | credentials file  | WebDAV (`dufs`) credentials (legacy key name): `username=...` and `password=...`                              |
 
 Tokens generated by external UIs may expire if unused. If first deploy was long
 after generation and a runner/tunnel fails registration, generate a fresh token
@@ -241,56 +245,14 @@ unset TOKEN
 
 Or edit with `sops secrets/secrets.yaml` (as root) and paste the line under `nix.access-tokens`.
 
-Attic server JWT env (prints one line to paste into the sops value):
+Hydra & Harmonia cache credentials (idempotent; preserves existing keys unless `--rotate` is passed):
 
 ```bash
-printf 'ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64="%s"\n' \
-  "$(nix run nixpkgs#openssl -- genrsa -traditional 4096 | base64 -w0)"
+# as root (su -) on yifuwuqi from /home/yi/the.files/nixos
+bash secrets/scripts/ensure-hydra-keys.sh
 ```
 
-Attic push token (requires Attic bootstrap first, see below):
-
-```bash
-# as root (su -) on yifuwuqi; prints the token to stdout
-atticd-atticadm make-token \
-  --sub 'yi' \
-  --validity '10 years' \
-  --push 'yi'
-```
-
-### Attic Bootstrap (After Database Resets)
-
-When resetting the database, the Attic caches are destroyed. You must manually recreate the admin token, cache, and push tokens before `attic-closure-keeper` or CI can push:
-
-1. **Generate a new admin token (as root on yifuwuqi):**
-
-   ```bash
-   atticd-atticadm make-token --sub "*" --validity "10 years" \
-     --pull "*" --push "*" --create-cache "*" --configure-cache "*" \
-     --configure-cache-retention "*" --destroy-cache "*"
-   ```
-
-1. **Log in locally to the Attic server** (`attic` is installed on yifuwuqi):
-
-   ```bash
-   attic login yi http://127.0.0.1:24203 <admin-token-from-step-1>
-   ```
-
-1. **Recreate the cache:**
-
-   ```bash
-   attic cache create yi --public --priority 38
-   ```
-
-1. **Update the system's trusted public keys:**
-
-   ```bash
-   attic cache info yi
-   ```
-
-   Take the public key from the output and update `trusted-public-keys` in `modules/services/attic/client.nix`.
-
-1. **Generate the new push token** for SOPS (using the command in the table above).
+Then sync `secrets/secrets.yaml` to `/persist/keys/sops/secrets.yaml` on `yitaishi` so remote `hydra-builder` receives `tokens/hydra-builder`.
 
 ## Rekey Safely
 

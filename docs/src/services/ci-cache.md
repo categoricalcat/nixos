@@ -1,208 +1,98 @@
 # CI And Binary Cache
 
-This page walks you through the first-time setup of the self-hosted CI and binary cache
-pipeline on a fresh NixOS server. By the end you will have:
-
-- A Forgejo mirror synced from a GitHub repository
-- Forgejo Actions building every `nixosConfigurations` on push
-- An Attic binary cache storing build results
-- A GitHub Actions trigger that connects GitHub pushes → Forgejo
+This page walks through the first-time setup of the self-hosted Hydra CI and signed Harmonia binary cache pipeline on `yifuwuqi` (with optional remote builder `yitaishi`).
 
 **Prerequisites:**
 
-- A GitHub repository with your NixOS flake
-- A server (`yifuwuqi` in this repo's convention) running NixOS
-- DNS pointing `git.<domain>`, `ci.<domain>`, and `cache.<domain>` at that server
-- SOPS configured with a valid age key for `secrets/secrets.yaml`
+- A server (`yifuwuqi`) running NixOS with SOPS PQ age identity at `/persist/keys/sops/age-pq.key`
+- DNS pointing `forgejo.<domain>`, `hydra.<domain>`, and `nix-cache.<domain>` to `yirukou`
 
 ## Configuration Sources
 
-Every service in this pipeline has a single Nix module you edit. When the instructions below
-say "update the address" or "change the public key", here is where each value lives:
+| Component                         | File                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| Domains, ports, builder weights   | `modules/addresses/hosts.nix` (under `yifuwuqi.services` & `hosts.*.nixBuild`)    |
+| Forgejo server                    | `modules/services/forgejo.nix`                                                    |
+| Forgejo Actions runner            | `modules/services/forgejo-runner.nix`                                             |
+| Hydra coordinator + Harmonia      | `modules/services/hydra/coordinator.nix`                                          |
+| Remote Hydra builder (`yitaishi`) | `modules/services/hydra/builder.nix`                                              |
+| Client cache trust (all hosts)    | `modules/services/hydra/cache-client.nix` (enabled in `modules/nix-settings.nix`) |
+| Hydra bridge CLI (TypeScript)     | `packages/hydra-bridge/`                                                          |
+| Reverse proxy (nginx + Authelia)  | `modules/services/nginx/{edge,local-ingress,proxy-vhosts}.nix`                    |
 
-| If you need to change…           | Edit this file                                                                |
-| -------------------------------- | ----------------------------------------------------------------------------- |
-| Domains, ports, Attic cache name | `modules/addresses/hosts.nix` (under `yifuwuqi.services`)                     |
-| Forgejo configuration            | `modules/services/forgejo.nix`                                                |
-| Forgejo Actions runner           | `modules/services/forgejo-runner.nix`                                         |
-| Attic server                     | `modules/services/attic/server.nix`                                           |
-| Attic closure keeper             | `modules/services/attic/closure-keeper.nix`                                   |
-| Reverse proxy (nginx)            | `modules/services/nginx/edge.nix`                                             |
-| Cache substituter + public key   | `modules/services/attic/client.nix` (imported via `modules/nix-settings.nix`) |
+Active endpoints:
 
-After deployment the endpoints resolve as:
-
-| Endpoint             | Service        |
-| -------------------- | -------------- |
-| `forgejo.aset.love`  | Forgejo mirror |
-| `attic.aset.love/yi` | Attic cache    |
+| Endpoint              | Access              | Service                                       |
+| --------------------- | ------------------- | --------------------------------------------- |
+| `forgejo.aset.love`   | LAN/VPN + Authelia  | Git forge & Actions UI                        |
+| `hydra.aset.love`     | LAN/VPN + Authelia  | Hydra CI UI & live WebSocket logs (`/ws`)     |
+| `nix-cache.aset.love` | LAN/VPN (read-only) | Isolated Ed25519-signed Harmonia binary cache |
 
 ## Secret Inventory
 
 SOPS secrets in `secrets/secrets.yaml`:
 
-| Secret                        | Purpose                                     | How to obtain                                                        |
-| ----------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
-| `tokens/github-runner-nixos`  | Registers the self-hosted GitHub runner     | GitHub Repo Settings -> Actions -> Runners -> New self-hosted runner |
-| `tokens/attic-server-jwt-env` | Attic server JWT signing secret env file    | See [Generate SOPS Secrets](#generate-sops-secrets)                  |
-| `tokens/attic-push-token`     | Token used by `attic-closure-keeper` and CI | See [Attic Bootstrap](#attic-bootstrap)                              |
-| `tokens/forgejo-runner`       | Forgejo runner registration token           | Forgejo Admin -> Actions -> Runners                                  |
+| Secret                          | Purpose                                                                   | How to obtain                                                     |
+| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `tokens/hydra-builder`          | Bearer token authenticating `hydra-builder` gRPC over Tailscale           | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `tokens/hydra-webhook`          | Optional signed Gitea webhook secret in `hydra-webhook.conf`              | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `tokens/hydra-admin-password`   | Password for Hydra `admin` user (`hydra-bootstrap-admin` / jobset sync)   | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `tokens/hydra-trigger-password` | Password for least-privilege `forgejo-trigger` (`eval-jobset` only)       | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `keys/nix-cache-signing`        | Ed25519 private signing key for `harmonia` (`secrets/keys/nix-cache.pub`) | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `tokens/forgejo-runner`         | Forgejo runner registration token                                         | Forgejo Admin → Actions → Runners                                 |
+| `tokens/github-runner-nixos`    | Registers the self-hosted GitHub runner                                   | GitHub Repo Settings → Actions → Runners → New self-hosted runner |
 
 GitHub Actions repository secrets:
 
-| Secret          | Purpose                                                | How to obtain                         |
-| --------------- | ------------------------------------------------------ | ------------------------------------- |
-| `FORGEJO_TOKEN` | Lets the trigger workflow sync/read the Forgejo mirror | See [Trigger Tokens](#trigger-tokens) |
+| Secret          | Purpose                                                |
+| --------------- | ------------------------------------------------------ |
+| `FORGEJO_TOKEN` | Lets the mirror trigger workflow sync the Forgejo repo |
 
-Forgejo repository secrets:
+## Provision Secrets
 
-| Secret        | Purpose                         | How to obtain                          |
-| ------------- | ------------------------------- | -------------------------------------- |
-| `attic_token` | Push token for Attic cache `yi` | Same as SOPS `tokens/attic-push-token` |
-
-## Generate SOPS Secrets
-
-Generate the Attic server JWT env value:
+As `root` (`su -`) on `yifuwuqi` from `/home/yi/the.files/nixos`:
 
 ```bash
-printf 'ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64="%s"\n' \
-  "$(openssl genrsa -traditional 4096 | base64 -w0)"
+bash secrets/scripts/ensure-hydra-keys.sh
 ```
 
-Edit the encrypted payload as `root` (`su -`, then `cd /home/yi/the.files/nixos`):
+The script is idempotent (preserves existing keys unless `--rotate` is passed), writes only the public key to `secrets/keys/nix-cache.pub`, and syncs `/persist/keys/sops/secrets.yaml`. Copy `secrets/secrets.yaml` to `/persist/keys/sops/secrets.yaml` on `yitaishi` before enabling `yi.services.hydra.builder.enable = true`.
 
-```bash
-sops secrets/secrets.yaml
-nix run .#secrets
-```
+## First Deploy & Verification
 
-Store the generated values as:
+1. Deploy `yirukou`, `yifuwuqi`, and `yitaishi`.
 
-```yaml
-tokens:
-    attic-server-jwt-env: |
-        ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64="..."
-```
+1. Verify services on `yifuwuqi`:
 
-## GitHub Runner Token
+   ```bash
+   systemctl status \
+     hydra-server hydra-evaluator hydra-queue-runner hydra-builder hydra-ws \
+     hydra-notify hydra-send-stats hydra-bootstrap-admin hydra-sync-jobsets \
+     harmonia hydra-cache-sync.timer postgresqlBackup-hydra.timer \
+     forgejo forgejo-runner-yifuwuqi
+   ```
 
-Create the runner registration token in GitHub:
+1. Verify both builders registered in the queue runner:
 
-1. Open the GitHub repository.
-1. Go to Settings -> Actions -> Runners.
-1. Select New self-hosted runner.
-1. Copy the registration token.
-1. Store it in SOPS as `tokens/github-runner-nixos`.
+   ```bash
+   curl -sf http://127.0.0.1:24206/status | jq '{machinesTotal: .queueRunner.machinesTotal, hosts: (.machines | keys)}'
+   ```
 
-This is only the runner registration token. It is not the same as the GitHub
-Actions repository secrets used by `trigger.yml`.
+1. Verify the signed cache endpoint:
 
-## First Deploy
+   ```bash
+   curl -sf https://nix-cache.aset.love/nix-cache-info
+   ```
 
-Deploy `yifuwuqi` and `yirukou` after SOPS contains at least:
+1. Push to `develop` (or run `.forgejo/workflows/ci.yml` via `workflow_dispatch`):
 
-- `tokens/github-runner-nixos`
-- `tokens/attic-server-jwt-env`
-- `tokens/forgejo-runner`
-
-Expected state after the first switch:
-
-- Forgejo starts.
-- Attic starts.
-- The GitHub runner starts.
-- Forgejo Actions may not be usable until the runner is registered.
-
-## Forgejo Bootstrap
-
-Open `forgejo.aset.love`.
-
-1. Create the first admin user.
-1. Create a read-only pull mirror from `https://github.com/categoricalcat/nixos`.
-1. Redeploy `yifuwuqi`.
-
-After the admin user exists, flip `service.DISABLE_REGISTRATION = true` in
-`modules/services/forgejo.nix` in a later config change.
-
-## Attic Bootstrap
-
-Run on `yifuwuqi` as `root` (`su -`) after `atticd` is running.
-
-> **Note:** `atticd-atticadm` runs as the `atticd` user via `systemd-run` and
-> cannot `cd` into restricted directories. Run from `/tmp` to avoid permission
-> errors. The `attic` CLI is not in system packages — use `nix shell` to get it.
-
-```bash
-su -
-cd /tmp
-nix shell github:zhaofengli/attic#attic-client
-admin_token=$(atticd-atticadm make-token --sub 'admin' --validity '10 years' --pull '*' --push '*' --create-cache '*' --configure-cache '*' --configure-cache-retention '*' --destroy-cache '*' | tr -d '\r')
-attic login yi http://127.0.0.1:24203 "$admin_token"
-attic cache create yi --public --priority 38
-attic cache info yi
-push_token=$(atticd-atticadm make-token --sub 'yi' --validity '10 years' --push 'yi' | tr -d '\r')
-```
-
-Then:
-
-1. Put `push_token` in SOPS as `tokens/attic-push-token`.
-1. Copy the public key from `attic cache info yi`.
-1. Replace the placeholder key in `modules/services/attic/client.nix`.
-1. Redeploy every host that should pull from `attic.aset.love/yi`.
-
-## Trigger Tokens
-
-Create a Forgejo access token from the Forgejo user settings. It needs repository
-API access to force mirror sync and read the mirrored branch. Add it to GitHub
-Actions repository secrets as `FORGEJO_TOKEN`.
-
-## Verification
-
-Check services on `yifuwuqi`:
-
-```bash
-systemctl status forgejo forgejo-runner-yifuwuqi atticd attic-closure-keeper.timer github-runner-nixos
-```
-
-Check the cache endpoint from a mesh host:
-
-```bash
-curl -I https://attic.aset.love/yi/nix-cache-info
-```
-
-Push test:
-
-1. Push to `develop`.
-1. GitHub Actions trigger passes.
-1. Forgejo mirror branch reaches the same commit SHA.
-1. Forgejo Actions builds all hosts.
-1. `attic cache info yi` shows objects.
-
-## Forking This Setup
-
-If you are adapting this repo for your own domains and secrets, replace every occurrence of:
-
-| What                 | Default                | Replace with                                     |
-| -------------------- | ---------------------- | ------------------------------------------------ |
-| Domain               | `aset.love`            | your domain                                      |
-| Attic cache name     | `yi`                   | your cache name                                  |
-| GitHub repo          | `categoricalcat/nixos` | your repo                                        |
-| Attic JWT key        | (generate)             | `openssl genrsa -traditional 4096 \| base64 -w0` |
-| Forgejo runner token | (fetch from UI)        | Forgejo Admin -> Actions -> Runners              |
-| GitHub runner token  | (fetch from UI)        | Settings → Actions → Runners                     |
-
-Search in these files for `aset.love`, `categoricalcat`, and `yi`:
-
-```bash
-grep -rn 'aset\.love\|categoricalcat' modules/ docs/ .github/ ci/
-```
+   - `Audit` runs `flake-checker` and `trivy fs`.
+   - `Hydra` triggers `nixos:develop`, awaits exact-SHA evaluation & builds, and prints the per-job table with `https://hydra.aset.love/build/<id>` links.
+   - `hydra-cache-sync.timer` indexes retained closures into `/var/lib/nix-cache/db.sqlite`.
+   - Manual `.forgejo/workflows/cd.yml` (`dry` / `switch` / `boot`) gates every host on Hydra + Ed25519-verified closures with zero compilation.
 
 ## Troubleshooting
 
-- Attic config check fails: ensure `services.atticd.settings.chunking` exists in
-  `modules/services/attic/server.nix`.
-- GitHub trigger cannot reach Forgejo: the runner must be on
-  `yifuwuqi`. The variables `FORGEJO_INTERNAL_URL`, and `GITHUB_REPO` are injected by running `setup-ci-env` in the workflow.
-  This script is generated by `modules/services/github-runner.nix` and adds
-  the correct values from the address registry to `$GITHUB_ENV`.
-- Cache pulls fail: the public key in `modules/services/attic/client.nix` may still be
-  the placeholder, or the client host may not have been redeployed.
+- **Missing jobs due to evaluator memory cap:** Check `https://hydra.aset.love/eval/<id>/errors`; `evaluator_workers * evaluator_max_memory_size` in `modules/services/hydra/coordinator.nix` (`2 * 4608 MiB = 9 GiB`) must stay within `hydra-evaluator.service`'s `MemoryHigh`/`MemoryMax` (`10G`/`12G`).
+- **Runner misses updated `hydra-bridge` CLI:** `forgejo-runner-yifuwuqi.service` sets `restartIfChanged = false` so self-deploys never kill in-flight CD jobs; run `systemctl restart forgejo-runner-yifuwuqi.service` as `root` when idle after `hydra-bridge` changes.
+- **Unindexed host store path returns `404`:** Expected — `harmonia` serves only CI-approved closures indexed into `/var/lib/nix-cache/db.sqlite` by `hydra-cache-sync.service`.

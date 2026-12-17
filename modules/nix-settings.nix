@@ -16,7 +16,6 @@ let
 in
 {
   imports = [
-    ./services/attic/client.nix
     ./services/hydra/cache-client.nix
   ];
 

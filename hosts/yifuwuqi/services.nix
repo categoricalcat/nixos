@@ -46,8 +46,6 @@ in
     ../../modules/services/firecrawl.nix
     ../../modules/services/opencode.nix
     ../../modules/services/dsh
-    ../../modules/services/attic/server.nix
-    ../../modules/services/attic/closure-keeper.nix
     ../../modules/services/hydra/coordinator.nix
     ../../modules/services/jellyfin.nix
     ../../modules/services/pinepods.nix
@@ -199,7 +197,8 @@ in
         ${addresses.services.postgresql.dataRoot} = "system";
         ${allAddresses.monitoring.dataRoot} = "system";
         ${config.virtualisation.containers.storage.rootful.settings.storage.graphroot} = "system";
-        "/var/lib/private/atticd" = "system";
+        "/var/lib/hydra" = "system";
+        "/var/lib/nix-cache" = "system";
         ${config.services.forgejo.stateDir} = "system";
       };
     };

@@ -32,13 +32,13 @@ Configured in `hosts/yichuang/configuration.nix`:
 
 - **OpenSSH Server**: Disabled (`services.openssh.enable = false`); WSL2 sessions attach directly from Windows.
 - **NFSv4.2 Client**: Mounts `/mnt/nfs/share` and `/mnt/nfs/the.files` from `yifuwuqi` (`100.69.0.6`) over Tailscale (requires WSL2 kernel 6.6+ and Windows Tailscale).
-- **Attic Cache Client**: Pre-configured to pull cached binary closures from `attic.aset.love/yi`.
+- **Signed Binary Cache Client**: Pre-configured to pull signed binary closures from `https://nix-cache.aset.love`.
 
 ______________________________________________________________________
 
-## 3. CI Matrix Build Target
+## 3. Hydra CI Build Target
 
-`yichuang` is included in the `.forgejo/workflows/ci.yml` build matrix, ensuring that the WSL2 system closure is continuously evaluated, built, and pushed to the Attic binary cache on every commit.
+`yichuang` is included in `hydraJobs` (`nixos-yichuang`), ensuring that the WSL2 system closure is continuously evaluated, built by Hydra, and published to the signed `nix-cache.aset.love` binary cache on every commit.
 
 ______________________________________________________________________
 

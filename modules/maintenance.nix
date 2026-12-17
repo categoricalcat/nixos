@@ -51,7 +51,6 @@ in
       podmanAutoUpdate = slot "*-*-* 03:30:00" "15m";
       containerPrune = slot "Mon *-*-* 04:00:00" "10m";
       recyclarr = slot "*-*-* 04:15:00" "5m";
-      atticGc = slot "*-*-* 04:30:00" "5m";
       fstrim = slot "Mon *-*-* 04:45:00" "10m";
       cveScan = slot "*-*-* 05,17:30:00" "15m";
       diskUsage = slot "*-*-* 06:15:00" "10m";

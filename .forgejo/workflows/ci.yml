@@ -79,8 +79,31 @@ jobs:
           rc=$?
           set -e
 
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$result" ]; then
-            jq -r '"## Hydra CI (`" + .decision.state + "`)\n\n- **Revision:** `" + .decision.rev + "`\n- **Evaluation:** " + .target_url + "\n- **Summary:** " + .decision.description + (if (.decision.failed | length) > 0 then "\n- **Failed:** `" + (.decision.failed | join("`, `")) + "`" else "" end) + (if (.decision.missing | length) > 0 then "\n- **Missing:** `" + (.decision.missing | join("`, `")) + "`" else "" end)' "$result" >>"$GITHUB_STEP_SUMMARY"
+          if [ -s "$result" ]; then
+            jq -r '
+              "Hydra CI (\(.decision.state)) — \(.decision.description)",
+              "Revision:   \(.decision.rev)",
+              "Evaluation: \(.target_url)",
+              "",
+              (.decision.builds | to_entries | sort_by(.key)[] |
+                (if .value.finished == 1 and .value.buildStatus == 0 then "  ✔"
+                 elif .value.finished == 1 then "  ✘"
+                 else "  …" end)
+                + " " + .key + "  https://hydra.aset.love/build/\(.value.id)"),
+              (if (.decision.missing | length) > 0 then
+                "", "Missing jobs: " + (.decision.missing | join(", "))
+               else empty end),
+              (if (.decision.mismatched | length) > 0 then
+                "", "Mismatched jobs: " + (.decision.mismatched | join(", "))
+               else empty end)
+            ' "$result"
+
+            while IFS=$'\t' read -r job build_id; do
+              [ -n "$build_id" ] || continue
+              echo "::group::Log: $job (https://hydra.aset.love/build/$build_id)"
+              curl -sS -m 15 "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}/build/${build_id}/log/raw" \
+                | tail -n 120 || echo "(build log unavailable)"
+              echo "::endgroup::"
+            done < <(jq -r '.decision.failed[] as $j | [$j, (.decision.builds[$j].id // "")] | @tsv' "$result")
           fi
-          cat "$result" >&2
           exit "$rc"

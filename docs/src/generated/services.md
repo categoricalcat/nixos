@@ -2,7 +2,6 @@
 
 | Host | Service | Domain | Port |
 | --- | --- | --- | --- |
-| yifuwuqi | attic | attic.aset.love | 24203 |
 | yifuwuqi | authelia | authelia.aset.love | 24140 |
 | yifuwuqi | bazarr | bazarr.aset.love | 24767 |
 | yifuwuqi | cockpit | cockpit.aset.love | 24091 |

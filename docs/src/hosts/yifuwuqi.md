@@ -84,8 +84,8 @@ ______________________________________________________________________
 ┌─────────────────────────────────────────────────────────────┐
 │                    yifuwuqi Data Storage                    │
 ├──────────────────────────────┬──────────────────────────────┤
-│ PostgreSQL 18 (Socket / VPN) │ databases: forgejo, atticd,  │
-│                              │ grafana                      │
+│ PostgreSQL 18 (Socket / VPN) │ databases: forgejo, grafana, │
+│                              │ authelia, hydra              │
 ├──────────────────────────────┼──────────────────────────────┤
 │ Valkey (Redis fork)          │ DB 1: SearXNG rate limiter   │
 ├──────────────────────────────┼──────────────────────────────┤
@@ -99,7 +99,7 @@ ______________________________________________________________________
 ### 3.1 PostgreSQL 18 Server
 
 - High-performance database server (`services.postgresql`) bound to unix socket and local/VPN networks.
-- Databases provisioned: `forgejo`, `atticd`, `grafana`. Superuser `yi` provisioned with full ownership.
+- Databases provisioned: `forgejo`, `grafana`, `authelia` (via `postgresql.nix`), plus `hydra` owned solely by `hydra-init`. Superuser `yi` provisioned with full ownership.
 
 ### 3.2 Valkey In-Memory Key-Value Store
 
@@ -118,15 +118,15 @@ ______________________________________________________________________
 
 ## 4. Binary Cache & CI/CD Pipeline
 
-### 4.1 Attic Binary Cache
+### 4.1 Hydra CI & Signed Binary Cache (`Harmonia`)
 
-- **Attic Server (`atticd`)**: Binds `127.0.0.1:24203` behind the local ingress (`attic.aset.love`), PostgreSQL backend, SOPS JWT authentication, chunk sizes 16KB–1MB (avg 256KB), daily garbage collection.
-- **Attic Closure-Keeper (`attic-closure-keeper.timer`)**: Runs every 15 minutes to guarantee all `-nixos-system-` closures are pinned and pushed.
+- **Hydra Coordinator (`hydra.aset.love`)**: Binds `127.0.0.1:24204` (UI/API behind Authelia on `yirukou`), `127.0.0.1:24207` (`hydra-ws` live logs), and `100.69.0.6:24205` (Tailscale gRPC queue runner authenticated with `tokens/hydra-builder`). Evaluates `main` and `develop` flake jobsets (`max_concurrent_evals = 1`, `evaluator_workers = 2`, `evaluator_max_memory_size = 4608`, `keepnr = 3`), dispatches builds across `yitaishi` (`speedFactor: 360`) and local `yifuwuqi` (`speedFactor: 240`), and backs up its PostgreSQL database via `postgresqlBackup-hydra.timer`.
+- **Isolated Harmonia Cache (`nix-cache.aset.love`)**: Binds `127.0.0.1:24209` behind `yifuwuqi` local ingress (read-only, LAN/tailnet-restricted). Serves only CI-approved closures indexed by `hydra-cache-sync.timer` into `/var/lib/nix-cache/db.sqlite` and signed with `keys/nix-cache-signing` (`secrets/keys/nix-cache.pub`).
 
 ### 4.2 Git Forge & Actions Runners
 
 - **Forgejo (`forgejo.aset.love`)**: Binds `127.0.0.1:24200` behind the local ingress, PostgreSQL backend, Git LFS, repository mirroring, Forgejo Actions enabled (12h task timeout).
-- **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Systemd sandbox is intentionally relaxed so builds can access `/nix/store` and mount namespaces. Automatically injects Attic push credentials.
+- **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Runs audits (`flake-checker`, `trivy`), Hydra trigger/wait (`hydra-bridge`), manual CD (`ci/deploy.sh`), and auto-maintenance (`bwrap` sandbox).
 - **GitHub Actions Runner**: Dedicated self-hosted runner targeting `categoricalcat/nixos` with `setup-ci-env` integration.
 - **Distributed Builder**: Pinned host keys in `secrets/keys.nix`, accepts up to 16 concurrent Nix build jobs.
 
@@ -231,7 +231,7 @@ ______________________________________________________________________
 - `hosts/yifuwuqi/networking/sysctl.nix`
 - `hosts/yifuwuqi/networking/interfaces/eno1.nix`
 - `hosts/yifuwuqi/networking/interfaces/enp4s0.nix`
-- `modules/services/attic/server.nix`
+- `modules/services/hydra/coordinator.nix`
 - `modules/services/forgejo.nix`
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sillytavern/`

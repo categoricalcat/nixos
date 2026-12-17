@@ -16,7 +16,7 @@ ______________________________________________________________________
 ┌─────────────────────────────────────────────────────────────┐
 │                 yifuwuqi (Primary Build Host)               │
 │  • Coordinates derivation evaluation & compilation          │
-│  • Pushes built closures to Attic binary cache              │
+│  • Publishes CI closures to signed Harmonia binary cache    │
 │  • Max parallel jobs: 16                                    │
 └──────────────┬──────────────────────────────▲───────────────┘
                │ offloads heavy derivations   │ returns built paths
@@ -74,14 +74,15 @@ Nix distributed builds authenticate over SSH using the dedicated `nix-builder` u
 
 ______________________________________________________________________
 
-## 3. Attic Binary Cache Integration
+## 3. Signed Binary Cache Integration (`Harmonia`)
 
-Every host in the gang automatically imports `modules/services/attic/client.nix` via `modules/nix-settings.nix`:
+Every host in the gang automatically imports `modules/services/hydra/cache-client.nix` via `modules/nix-settings.nix`:
 
-- **Substituter URL**: `https://attic.aset.love/yi` (atticd binds loopback behind the `yifuwuqi` local ingress; on-host clients use `http://127.0.0.1:24203/yi`)
-- **Pinned Public Key**: `yi:wLUC4OacKKUxGtnXwIxTFGBlLwvJ9IU4BNP5OBDQO60=`
+- **Substituter URL**: `https://nix-cache.aset.love` (`harmonia` binds loopback `127.0.0.1:24209` behind `yifuwuqi`'s local ingress; on-host CD uses `http://127.0.0.1:24209`)
+- **Pinned Public Key**: read from `secrets/keys/nix-cache.pub` (`nix-cache.aset.love-1:ASQpnHhaFT84+nTV8+GzC0siJwJCKWn07sXRcSyFYMM=`)
+- **Isolation**: `harmonia` reads `/var/lib/nix-cache/db.sqlite` (populated solely from retained Hydra evaluations by `hydra-cache-sync.timer`), never the host's `/nix/var/nix/db/db.sqlite`.
 
-When any machine activates a new system generation, pre-built store paths are substituted from Attic rather than re-compiled locally.
+When any machine activates a new system generation, pre-built store paths are substituted from `nix-cache.aset.love` rather than re-compiled locally.
 
 ______________________________________________________________________
 
@@ -129,8 +130,10 @@ ______________________________________________________________________
 - `modules/distributed-builds.nix`
 - `modules/services/ssh/default.nix`
 - `modules/services/ssh/known-hosts.nix`
-- `modules/services/attic/client.nix`
+- `modules/services/hydra/cache-client.nix`
+- `modules/services/hydra/coordinator.nix`
+- `modules/services/hydra/builder.nix`
 - `modules/addresses.nix`
 - `secrets/keys.nix`
+- `secrets/keys/nix-cache.pub`
 - `nix/devshell.nix`
-- `ci/build.sh`
