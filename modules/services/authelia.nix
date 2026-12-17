@@ -77,7 +77,7 @@ in
         file = {
           path = config.sops.templates."authelia-users.yml".path;
           # Hashes arrive pre-hashed from sops (password_change is disabled
-          # below, so Authelia never hashes itself); this pins the fleet's
+          # below, so Authelia never hashes itself); this pins the gang's
           # canonical Argon2id policy — m=64 MiB, t=3, p=4 — so any future
           # hashing path and the runbook agree. Schema-checked against
           # authelia 4.39.28 via validate-config (plan Stage 6a).

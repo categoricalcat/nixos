@@ -16,7 +16,7 @@ in
 {
   baseline = lib.mapAttrsToList (
     name: cfg:
-    contract "fleet-baseline" name (
+    contract "gang-baseline" name (
       !cfg.config.security.sudo.enable
     ) "security.sudo.enable must be false"
   ) self.nixosConfigurations;

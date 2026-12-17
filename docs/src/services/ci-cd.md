@@ -119,6 +119,10 @@ The automated gang deployment pipeline runs via `deploy-rs` on Forgejo Actions u
 - **`switch` / `boot`**: Substitutes both `deploy-<host>` wrapper and `nixos-<host>` toplevel with builds disabled, activates via `deploy --skip-checks --no-progress` (`magicRollback` enabled), and pushes the `.drv` closure so `vulnix` sees nixpkgs patch metadata.
 - **Generation Sync**: deploy-rs registers the raw toplevel in `/nix/var/nix/profiles/system` and keeps `activatable-*` wrappers in `/nix/var/nix/profiles/deploy-rs` (avoiding Lanzaboote's `system-*-link` enumeration).
 
+### 5.3 Accepted cutover (`f425dcb`, 2026-12-17)
+
+Hydra eval 9 on `nixos:develop` recorded 57 jobs for `27.05.20261216.23bf328`. The CD job then passed `yitaishi`, `yirukou`, and `yifuwuqi` through the signed-cache gate. Those three hosts are booted on that generation. The runner uses `hydra-bridge` `qiqz1j74` with `HYDRA_WS_INTERNAL_URL`, and `yitaishi`'s builder is the patched `hydra-builder` `k97w9wwc`.
+
 ______________________________________________________________________
 
 ## 6. Key Source Files

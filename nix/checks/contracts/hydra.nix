@@ -1,5 +1,5 @@
 # Hydra CI and isolated Harmonia cache contracts (Phase 3.1):
-# - Active fleet ingress: hydra.aset.love (Authelia-gated + /ws live logs) and
+# - Active gang ingress: hydra.aset.love (Authelia-gated + /ws live logs) and
 #   nix-cache.aset.love (restricted read-only cache) come from the registry,
 #   and `hydra` stays out of `postgresql.ensureDatabases` (hydra-init owns DB).
 # - Enabled extendModules probes on yifuwuqi, yitaishi, and yixiaoqing verify
@@ -143,7 +143,7 @@ let
             * (h.evaluatorSettings.evaluator_max_memory_size or 4096)
           ) < 8192
         )
-        "hydra-evaluator memory budget (evaluator_workers * evaluator_max_memory_size) must be >= 8192 MiB for full fleet eval"
+        "hydra-evaluator memory budget (evaluator_workers * evaluator_max_memory_size) must be >= 8192 MiB for full gang eval"
     ++ lib.optional (
       (c.systemd.services.hydra-evaluator.serviceConfig.MemoryMax or null) != "12G"
     ) "hydra-evaluator must set MemoryMax"
@@ -296,7 +296,7 @@ let
         "ci/auto-maintenance.sh must retain Git-free archive, nix-fast-build sandbox verify, and protected_paths guard";
 in
 [
-  (contractIssues "hydra-ingress" "fleet" ingressIssues)
+  (contractIssues "hydra-ingress" "gang" ingressIssues)
   (contractIssues "hydra-coordinator" "yifuwuqi" coordinatorIssues)
   (contractIssues "hydra-builder" "yitaishi" builderIssues)
   (contractIssues "nix-cache-client" "yixiaoqing" clientTrustIssues)

@@ -24,7 +24,7 @@ Status: **research complete** for both hosts, mechanism by mechanism. The migrat
 
 Verified from adapted JSON on 2.11.9: `forward_auth` < `handle`/`handle_path` < `respond` < `reverse_proxy` < `file_server`; `request_body` sits before `reverse_proxy`. Consequences:
 
-- A bare `respond @x 403` written after a `handle` still runs after it; any `handle` route that matches bypasses the check. Runtime proof: the draft ingress shape answered `Host: attic.test` with the catch-all 404 before `reverse_proxy @attic`; the DoH `handle /dns-query*` bypassed `lan_only`; the DDR `respond @ddr 403` was dead.
+- A bare `respond @x 403` written after a `handle` still runs after it; any `handle` route that matches bypasses the check. Runtime proof: the draft ingress shape answered `Host: app.test` with the catch-all 404 before `reverse_proxy @app`; the DoH `handle /dns-query*` bypassed `lan_only`; the DDR `respond @ddr 403` was dead.
 - Use `route { … }` wherever nginx order matters (access → auth → content). Inside `route`, order is literal and `handle` works inside it (verified). This is now the pattern in the plan's Phase 1 example.
 - Docs: directives "sorted according to a specific default directive order unless in a `route` block".
 
@@ -222,7 +222,7 @@ Not `https://<lan>:24120`: the IP becomes a Host matcher, the listener binds all
 
 ### Host routing and ordering
 
-- The draft puts `@name host <domain>` + site-level `reverse_proxy @name` after a no-matcher `handle { respond 404 }`; the handle group runs first → **every app request 404s** (runtime: `Host: attic.test` → CATCHALL). Fix: one `handle @name { … reverse_proxy … }` per app (handle group, ordered), catch-all last; or wrap the site in `route`.
+- The draft puts `@name host <domain>` + site-level `reverse_proxy @name` after a no-matcher `handle { respond 404 }`; the handle group runs first → **every app request 404s** (runtime: `Host: app.test` → CATCHALL). Fix: one `handle @name { … reverse_proxy … }` per app (handle group, ordered), catch-all last; or wrap the site in `route`.
 - Or per-app site blocks with app SNI — only if yirukou sends SNI = app domain (`tls_server_name {host}`) and strict_sni_host passes. This is the plan's open SNI-vs-path question.
 
 ### Machine paths

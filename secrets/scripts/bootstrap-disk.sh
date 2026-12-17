@@ -77,7 +77,7 @@ mkfs.vfat -F 32 -n BOOT "$boot_part"
 # LUKS2 profile (plan Stage 6b): aes-xts-plain64 512-bit keys (256-bit
 # security + AES-XTS two-key split), sha512 PBKDF digest, argon2id with
 # 1 GiB memory and 4 lanes — the low end of the OWASP recommendation, still
-# seconds on this fleet's hardware. The passphrase is read once, piped to
+# seconds on this gang's hardware. The passphrase is read once, piped to
 # both luksFormat/open calls without a trailing newline so format and open
 # see identical key material, and unset immediately after.
 root_src="$root_part"

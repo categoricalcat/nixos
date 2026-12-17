@@ -1,5 +1,5 @@
 # Opt-in client trust for yifuwuqi's signed Harmonia CI cache (`nix-cache.aset.love`).
-# Rolled out one host at a time alongside Attic until Phase 5 cutover.
+# Rolled out one host at a time until Phase 5 cutover.
 {
   allAddresses,
   config,

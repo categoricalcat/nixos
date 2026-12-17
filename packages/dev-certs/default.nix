@@ -42,7 +42,7 @@ symlinkJoin {
         openssh # certs_push's transport
         shadow # groupadd on the peer, via certs_push
       ];
-      # push.sh needs the shared copy helper and the fleet's sshd port, which
+      # push.sh needs the shared copy helper and the gang's sshd port, which
       # comes from the registry rather than a literal.
       text = ''
         SSH_PORT="${sshPort}"

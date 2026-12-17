@@ -166,7 +166,7 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 
 #### Known limitations
 
-- **Session cookie reaches exempt backends.** `authelia_session` is scoped to `aset.love`, so Jellyfin, Pinepods and Attic receive it. A compromised exempt backend could replay it against gated services, including OpenCode, which the ingress authenticates. Stripping it at the edge needs a `map` over `$http_cookie` and a runtime test.
+- **Session cookie reaches exempt backends.** `authelia_session` is scoped to `aset.love`, so Jellyfin and Pinepods receive it. A compromised exempt backend could replay it against gated services, including OpenCode, which the ingress authenticates. Stripping it at the edge needs a `map` over `$http_cookie` and a runtime test.
 - **Loopback is trusted on `yifuwuqi`.** Any local process can drive the backends without a login (\*arr, Bazarr, slskd, qBittorrent, SillyTavern, Homepage, SearXNG) and can claim any Grafana user. Containers reach SearXNG (read-only, gated at the edge) and, through gluetun's shared namespace only, an unauthenticated Lidarr.
 - **SearXNG stays reachable from every container subnet.** Firecrawl has no fixed address, so narrowing that rule needs the gluetun-style fixed network. Accepted: the endpoint is read-only and the browser path is gated.
 - **Tailnet listeners bypass the gate.** `yitaishi`'s `sd-cpp` (`11437`) and `llama-cpp` (`11436`) answer every tailnet peer.

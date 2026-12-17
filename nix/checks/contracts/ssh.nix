@@ -86,7 +86,7 @@ in
     let
       expected = lib.attrNames addresses.hosts;
     in
-    contract "sshd-gate-coverage" "fleet" (
+    contract "sshd-gate-coverage" "gang" (
       gateHosts == expected
     ) "hosts running the ai gate ${toString gateHosts} != registry hosts ${toString expected}";
 }

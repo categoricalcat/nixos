@@ -48,7 +48,7 @@ let
       sshPubToAge
     ]
   );
-  # secrets/keys.nix owns who may touch the fleet ciphertext; the two
+  # secrets/keys.nix owns who may touch the gang ciphertext; the two
   # host-scoped scripts below get the registry's answers baked ahead of
   # their bodies, the same way the mTLS commands get theirs.
   registry = import ./keys.nix;
@@ -59,7 +59,7 @@ let
       text = constants + builtins.readFile (./scripts + "/${name}.sh");
     };
   # CI deploy key: mint/rotate only on the forgejo-runner host — sops set
-  # there must decrypt the fleet ciphertext.
+  # there must decrypt the gang ciphertext.
   ensureCiKey =
     constantApp "ensure-ci-key"
       ''
@@ -86,10 +86,10 @@ let
         sops
         util-linux
       ];
-  # Ciphertext sync: only fleet-cipher hosts take the repo secrets.yaml
+  # Ciphertext sync: only gang-cipher hosts take the repo secrets.yaml
   # into /persist; the other hosts keep their locally minted ciphertext.
   syncSecrets = constantApp "sync-secrets" ''
-    FLEET_CIPHER_HOSTS="${lib.concatStringsSep " " registry.fleetCipherHosts}"
+    GANG_CIPHER_HOSTS="${lib.concatStringsSep " " registry.gangCipherHosts}"
   '' baseInputs;
   steps =
     map (name: app name baseInputs) [
@@ -114,7 +114,7 @@ let
       monitoring.proxyHost
     ]
   );
-  # mkSsh pins one listen port fleet-wide.
+  # mkSsh pins one listen port gang-wide.
   mtlsSshPort = toString hosts.${monitoring.proxyHost}.ssh.listenPort;
   # The one host allowed to mint the CA, so a peer cannot fork the trust anchor.
   mtlsCaHost = monitoring.centralHost;

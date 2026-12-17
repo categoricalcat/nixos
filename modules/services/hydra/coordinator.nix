@@ -53,12 +53,12 @@ in
       repoOwner = lib.mkOption {
         type = lib.types.singleLineStr;
         default = "yi";
-        description = "Forgejo repository owner for the fleet flake.";
+        description = "Forgejo repository owner for the gang flake.";
       };
       repoName = lib.mkOption {
         type = lib.types.singleLineStr;
         default = "nixos";
-        description = "Forgejo repository name for the fleet flake.";
+        description = "Forgejo repository name for the gang flake.";
       };
       keepNr = lib.mkOption {
         type = lib.types.ints.positive;

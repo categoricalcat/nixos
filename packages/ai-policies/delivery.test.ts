@@ -172,7 +172,7 @@ function rendered(profile: string) {
   return new Map(Object.entries(paths).map(([key, path]) => [key, read(path)]));
 }
 
-test("the full managed fleet, including standalone", () => {
+test("the full managed gang, including standalone", () => {
   const hosts = ["yifuwuqi", "yitaishi", "yixiaoqing", "yichuang"];
   assert.deepEqual(
     new Set(Object.keys(profiles)),

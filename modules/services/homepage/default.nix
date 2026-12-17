@@ -50,7 +50,7 @@ let
       description = "System console";
       icon = "cockpit-light.png";
     };
-    docs.description = "Fleet docs";
+    docs.description = "Gang docs";
     dsh.description = "Agent workspace";
     forgejo.description = "Git forge";
     goaccess.description = "Web analytics";

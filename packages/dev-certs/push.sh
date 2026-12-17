@@ -19,7 +19,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 # SSH_PORT and lib.sh are prepended by default.nix: a store path cannot locate
-# its siblings, and the fleet's sshd port comes from the registry.
+# its siblings, and the gang's sshd port comes from the registry.
 d=/persist/keys/dev
 certs_push "$SSH_PORT" "$d" 0755 root 0644 root "$@" -- ca.pem cert.pem chrome.json
 certs_push "$SSH_PORT" "$d" 0755 root 0640 devcert "$@" -- key.pem

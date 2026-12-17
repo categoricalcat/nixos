@@ -21,7 +21,7 @@ if [ -s secrets/keys/ci-deploy.pub ]; then
   is_registered=true
 fi
 
-# Minting or rotating writes the fleet ciphertext, so it may only happen
+# Minting or rotating writes the gang ciphertext, so it may only happen
 # on the runner host: sops set must decrypt the file there, and the
 # keypair belongs to forgejo-runner (imported only on CI_HOST).
 if [ "$hostname" != "$CI_HOST" ] && { [ "$rotate" = "true" ] || [ "$is_registered" = "false" ]; }; then

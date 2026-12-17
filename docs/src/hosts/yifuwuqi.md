@@ -8,7 +8,7 @@ ______________________________________________________________________
 
 | Component               | Specification                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------- |
-| **Role**                | Central Application Server, Attic Cache, DB, Monitoring, AI, Media                        |
+| **Role**                | Central Application Server, DB, Monitoring, AI, Media                                     |
 | **Architecture**        | `x86_64-linux` (AMD APU Platform)                                                         |
 | **GPU / Acceleration**  | AMD Radeon 680M Integrated Graphics (~9.6 GB UMA shared memory)                           |
 | **Kernel & Boot**       | Linux kernel with `sd_mod`, `amdgpu`, `nft_masq`; systemd-boot (limit 15)                 |
@@ -203,7 +203,7 @@ ______________________________________________________________________
 - **Service Sandboxing**: Loki, Vector, opencode, dsh, SillyTavern, Seerr,
   `llama-cpp`, and `llama-cpp-idle-unload` adopt the `systemdHardening`
   baseline from `modules/hardening.nix`, whose per-unit exception inventory
-  the `hardening-baseline` contract (`nix/checks/contracts/fleet.nix`) enforces; Cockpit is
+  the `hardening-baseline` contract (`nix/checks/contracts/gang.nix`) enforces; Cockpit is
   exempt and carries a partial set. PostgreSQL, Loki, and
   `llama-cpp-idle-unload` add loopback `IPAddressAllow`. Documented
   exceptions: Loki keeps `AF_NETLINK`

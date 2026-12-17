@@ -34,7 +34,7 @@ then the owner and group re-applied on arrival (`devcert` / `0640` for
 `key.pem`, the rest `0644 root:root`), creating the group where the declaring
 generation has not been deployed yet. The script text is `printf %q`-quoted and
 the arrival step prints a sentinel the caller checks, so a push that never ran
-fails instead of reporting success. It dials the fleet's sshd port from the
+fails instead of reporting success. It dials the gang's sshd port from the
 registry (`24212`), not 22, and needs root to hold an SSH identity for the peer
 — check with `ssh -p 24212 root@yitaishi true` first.
 

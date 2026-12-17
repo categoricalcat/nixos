@@ -22,7 +22,7 @@ certs_leaf_ext() {
 # shell, which splits it again; an unquoted script would reach the peer as
 # `bash -c set`, run nothing, and still exit 0. `%q` makes the script a single
 # word so `bash -c` receives all of it. `-T` suppresses the "Pseudo-terminal
-# will not be allocated" notice the fleet's `RequestTTY yes` prints otherwise,
+# will not be allocated" notice the gang's `RequestTTY yes` prints otherwise,
 # and ConnectTimeout keeps an absent peer from stalling the routine lane.
 certs_run() {
   local port=$1 host=$2 script=$3 quoted

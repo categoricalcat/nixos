@@ -11,9 +11,9 @@
     "hmac-sha2-512-etm@openssh.com"
     "hmac-sha2-256-etm@openssh.com"
   ];
-  # Stage 4e: fleet sshd offers only the PQ host key; the classical host key
+  # Stage 4e: gang sshd offers only the PQ host key; the classical host key
   # file stays loaded for rollback but is never negotiated. User-key
-  # acceptance keeps the dual-acceptance order below — the fleet still
+  # acceptance keeps the dual-acceptance order below — the gang still
   # authenticates with classical ed25519 user keys (mesh, forges), and the
   # client side still meets classical-only hosts.
   hostSignatureAlgorithms = [

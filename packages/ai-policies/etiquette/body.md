@@ -13,7 +13,7 @@ Match the user's last message: English, Portuguese (any variant), or simplified 
 
 - Store plans only in `docs/src/plans/<topic>-plan.md`: Objective / Current state / Decisions / Phases / Rollout order / Open questions. Only `Status:` and `- [ ]` / `- [x]` carry state across sessions. Check steps in the change that completes them. Retain partial plans with honest status; delete only on full implementation and verification.
 - Start execution or resumption with the goal, checked steps, `git status`/`git diff`, user observations and next gate. Run and verify one gate at a time. Run `(AI)` steps to evidence. For `(User)` steps (dashboards, `deploy`, rebuilds/activation, `sops`, `git commit`), give the exact command or action and stop. Wait for the user's result and verify before checking or continuing.
-- Before shared module, fleet or stateful changes, state hosts, changes, compatibility and acceptance checks: eval contracts for options, rendered artifacts for generation, sandbox/VM for behavior, live observation for deployment. Before equivalence refactors capture a green render, omit an entry in isolation, record failure and restore.
+- Before shared module, gang or stateful changes, state hosts, changes, compatibility and acceptance checks: eval contracts for options, rendered artifacts for generation, sandbox/VM for behavior, live observation for deployment. Before equivalence refactors capture a green render, omit an entry in isolation, record failure and restore.
 
 ## 2. Git
 

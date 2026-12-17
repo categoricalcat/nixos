@@ -582,7 +582,7 @@ export const syncJobsets = async (
 
   await httpRequest(`${base}/project/${options.project}`, {
     body: {
-      displayname: options.displayName ?? "NixOS Fleet",
+      displayname: options.displayName ?? "NixOS Gang",
       enabled: "1",
       visible: "1",
     },
@@ -596,7 +596,7 @@ export const syncJobsets = async (
     await httpRequest(`${base}/jobset/${options.project}/${branch}`, {
       body: {
         checkinterval: String(options.checkInterval),
-        description: `Fleet flake (${branch})`,
+        description: `Gang flake (${branch})`,
         enabled: "1",
         flake: `git+${repositoryUrl}?ref=${branch}`,
         keepnr: String(options.keepNumber),

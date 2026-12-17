@@ -347,7 +347,7 @@ the peer's login shell re-split them, so an unquoted script would arrive as
 `bash -c set` and run nothing while exiting `0` — and the arrival step ends by
 printing a sentinel, which the caller requires. A push that never ran the
 script therefore fails loudly instead of passing for delivery. `-T` is passed
-so the fleet's `RequestTTY yes` does not print a pseudo-terminal notice on
+so the gang's `RequestTTY yes` does not print a pseudo-terminal notice on
 every call.
 
 `mtls-pki-rotate [host]` re-signs one pair (`yifuwuqi` by default on the CA

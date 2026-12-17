@@ -18,7 +18,7 @@ let
 in
 {
   # One account per container (policy: 330-399 pins, one principal per ID; see
-  # nix/checks/contracts/fleet.nix); pinepods itself keeps the shared media group for the
+  # nix/checks/contracts/gang.nix); pinepods itself keeps the shared media group for the
   # downloads volume.
   users = {
     groups = {

@@ -263,7 +263,7 @@
           ++ (builtins.attrValues wrappers.tools)
           ++ [
             nixosRebuildWrapper
-            # Fleet maintenance helper: drives `nix`/`nh` on the repo, so it follows
+            # Gang maintenance helper: drives `nix`/`nh` on the repo, so it follows
             # the rest of the dev tooling into the devshell.
             (pkgs.writeShellApplication {
               name = "nix-sanity";

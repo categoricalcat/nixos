@@ -1,5 +1,5 @@
 # Disposable VM compatibility test for Hydra CI (Phase 2 steps 1–3):
-# - Fleet Nix 2.35.6 (`pkgs.nix`), locked flakes, PostgreSQL socket init +
+# - Gang Nix 2.35.6 (`pkgs.nix`), locked flakes, PostgreSQL socket init +
 #   restart (`hydra-init` as sole DB owner; no `pgDatabases`/`ensureDatabases`).
 # - Local (`coordinator`) + remote (`builder`) gRPC builds, KVM routing, and
 #   no recursive offloading when `nix.distributedBuilds` is enabled on host.

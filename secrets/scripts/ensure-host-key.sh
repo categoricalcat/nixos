@@ -11,7 +11,7 @@ key_dir="$(dirname "$key_path")"
 
 mkdir -p "$key_dir"
 if [ ! -f "$key_path" ]; then
-  # Only the classical fleet key has a first-boot /etc/ssh twin to migrate;
+  # Only the classical gang key has a first-boot /etc/ssh twin to migrate;
   # PQ keys have no legacy source and are always minted fresh.
   if [ "$key_type" = "ed25519" ] && [ -f "/etc/ssh/ssh_host_ed25519_key" ]; then
     echo "-> Migrating existing Host Key from /etc/ssh..."

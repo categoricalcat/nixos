@@ -14,7 +14,7 @@ The workflow runs manually or at 05:30 and 17:30 UTC (02:30 and 14:30 in
 ## Security & Isolation
 
 `forgejo-runner-yifuwuqi.service` runs as `nix-builder:nogroup`, which owns the
-gang deploy key (`/var/lib/nix-builder/.ssh/id_ed25519`), pushes to Attic, and
+gang deploy key (`/var/lib/nix-builder/.ssh/id_ed25519`), pushes to the signed cache, and
 is a `nix-daemon` `trusted-user`. `ci/auto-maintenance.sh` keeps every untrusted
 step away from that identity:
 

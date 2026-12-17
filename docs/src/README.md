@@ -31,7 +31,7 @@ flowchart TD
     yitaishi <-. "Lan Mouse KVM (tailnet)" .-> yixiaoqing
     yixiaoqing ~~~ yichuang
     yixiaoqing -. "full-tunnel exit via yirukou (tailnet)" .-> yirukou
-    yichuang -. "CI matrix target · Attic client (tailnet)" .-> yifuwuqi
+    yichuang -. "CI matrix target (tailnet)" .-> yifuwuqi
 ```
 
 Roles and per-host hardware detail live on each host's page under **Gang Hosts**; the address table below is generated from the registry (`modules/addresses.nix`) and cannot drift from it.

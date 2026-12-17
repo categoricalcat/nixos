@@ -23,7 +23,7 @@ let
     lines = text: map (l: lib.concatStrings (lib.match " *(.*)" l)) (lib.splitString "\n" text);
   };
 
-  fleet = import ./fleet.nix args;
+  gang = import ./gang.nix args;
   hardening = import ./hardening.nix args;
   ssh = import ./ssh.nix args;
   crypto = import ./crypto.nix args;
@@ -32,14 +32,14 @@ let
 
   # This order determines both the first evaluation failure and the build log.
   contractResults =
-    fleet.baseline
+    gang.baseline
     ++ ssh.hardening
-    ++ fleet.containerIdentity
-    ++ fleet.containerRestartPolicy
+    ++ gang.containerIdentity
+    ++ gang.containerRestartPolicy
     ++ hardening.baseline
     ++ hardening.completeness
     ++ hardening.bindPathsUnique
-    ++ fleet.deployRegistry
+    ++ gang.deployRegistry
     ++ crypto.ssh
     ++ crypto.tls
     ++ crypto.lan
@@ -55,7 +55,7 @@ let
       ingress.authGate
       ingress.vhostNaming
       networking.edgeNoTcp
-      fleet.deploySshPort
+      gang.deploySshPort
       networking.resolverPath
       networking.listenerExposure
     ];

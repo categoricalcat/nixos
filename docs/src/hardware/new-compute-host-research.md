@@ -23,8 +23,7 @@ and records their replacement limits.
 - **Put Minecraft and 24/7 Gemma on the new Zen 4 box, not just `workd`.** If
   only `workd` moves and Minecraft stays on `yifuwuqi`, Minecraft still shares a
   Zen 3+ CPU, 19.3 GiB of RAM, and the 86%-full QLC drive with CI
-  (`nix-eval-jobs`, evening fallback builds when `yitaishi` is off), `atticd`
-  (9.7 threads, 95% NVMe busy), and media writes. Moving Minecraft and Gemma to
+  (`nix-eval-jobs`, evening fallback builds when `yitaishi` is off) and media writes. Moving Minecraft and Gemma to
   a dedicated 32 GB Zen 4 mini PC (`remoteBuilder = false`) isolates them from
   every build and heavy-write workload.
 - **For AI capability, +32 GB on `yitaishi` (~R$ 4.240–4.277) beats every mini
@@ -111,17 +110,16 @@ compilations and game sessions are bursty. One-minute windows over the last
 Peak memory and peak 1-minute CPU thread use by process group from Nov 4 to
 Nov 16, on a 16-thread CPU (**Observed**):
 
-| Process group                                                                                    | Memory peak (RSS + swap) | 1m CPU peak      | When                            |
-| ------------------------------------------------------------------------------------------------ | ------------------------ | ---------------- | ------------------------------- |
-| Node.js (`MainThread`): `workd` dev servers, editor/agent tooling, SillyTavern                   | 18.4 GiB                 | 12.9 threads     | Weekdays, 09:00–16:00 local     |
-| `rustc` (Rust compilations)                                                                      | 4.7 GiB (resident)       | 14.8 threads     | Dev and build bursts            |
-| `nix-eval-jobs` (CI evaluation)                                                                  | 13.6 GiB                 | —                | CI runs                         |
-| `zstd` (Minecraft world backup)                                                                  | 11.9 GiB                 | 7.7 threads      | During world backups            |
-| Minecraft JVM (`java` / `.java-wrapped`)                                                         | 9.5 GiB                  | 12.5 threads     | ~3 hours/day resident           |
-| `nix` / `cc1plus` / `next-build` / `bun` / `python3.14`                                          | up to 8.7 GiB            | 3.4–12.1 threads | Compilations and builds         |
-| `atticd` / `attic` (binary cache server and store push)                                          | 6.9 GiB (resident)       | 9.7 threads      | Post-build cache uploads        |
-| Gemma 4 12B (`llama-server`)                                                                     | 6.7 GiB                  | —                | 887 minutes resident in 12 days |
-| System services and containers: Arr, Jellyfin, PostgreSQL, monitoring, Forgejo, Attic, Firecrawl | 4.6 GiB together         | low steady       | 24/7 (Arr/media is ~1.5 GiB)    |
+| Process group                                                                             | Memory peak (RSS + swap) | 1m CPU peak      | When                            |
+| ----------------------------------------------------------------------------------------- | ------------------------ | ---------------- | ------------------------------- |
+| Node.js (`MainThread`): `workd` dev servers, editor/agent tooling, SillyTavern            | 18.4 GiB                 | 12.9 threads     | Weekdays, 09:00–16:00 local     |
+| `rustc` (Rust compilations)                                                               | 4.7 GiB (resident)       | 14.8 threads     | Dev and build bursts            |
+| `nix-eval-jobs` (CI evaluation)                                                           | 13.6 GiB                 | —                | CI runs                         |
+| `zstd` (Minecraft world backup)                                                           | 11.9 GiB                 | 7.7 threads      | During world backups            |
+| Minecraft JVM (`java` / `.java-wrapped`)                                                  | 9.5 GiB                  | 12.5 threads     | ~3 hours/day resident           |
+| `nix` / `cc1plus` / `next-build` / `bun` / `python3.14`                                   | up to 8.7 GiB            | 3.4–12.1 threads | Compilations and builds         |
+| Gemma 4 12B (`llama-server`)                                                              | 6.7 GiB                  | —                | 887 minutes resident in 12 days |
+| System services and containers: Arr, Jellyfin, PostgreSQL, monitoring, Forgejo, Firecrawl | 4.6 GiB together         | low steady       | 24/7 (Arr/media is ~1.5 GiB)    |
 
 Disk and network (**Observed**):
 
@@ -131,7 +129,7 @@ Disk and network (**Observed**):
   full shrinks its write cache.
 - `eno1` and `enp4s0` negotiate 100 Mb/s. Both ran at 1 Gb/s within the last
   30 days, and `eno1` received up to 85 MB/s (5-minute average) in that time.
-  This regression throttles Jellyfin, Attic substitution, and remote builds.
+  This regression throttles Jellyfin and remote builds.
 
 ### `yitaishi`
 
@@ -178,22 +176,22 @@ flush region/LOD data to disk. On `yifuwuqi`, three non-memory bottlenecks hit
 it even if RAM is upgraded to 64 GB:
 
 1. **CPU runqueue and TDP contention:** `rustc` (14.8 threads), Node.js
-   `MainThread` (12.9 threads), `python3.14` (12.1 threads), and `atticd`
-   (9.7 threads) contend directly with Minecraft's 12.5-thread peaks on an
-   8-core/16-thread 45 W mini PC, producing up to 97.4% 1-minute CPU wait.
-1. **QLC SSD write stalls:** at 86% fill, 41–85 MiB/s of `rustc`, `nix-daemon`,
-   or `atticd` writes push `nvme0n1` to 95–100% busy and 445 ms average write
-   latency, stalling world saves and chunk loads.
+   `MainThread` (12.9 threads), and `python3.14` (12.1 threads) contend
+   directly with Minecraft's 12.5-thread peaks on an 8-core/16-thread 45 W
+   mini PC, producing up to 97.4% 1-minute CPU wait.
+1. **QLC SSD write stalls:** at 86% fill, 41–85 MiB/s of `rustc` or
+   `nix-daemon` writes push `nvme0n1` to 95–100% busy and 445 ms average
+   write latency, stalling world saves and chunk loads.
 1. **Nighttime builder fallback:** `yitaishi` is off overnight, so evening CI or
    laptop builds land on `yifuwuqi` during Minecraft play hours.
 
 Once a second 32 GB Zen 4 mini PC is added, **moving Minecraft + 24/7 Gemma to
 the new box beats moving only `workd` and leaving Minecraft on `yifuwuqi`**:
 
-| Split                                                             | Minecraft CPU & SSD                                                                      | Minecraft isolation                                                        | Remaining pressure on `yifuwuqi` (24 GB)                                                              |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Recommended:** Minecraft + Gemma on new Zen 4 box               | Faster Zen 4 IPC; disk \<10% used (avoids QLC full-drive cliff); ~18 GiB peak in ~29 GiB | Complete: `remoteBuilder = false`, no `workd`, no CI, no `atticd`/torrents | Daytime `workd` (18.4 GiB) + CI (13.6 GiB) still exceed 19.3 GiB unless `workd` moves or RAM is added |
-| Alternative: `workd` + builds on new box; Minecraft on `yifuwuqi` | Older Zen 3+; stays on 86%-full QLC SSD (445 ms stalls); 4.6 + 9.5 + 6.7 GiB > 19.3 GiB  | Partial: still shares `yifuwuqi` with `atticd`, CI runners, and torrents   | Daytime `workd` leaves, but evening `atticd`/CI/torrent bursts still hit Minecraft                    |
+| Split                                                             | Minecraft CPU & SSD                                                                      | Minecraft isolation                                               | Remaining pressure on `yifuwuqi` (24 GB)                                                              |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Recommended:** Minecraft + Gemma on new Zen 4 box               | Faster Zen 4 IPC; disk \<10% used (avoids QLC full-drive cliff); ~18 GiB peak in ~29 GiB | Complete: `remoteBuilder = false`, no `workd`, no CI, no torrents | Daytime `workd` (18.4 GiB) + CI (13.6 GiB) still exceed 19.3 GiB unless `workd` moves or RAM is added |
+| Alternative: `workd` + builds on new box; Minecraft on `yifuwuqi` | Older Zen 3+; stays on 86%-full QLC SSD (445 ms stalls); 4.6 + 9.5 + 6.7 GiB > 19.3 GiB  | Partial: still shares `yifuwuqi` with CI runners and torrents     | Daytime `workd` leaves, but evening CI/torrent bursts still hit Minecraft                             |
 
 ## Free fixes before buying
 
@@ -205,8 +203,7 @@ the new box beats moving only `workd` and leaving Minecraft on `yifuwuqi`**:
 1. Cap `nix-eval-jobs` in `ci/build.sh` (for example `--workers 1` and a lower
    `--max-memory-size` than the 4 GiB/worker default) and set explicit
    `nix.settings.cores` / lower `CPUWeight` and `IOWeight` on
-   `nix-daemon.service`, `forgejo-runner-yifuwuqi.service`, and
-   `atticd.service`.
+   `nix-daemon.service` and `forgejo-runner-yifuwuqi.service`.
 
 ## Options
 
@@ -285,7 +282,7 @@ DDR5-5600 SO-DIMMs (expandable to 64 GB), and dual M.2 2280 PCIe 4.0 x4 slots:
   media disk usage is currently flat.
 - **C and D (`yifuwuqi` RAM without a new host, R$ 6.998 / R$ 11.238–11.275):**
   solve `yifuwuqi` memory exhaustion, but leave Minecraft exposed to `rustc`,
-  `workd`, `atticd`, nighttime fallback builds, and QLC write stalls.
+  `workd`, nighttime fallback builds, and QLC write stalls.
 
 ## Money per unit
 
@@ -513,7 +510,7 @@ Decisions / Phases / Rollout order / Open questions) covering:
 
 - delivered SKU, BIOS, memory speed (including 4-DIMM training speed on
   `yitaishi` if B2 is chosen), NIC, and SSD verification;
-- NixOS bootstrap, selected Vulkan device, Tailscale, Attic, `ai-ssh`,
+- NixOS bootstrap, selected Vulkan device, Tailscale, `ai-ssh`,
   and Prometheus/Loki onboarding (including `yitaishi`);
 - Gemma `llama-bench` and real-world Minecraft MSPT/TPS baselines, followed by a
   two-hour combined load check with zero OOM kills, GPU/NIC resets, thermal

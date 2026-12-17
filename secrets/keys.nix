@@ -107,20 +107,20 @@ let
   ci = {
     # forgejo-runner's host (asserted in modules/services/forgejo-runner.nix):
     # the deploy key is minted, ingested and rotated only there — sops set
-    # needs a host that decrypts the fleet ciphertext.
+    # needs a host that decrypts the gang ciphertext.
     deployHost = "yifuwuqi";
     deployPublicKey = pub "ci-deploy.pub";
   };
 
   # Human hardware keys (FIDO2 ed25519-sk, non-extractable + touch per use):
-  # fleet-wide yi and root access. One committed .pub file per token.
+  # gang-wide yi and root access. One committed .pub file per token.
   yiFidoKeys = map (f: pub "yi-fido/${f}") (
     builtins.attrNames (builtins.readDir (./keys + "/yi-fido"))
   );
 
   # Clients (yitaishi, yixiaoqing) and core server (yifuwuqi) can admin the gang as root;
   # perimeter gateway (yirukou) cannot SSH into other nodes as root.
-  # 4e-final: the fleet trusts PQ host keys only.
+  # 4e-final: the gang trusts PQ host keys only.
   rootAdmins = [
     ci.deployPublicKey
     machines.yifuwuqi.host.sshPq
@@ -154,7 +154,7 @@ let
   # rekey, so it decrypts there. yixiaoqing minted after that rekey and
   # decrypts a locally minted minimal ciphertext instead — the repo file
   # is never copied onto it; yichuang holds no sops secrets.
-  fleetCipherHosts = [
+  gangCipherHosts = [
     "yifuwuqi"
     "yirukou"
     "yitaishi"
@@ -230,7 +230,7 @@ in
     users
     ci
     access
-    fleetCipherHosts
+    gangCipherHosts
     sopsAgeRecipients
     sopsYamlFor
     ;
