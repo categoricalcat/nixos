@@ -77,6 +77,17 @@ Activation on `yifuwuqi` succeeded for `home-manager-{root,workd,yi}`, `opencode
 | **Remote client homes**                  | `yitaishi` re-activated `2026-12-17 20:06:06 -03` on `27.05.20261216.23bf328` (`Result=success`): 53 `ai-policy-paths` in `5dcmz0yb` (yi), `qcmh0hhg` (root), and `l7qhcdnk` (workd), 0 `opencode`/`dsh` paths. `yixiaoqing` and `yichuang` skipped by owner (`2026-12-17`); `yijia` not yet switched                                                                                                                                    | —                                                                                                                                                                                                                                                                          | Fresh client session load on `yitaishi`; standalone `yijia` (`yixiaoqing`/`yichuang` skipped by owner) |
 | **Headless CI (`auto-maintenance-dsh`)** | Live run intentionally skipped by owner (2026-12-16)                                                                                                                                                                                                                                                                                                                                                                                     | Offline `handoff.ts`, `bwrap`, `sandbox-egress`, and `protected_paths` verified in CI                                                                                                                                                                                      | Live run skipped                                                                                       |
 
+## Closure (2026-12-17)
+
+The implementation plan was retired on owner instruction. Rendered output, external enforcement, the `yifuwuqi` and `yitaishi` activations, OpenCode/DSH/`gemini`/`agent mcp` load, and the `nix-near-miss` pair stay as recorded above. These surfaces stay unverified:
+
+- Fresh client-session load on `yitaishi`.
+- Standalone `yijia` activation. `yixiaoqing` and `yichuang` were skipped.
+- The other 8 scenarios in `scenarios.json`, OpenCode subagent inheritance, and a same-model DSH pair at the post-swap 9,393 B text.
+- Gemini `/memory show`, `grok inspect`, Claude Code / Antigravity / Zed session load, and further paired runs.
+- A live `auto-maintenance-dsh` run.
+- Activated homes still have the pre-gang `etiquette` text until the next home-manager run.
+
 ## Limitations and Trust Boundaries
 
 - **Preselected runtime defaults**: Instructions cannot override a model or provider selected before prompt load (for example, OpenCode's default `build` and `plan` sessions currently select `deepseek/deepseek-flash` in [`users/programs/opencode.nix`](../../users/programs/opencode.nix)). Runtime configuration changes are tracked separately.
