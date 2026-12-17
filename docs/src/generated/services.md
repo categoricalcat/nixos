@@ -14,12 +14,14 @@
 | yifuwuqi | gluetun | — | 8889 |
 | yifuwuqi | grafana | grafana.aset.love | — |
 | yifuwuqi | homepage | homepage.aset.love | 24082 |
+| yifuwuqi | hydra | hydra.aset.love | 24204 |
 | yifuwuqi | ingress | — | 24120 |
 | yifuwuqi | jellyfin | jellyfin.aset.love | 24096 |
 | yifuwuqi | jellyseerr | jellyseerr.aset.love | 24055 |
 | yifuwuqi | lidarr | lidarr.aset.love | 24686 |
 | yifuwuqi | llama-cpp | — | 11436 |
 | yifuwuqi | loki | — | 24100 |
+| yifuwuqi | nix-cache | nix-cache.aset.love | 24209 |
 | yifuwuqi | opencode | opencode.aset.love | 24010 |
 | yifuwuqi | pinepods | pinepods.aset.love | 24085 |
 | yifuwuqi | postgresql | — | — |

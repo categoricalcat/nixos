@@ -13,6 +13,7 @@
   gnutar,
   gptfdisk,
   jq,
+  nix,
   openssh,
   openssl,
   shadow,
@@ -72,6 +73,19 @@ let
           sops
         ]
       );
+  ensureHydraKeys =
+    constantApp "ensure-hydra-keys"
+      ''
+        HYDRA_HOST="${registry.ci.deployHost}"
+      ''
+      [
+        coreutils
+        jq
+        nix
+        openssl
+        sops
+        util-linux
+      ];
   # Ciphertext sync: only fleet-cipher hosts take the repo secrets.yaml
   # into /persist; the other hosts keep their locally minted ciphertext.
   syncSecrets = constantApp "sync-secrets" ''
@@ -165,6 +179,7 @@ symlinkJoin {
     ])
     mtlsGenerate
     mtlsRotate
+    ensureHydraKeys
   ];
   meta = {
     description = "Host identity, SOPS enrollment and disk bootstrap";

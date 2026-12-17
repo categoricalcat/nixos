@@ -96,7 +96,10 @@
                   inputs.chaotic.nixosModules.default
                   self.nixosModules.arr
                   {
-                    yi.services.arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
+                    yi.services = {
+                      arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
+                      hydra.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.hydra-bridge);
+                    };
                   }
                 ]
                 ++ stylixModules
@@ -119,6 +122,7 @@
           {
             packages = {
               arr = pkgs.callPackage ./packages/arr { };
+              hydra-bridge = pkgs.callPackage ./packages/hydra-bridge { };
               typst = pkgs.callPackage ./packages/typst { };
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
               fluxer = pkgs.callPackage ./packages/fluxer { };

@@ -148,13 +148,28 @@ in
       evaluation_interval = "15s";
     };
 
-    ruleFiles = [ ./rules/crypto.yml ];
+    ruleFiles = [
+      ./rules/crypto.yml
+      ./rules/hydra.yml
+    ];
 
     scrapeConfigs = [
       (mkCentralScrapeJob "prometheus" "127.0.0.1:${toString prometheus.port}" { })
       (mkCentralIngressJob "loki" "/loki/metrics")
       (mkCentralIngressJob "grafana" "/grafana/metrics")
       probeScrapeConfig
+    ]
+    ++ lib.optionals (config.yi.services.hydra.enable or false) [
+      (mkCentralScrapeJob "hydra-queue-runner" "127.0.0.1:${toString centralHost.services.hydra.restPort}"
+        { }
+      )
+      (mkCentralScrapeJob "hydra-notify"
+        "127.0.0.1:${toString centralHost.services.hydra.notifyMetricsPort}"
+        { }
+      )
+    ]
+    ++ lib.optionals (config.yi.services.nixCache.enable or false) [
+      (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })
     ]
     ++ lib.mapAttrsToList mkScrapeConfig exporterMetadata;
   };

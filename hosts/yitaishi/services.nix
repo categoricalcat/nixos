@@ -10,7 +10,10 @@
     ../../modules/services/nordvpn.nix
     ../../modules/services/ai/llama-cpp.nix
     ../../modules/services/ai/sd-cpp.nix
+    ../../modules/services/hydra/builder.nix
   ];
+
+  yi.services.hydra.builder.enable = true;
 
   services = {
     llama-cpp-node = {

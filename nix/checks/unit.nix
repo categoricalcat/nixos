@@ -198,6 +198,49 @@ let
             && lib.all (h: builtins.match "[0-9a-f]{64}" h != null) (lib.attrValues hfLfs);
           expected = true;
         };
+
+      testHydraJobsDeployWrappers =
+        let
+          deployNames = lib.sort lib.lessThan (lib.attrNames self.deploy.nodes);
+          deployJobNames = lib.sort lib.lessThan (
+            lib.filter (lib.hasPrefix "deploy-") (lib.attrNames self.hydraJobs)
+          );
+        in
+        {
+          expr =
+            deployNames == [
+              "yifuwuqi"
+              "yirukou"
+              "yitaishi"
+              "yixiaoqing"
+            ]
+            && deployJobNames == map (h: "deploy-${h}") deployNames
+            && !(self.hydraJobs ? deploy-yichuang)
+            && lib.all (
+              h: self.hydraJobs."deploy-${h}".drvPath == self.deploy.nodes.${h}.profiles.system.path.drvPath
+            ) deployNames;
+          expected = true;
+        };
+
+      testHydraJobsCollisionRejected =
+        let
+          collidingSelf = {
+            checks.x86_64-linux."deploy-yifuwuqi" = "clash";
+            nixosConfigurations = { };
+            deploy.nodes.yifuwuqi.profiles.system.path = "wrapper";
+            devShells.x86_64-linux = { };
+          };
+          evalResult =
+            builtins.tryEval
+              (import ../../nix/ci.nix {
+                self = collidingSelf;
+                inherit lib;
+              }).flake.hydraJobs;
+        in
+        {
+          expr = evalResult.success;
+          expected = false;
+        };
     }
     // import ./desktop.nix { inherit self lib; }
   );

@@ -99,13 +99,14 @@ in
         pkgs.dix
         pkgs.deploy-rs
         config.nix.package
+        config.yi.services.hydra.package
         pkgs.attic-client
         # ci.yml's audit job calls these by name. The runner PATH is hostPackages,
         # not a nix shell, and flake-checker needs the real clock.
         pkgs.flake-checker
         pkgs.trivy
-        pkgs.lixPackageSets.lix_2_96.nix-eval-jobs
-        pkgs.lixPackageSets.lix_2_96.nix-fast-build
+        pkgs.nix-eval-jobs
+        pkgs.nix-fast-build
         # Immutable store copy of the CI orchestrator so `.forgejo/workflows/ci.yml`
         # never executes `ci/build.sh` from an untrusted pull-request worktree.
         (pkgs.runCommand "ci-build"
@@ -204,9 +205,11 @@ in
     # Nix builds need full system access — chroot, mount, /nix/store writes,
     # and process namespacing.
     environment = {
-      # Attic binds loopback behind the local ingress; the runner is on-host.
+      # Attic, Hydra, and Harmonia bind loopback behind local ingress; the runner is on-host.
       ATTIC_INTERNAL_URL = "http://127.0.0.1:${toString services.attic.port}";
       ATTIC_CACHE_NAME = services.attic.cacheName;
+      HYDRA_INTERNAL_URL = "http://127.0.0.1:${toString services.hydra.port}";
+      NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:${toString services.nix-cache.port}";
     };
     serviceConfig = {
       DynamicUser = lib.mkForce false;

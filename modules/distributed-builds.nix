@@ -86,7 +86,7 @@ in
 
   programs.ssh.extraConfig = lib.mkAfter sshHostConfig;
 
-  environment.systemPackages = lib.optional localBuild.remoteBuilder pkgs.lixPackageSets.lix_2_96.nix-eval-jobs;
+  environment.systemPackages = lib.optional localBuild.remoteBuilder pkgs.nix-eval-jobs;
 
   users.users.nix-builder.openssh.authorizedKeys.keys = lib.optionals localBuild.remoteBuilder (
     lib.filter (k: k != null) (map (name: keys.hosts.${name}.sshPqPublicKey) clientNames)

@@ -45,6 +45,7 @@ let
     ++ crypto.lan
     ++ crypto.sops
     ++ import ./ai.nix args
+    ++ import ./hydra.nix args
     ++ networking.tailscale
     ++ [
       ssh.gateCoverage

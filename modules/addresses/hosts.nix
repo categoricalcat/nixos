@@ -246,6 +246,33 @@ in
             authExempt = "Nix substituters and attic push use Attic tokens and cannot follow a login redirect";
           };
         };
+        hydra = {
+          name = "Hydra";
+          group = "Infrastructure";
+          icon = "nixos.png";
+          desktopIcon = "distributor-logo-nixos.svg";
+          domain = "hydra.${baseDomain}";
+          port = 24204;
+          grpcPort = 24205;
+          restPort = 24206;
+          wsPort = 24207;
+          notifyMetricsPort = 24208;
+          proxy = {
+            longTimeouts = true;
+          };
+        };
+        nix-cache = {
+          name = "Nix Cache";
+          group = "Infrastructure";
+          icon = "nixos.png";
+          desktopIcon = "distributor-logo-nixos.svg";
+          domain = "nix-cache.${baseDomain}";
+          port = 24209;
+          proxy = {
+            websockets = false;
+            authExempt = "Nix substituters fetch signed narinfos and NARs over the private mesh without browser login";
+          };
+        };
         radarr = {
           name = "Radarr";
           group = "Arr Stack";

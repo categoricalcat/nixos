@@ -17,7 +17,13 @@ in
 {
   imports = [
     ./services/attic/client.nix
+    ./services/hydra/cache-client.nix
   ];
+
+  yi.services.nixCache.client = {
+    enable = lib.mkDefault true;
+    publicKey = lib.mkDefault (lib.strings.trim (builtins.readFile ../secrets/keys/nix-cache.pub));
+  };
 
   environment = {
     systemPackages = builtins.attrValues launchers;

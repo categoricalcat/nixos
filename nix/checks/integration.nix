@@ -5,350 +5,376 @@
   ...
 }:
 {
-  perSystem = { pkgs, ... }: {
-    checks = {
-      nginx-confinement = pkgs.testers.runNixOSTest (
-        import ../../modules/services/nginx/confinement-test.nix {
-          sopsNix = inputs.sops-nix;
-        }
-      );
+  perSystem =
+    { config, pkgs, ... }:
+    {
+      checks = {
+        # Pinned nixos/tests/hydra (Phase 2 steps 1–3 + Phase 3.2).
+        hydra-ci = pkgs.testers.runNixOSTest (
+          import ./hydra-ci-test.nix {
+            inherit (inputs) nixpkgs;
+            hydraBridge = config.packages.hydra-bridge;
+          }
+        );
 
-      service-confinement = pkgs.testers.runNixOSTest (
-        import ./service-confinement-test.nix {
-          sopsNix = inputs.sops-nix;
-        }
-      );
+        # Isolated Harmonia signed cache qualification (Phase 3.3).
+        hydra-cache = pkgs.testers.runNixOSTest (
+          import ./hydra-cache-test.nix {
+            inherit (inputs) nixpkgs;
+            hydraBridge = config.packages.hydra-bridge;
+          }
+        );
 
-      # VM test (impermanence plan, Decision 8): boots the yirukou
-      # tmpfs-root + /persist layout with its initrd-critical binds and
-      # reboots twice, proving mount ordering, canary persistence, modes
-      # and machine-id stability before the router is ever touched. The
-      # impermanence module rides the host's mkNixosHost wiring, so the
-      # test receives it explicitly.
-      yirukou-storage = pkgs.testers.runNixOSTest (
-        import ../../hosts/yirukou/storage/test.nix {
-          inherit (inputs) impermanence;
-        }
-      );
+        # Manual CD with Hydra gate, deploy-rs, boot/rollback, and zero builds (Phase 4.2).
+        hydra-cd = pkgs.testers.runNixOSTest (
+          import ./hydra-cd-test.nix {
+            inherit (inputs) nixpkgs;
+            hydraBridge = config.packages.hydra-bridge;
+          }
+        );
 
-      # Prove modules/services/nfs/{server,client}.nix operate NFSv4.2-only
-      # without rpcbind or v2/v3 statd (zero :111 listeners, TCP 2049 bound
-      # strictly to 100.69.0.6, all_squash to yi:yi, and clean systemd state).
-      nfs-v4-no-rpcbind =
-        let
-          # qemu-vm.nix replaces top-level `fileSystems` with `mkVMOverride
-          # virtualisation.fileSystems`; remap the real module's `fileSystems`
-          # so the VM exercises its exact mounts alongside the default VM root.
-          withVmFs =
-            path:
-            let
-              mod = import path;
-            in
-            lib.mirrorFunctionArgs mod (
-              args:
+        nginx-confinement = pkgs.testers.runNixOSTest (
+          import ../../modules/services/nginx/confinement-test.nix {
+            sopsNix = inputs.sops-nix;
+          }
+        );
+
+        service-confinement = pkgs.testers.runNixOSTest (
+          import ./service-confinement-test.nix {
+            sopsNix = inputs.sops-nix;
+          }
+        );
+
+        # VM test (impermanence plan, Decision 8): boots the yirukou
+        # tmpfs-root + /persist layout with its initrd-critical binds and
+        # reboots twice, proving mount ordering, canary persistence, modes
+        # and machine-id stability before the router is ever touched. The
+        # impermanence module rides the host's mkNixosHost wiring, so the
+        # test receives it explicitly.
+        yirukou-storage = pkgs.testers.runNixOSTest (
+          import ../../hosts/yirukou/storage/test.nix {
+            inherit (inputs) impermanence;
+          }
+        );
+
+        # Prove modules/services/nfs/{server,client}.nix operate NFSv4.2-only
+        # without rpcbind or v2/v3 statd (zero :111 listeners, TCP 2049 bound
+        # strictly to 100.69.0.6, all_squash to yi:yi, and clean systemd state).
+        nfs-v4-no-rpcbind =
+          let
+            # qemu-vm.nix replaces top-level `fileSystems` with `mkVMOverride
+            # virtualisation.fileSystems`; remap the real module's `fileSystems`
+            # so the VM exercises its exact mounts alongside the default VM root.
+            withVmFs =
+              path:
               let
-                res = mod args;
+                mod = import path;
               in
-              removeAttrs res [ "fileSystems" ] // { virtualisation.fileSystems = res.fileSystems; }
-            );
-        in
-        pkgs.testers.runNixOSTest {
-          name = "nfs-v4-no-rpcbind";
-          nodes = {
-            server =
-              { lib, ... }:
-              {
-                imports = [ (withVmFs ../../modules/services/nfs/server.nix) ];
-                _module.args.addresses.network.tailscale = {
-                  interface = "eth1";
-                  ipv4 = {
-                    host = "100.69.0.6";
-                    cidr = "100.64.0.0/10";
+              lib.mirrorFunctionArgs mod (
+                args:
+                let
+                  res = mod args;
+                in
+                removeAttrs res [ "fileSystems" ] // { virtualisation.fileSystems = res.fileSystems; }
+              );
+          in
+          pkgs.testers.runNixOSTest {
+            name = "nfs-v4-no-rpcbind";
+            nodes = {
+              server =
+                { lib, ... }:
+                {
+                  imports = [ (withVmFs ../../modules/services/nfs/server.nix) ];
+                  _module.args.addresses.network.tailscale = {
+                    interface = "eth1";
+                    ipv4 = {
+                      host = "100.69.0.6";
+                      cidr = "100.64.0.0/10";
+                    };
                   };
+                  virtualisation.vlans = [ 1 ];
+                  networking = {
+                    # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.
+                    interfaces.eth1.ipv4.addresses = lib.mkForce [
+                      {
+                        address = "100.69.0.6";
+                        prefixLength = 10;
+                      }
+                    ];
+                    firewall.interfaces.eth1.allowedTCPPorts = [ 2049 ];
+                  };
+                  users = {
+                    groups.yi.gid = 1000;
+                    users.yi = {
+                      isNormalUser = true;
+                      uid = 1000;
+                      group = "yi";
+                    };
+                  };
+                  system.activationScripts.seedTheFiles = ''
+                    mkdir -p /home/yi/the.files /srv/shares/the.files /srv/shares/share
+                    chown 1000:1000 /home/yi/the.files /srv/shares/share
+                    chmod 0775 /srv/shares/share
+                    printf 'from-server\n' > /home/yi/the.files/hello
+                    chown 1000:1000 /home/yi/the.files/hello
+                  '';
                 };
-                virtualisation.vlans = [ 1 ];
-                networking = {
+
+              client =
+                { lib, ... }:
+                {
+                  imports = [ (withVmFs ../../modules/services/nfs/client.nix) ];
+                  _module.args.allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.host = "100.69.0.6";
+                  virtualisation.vlans = [ 1 ];
                   # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.
-                  interfaces.eth1.ipv4.addresses = lib.mkForce [
+                  networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
                     {
-                      address = "100.69.0.6";
+                      address = "100.69.0.4";
                       prefixLength = 10;
                     }
                   ];
-                  firewall.interfaces.eth1.allowedTCPPorts = [ 2049 ];
                 };
-                users = {
-                  groups.yi.gid = 1000;
-                  users.yi = {
-                    isNormalUser = true;
-                    uid = 1000;
-                    group = "yi";
-                  };
-                };
-                system.activationScripts.seedTheFiles = ''
-                  mkdir -p /home/yi/the.files /srv/shares/the.files /srv/shares/share
-                  chown 1000:1000 /home/yi/the.files /srv/shares/share
-                  chmod 0775 /srv/shares/share
-                  printf 'from-server\n' > /home/yi/the.files/hello
-                  chown 1000:1000 /home/yi/the.files/hello
-                '';
-              };
+            };
 
-            client =
-              { lib, ... }:
-              {
-                imports = [ (withVmFs ../../modules/services/nfs/client.nix) ];
-                _module.args.allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.host = "100.69.0.6";
-                virtualisation.vlans = [ 1 ];
-                # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.
-                networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
-                  {
-                    address = "100.69.0.4";
-                    prefixLength = 10;
-                  }
-                ];
-              };
+            testScript = ''
+              import datetime as dt
+
+              start_all()
+              server.wait_for_unit("nfs-server.service")
+              server.wait_for_unit("nfs-mountd.service")
+              client.wait_for_unit("multi-user.target")
+
+              server.succeed("systemd-analyze verify nfs-server.service nfs-server-retry.service")
+
+              for node in (server, client):
+                failed = node.succeed("systemctl --failed --no-legend").strip()
+                assert failed == "", f"failed units on {node.name}: {failed}"
+                rpcbind_socks = node.succeed("ss -tuln | awk '$5 ~ /:111$/'").strip()
+                assert rpcbind_socks == "", f"unexpected :111 listener on {node.name}: {rpcbind_socks}"
+
+              nfs_tcp = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
+              assert nfs_tcp == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP, got {nfs_tcp}"
+              nfs_udp = server.succeed("ss -uln | awk '$4 ~ /:2049$/'").strip()
+              assert nfs_udp == "", f"unexpected UDP 2049 listener: {nfs_udp}"
+              versions = server.succeed("cat /proc/fs/nfsd/versions").split()
+              for want in ("-3", "-4.0", "+4.1", "+4.2"):
+                assert want in versions, f"nfsd versions {versions} lack {want}"
+
+              assert client.succeed("cat /mnt/nfs/the.files/hello").strip() == "from-server"
+              client.succeed("printf 'from-client-tf\n' > /mnt/nfs/the.files/probe")
+              assert server.succeed("stat -c '%u:%g' /home/yi/the.files/probe").strip() == "1000:1000"
+              client.succeed("printf 'from-client\n' > /mnt/nfs/share/probe")
+              assert server.succeed("stat -c '%u:%g' /srv/shares/share/probe").strip() == "1000:1000"
+              assert server.succeed("cat /srv/shares/share/probe").strip() == "from-client"
+              mounts = client.succeed("findmnt -n -o FSTYPE,OPTIONS /mnt/nfs/share")
+              assert "nfs4" in mounts and "vers=4.2" in mounts and "proto=tcp" in mounts, f"bad mount opts: {mounts}"
+
+              # Exercise the power-outage retry path: without 100.69.0.6 on eth1,
+              # nfs-wait-tailscale-ip times out (30s) and OnFailure=nfs-server-retry.service
+              # backs off 30s before re-queuing nfs-server.service, bringing both
+              # nfs-server.service and BoundBy=nfs-mountd.service back cleanly.
+              server.succeed("systemctl stop nfs-server.service")
+              server.succeed("ip addr del 100.69.0.6/10 dev eth1")
+              server.succeed("systemctl start --no-block nfs-server.service")
+              server.wait_until_succeeds(
+                'test "$(systemctl show -p ActiveState --value nfs-server-retry.service)" = "activating"',
+                timeout=dt.timedelta(seconds=60),
+              )
+              server.succeed("ip addr add 100.69.0.6/10 dev eth1")
+              server.wait_until_succeeds(
+                'test "$(systemctl show -p ActiveState --value nfs-server.service)" = "active"',
+                timeout=dt.timedelta(seconds=90),
+              )
+              server.wait_for_unit("nfs-mountd.service")
+              failed_after = server.succeed("systemctl --failed --no-legend").strip()
+              assert failed_after == "", f"failed units after retry recovery: {failed_after}"
+              nfs_tcp_after = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
+              assert nfs_tcp_after == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP after retry, got {nfs_tcp_after}"
+            '';
           };
 
-          testScript = ''
-            import datetime as dt
+        # A3: the ai-gate behavior matrix (modules/services/ssh/scripts/).
+        ai-gate = pkgs.runCommand "check-ai-gate" { } ''
+          bash ${../../modules/services/ssh/scripts/ai-gate-test.sh} ${../../modules/services/ssh/scripts/ai-gate.sh}
+          touch "$out"
+        '';
 
-            start_all()
-            server.wait_for_unit("nfs-server.service")
-            server.wait_for_unit("nfs-mountd.service")
-            client.wait_for_unit("multi-user.target")
-
-            server.succeed("systemd-analyze verify nfs-server.service nfs-server-retry.service")
-
-            for node in (server, client):
-              failed = node.succeed("systemctl --failed --no-legend").strip()
-              assert failed == "", f"failed units on {node.name}: {failed}"
-              rpcbind_socks = node.succeed("ss -tuln | awk '$5 ~ /:111$/'").strip()
-              assert rpcbind_socks == "", f"unexpected :111 listener on {node.name}: {rpcbind_socks}"
-
-            nfs_tcp = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
-            assert nfs_tcp == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP, got {nfs_tcp}"
-            nfs_udp = server.succeed("ss -uln | awk '$4 ~ /:2049$/'").strip()
-            assert nfs_udp == "", f"unexpected UDP 2049 listener: {nfs_udp}"
-            versions = server.succeed("cat /proc/fs/nfsd/versions").split()
-            for want in ("-3", "-4.0", "+4.1", "+4.2"):
-              assert want in versions, f"nfsd versions {versions} lack {want}"
-
-            assert client.succeed("cat /mnt/nfs/the.files/hello").strip() == "from-server"
-            client.succeed("printf 'from-client-tf\n' > /mnt/nfs/the.files/probe")
-            assert server.succeed("stat -c '%u:%g' /home/yi/the.files/probe").strip() == "1000:1000"
-            client.succeed("printf 'from-client\n' > /mnt/nfs/share/probe")
-            assert server.succeed("stat -c '%u:%g' /srv/shares/share/probe").strip() == "1000:1000"
-            assert server.succeed("cat /srv/shares/share/probe").strip() == "from-client"
-            mounts = client.succeed("findmnt -n -o FSTYPE,OPTIONS /mnt/nfs/share")
-            assert "nfs4" in mounts and "vers=4.2" in mounts and "proto=tcp" in mounts, f"bad mount opts: {mounts}"
-
-            # Exercise the power-outage retry path: without 100.69.0.6 on eth1,
-            # nfs-wait-tailscale-ip times out (30s) and OnFailure=nfs-server-retry.service
-            # backs off 30s before re-queuing nfs-server.service, bringing both
-            # nfs-server.service and BoundBy=nfs-mountd.service back cleanly.
-            server.succeed("systemctl stop nfs-server.service")
-            server.succeed("ip addr del 100.69.0.6/10 dev eth1")
-            server.succeed("systemctl start --no-block nfs-server.service")
-            server.wait_until_succeeds(
-              'test "$(systemctl show -p ActiveState --value nfs-server-retry.service)" = "activating"',
-              timeout=dt.timedelta(seconds=60),
-            )
-            server.succeed("ip addr add 100.69.0.6/10 dev eth1")
-            server.wait_until_succeeds(
-              'test "$(systemctl show -p ActiveState --value nfs-server.service)" = "active"',
-              timeout=dt.timedelta(seconds=90),
-            )
-            server.wait_for_unit("nfs-mountd.service")
-            failed_after = server.succeed("systemctl --failed --no-legend").strip()
-            assert failed_after == "", f"failed units after retry recovery: {failed_after}"
-            nfs_tcp_after = server.succeed("ss -tln | awk '$4 ~ /:2049$/ { print $4 }'").strip().splitlines()
-            assert nfs_tcp_after == ["100.69.0.6:2049"], f"expected only 100.69.0.6:2049 TCP after retry, got {nfs_tcp_after}"
-          '';
-        };
-
-      # A3: the ai-gate behavior matrix (modules/services/ssh/scripts/).
-      ai-gate = pkgs.runCommand "check-ai-gate" { } ''
-        bash ${../../modules/services/ssh/scripts/ai-gate-test.sh} ${../../modules/services/ssh/scripts/ai-gate.sh}
-        touch "$out"
-      '';
-
-      # Plan Stage 5b/5c: ML-DSA-87 mTLS interop matrix, frozen example-tested
-      # against the locked runtimes. The prometheus leg asserts the CURRENT
-      # upstream block (go1.27 omits ML-DSA from signature_algorithms_cert,
-      # go.dev/issue/82536) — it flips to failing the moment Go fixes it,
-      # re-triggering the Stage 5c PQ CA cutover.
-      pq-mtls-interop =
-        let
-          edge = self.nixosConfigurations.yirukou.config.services.nginx.package;
-          central = self.nixosConfigurations.yifuwuqi.config.services;
-        in
-        pkgs.runCommand "check-pq-mtls-interop"
-          {
-            nativeBuildInputs = with pkgs; [
-              openssl
-              curl
-              jq
-              gnugrep
-            ];
-          }
-          ''
-            bash ${../../modules/services/mtls/interop-test.sh} \
-              ${lib.getExe edge} \
-              ${lib.getExe central.vector.package} \
-              ${lib.getExe central.prometheus.package}
-            touch "$out"
-          '';
-
-      sillytavern-settings-overlay =
-        let
-          yifuwuqiSt = self.nixosConfigurations.yifuwuqi;
-          inherit (yifuwuqiSt.config.yi.services.sillytavern) package settingsOverlay;
-          baseline = yifuwuqiSt.extendModules {
-            modules = [ { yi.services.sillytavern.presetBase = lib.mkForce null; } ];
-          };
-          inherit (baseline.config.yi.services.sillytavern.settingsOverlay) presets;
-          stRoot = "${package}/lib/node_modules/sillytavern";
-          stDefaultSettings = "${stRoot}/default/content/settings.json";
-          stTests = ../../modules/services/ai/sillytavern;
-        in
-        pkgs.runCommand "check-sillytavern-settings-overlay"
-          {
-            inherit (yifuwuqiSt.config.systemd.services.sillytavern.environment)
-              YI_SILLYTAVERN_LLAMA_ROUTES
-              ;
-            nativeBuildInputs = [
-              pkgs.diffutils
-              pkgs.jq
-              pkgs.nodejs
-            ];
-          }
-          ''
-            for overlay in ${settingsOverlay.file} ${baseline.config.yi.services.sillytavern.settingsOverlay.file}; do
-              bash ${stTests + "/settings-overlay-test.sh"} \
-                ${lib.getExe settingsOverlay.package} ${stDefaultSettings} "$overlay"
-            done
-            bash ${stTests + "/community-preset-test.sh"} \
-              ${stTests + "/community-preset.jq"} ${lib.escapeShellArg settingsOverlay.communityBase} \
-              ${lib.escapeShellArg settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
-            node ${stTests + "/logit-bias-test.mjs"} ${stRoot} ${
-              (pkgs.formats.yaml { }).generate "sillytavern-check-config.yaml"
-                yifuwuqiSt.config.yi.services.sillytavern.config
-            } ${settingsOverlay.file}
-            touch "$out"
-          '';
-
-      sillytavern-theme-font =
-        let
-          inherit (self.nixosConfigurations.yifuwuqi.config.yi.services.sillytavern) themeFont;
-        in
-        pkgs.runCommand "check-sillytavern-theme-font"
-          {
-            nativeBuildInputs = [
-              pkgs.diffutils
-              pkgs.gawk
-            ];
-          }
-          ''
-            bash ${../../modules/services/ai/sillytavern/theme-font-test.sh} \
-              ${lib.getExe themeFont.package} \
-              ${themeFont.file}
-            touch "$out"
-          '';
-
-      dsh-auto-continue =
-        let
-          src = lib.fileset.toSource {
-            root = ../../modules/services/dsh;
-            fileset = lib.fileset.unions [
-              ../../modules/services/dsh/auto-continue-max-tokens.mjs
-              ../../modules/services/dsh/auto-continue-max-tokens.test.mjs
-            ];
-          };
-        in
-        pkgs.runCommand "check-dsh-auto-continue"
-          {
-            nativeBuildInputs = [ pkgs.nodejs_26 ];
-          }
-          ''
-            node --test ${src}/auto-continue-max-tokens.test.mjs
-            touch "$out"
-          '';
-
-      # Verify both DSH patch consumers on yifuwuqi compose without `not found`
-      # warnings on stderr:
-      # 1. Home Manager `.dsh/cordis.patch.yml` into `--profile web` (emitting
-      #    both cross-GPU offload rows: `session-title-llm` and
-      #    `subagent-model-selection-settings`).
-      # 2. `auto-maintenance-dsh` into `--profile headless` (`localOnly = true`:
-      #    `session-title-llm` disabled, `local` present, `yitaishi` absent).
-      dsh-patch-compose =
-        let
-          yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
-          patch = yifuwuqiCfg.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source;
-          autoMaintenanceDsh =
-            lib.findFirst (p: lib.getName p == "auto-maintenance-dsh")
-              (throw "dsh-patch-compose: auto-maintenance-dsh missing from yifuwuqi runner hostPackages")
-              yifuwuqiCfg.services.forgejo-runner.instances.yifuwuqi.hostPackages;
-          expectedTitle = pkgs.writeText "expected-session-title-llm.yml" ''
-            - id: session-title-llm
-              name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
-              config:
-                maxInputBytes: 4096
-                maxOutputTokens: 4096
-                model: qwen3.5-9b
-                provider: local
-                targetCjkCharacters: 10
-                targetWords: 5
-                timeoutMs: 60000
-          '';
-          expectedSubagent = pkgs.writeText "expected-subagent-model-selection-settings.yml" ''
-            - id: subagent-model-selection-settings
-              name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
-              config:
-                allowedModels:
-                  - model: qwen3.5-9b
-                    provider: local
-                  - model: qwen4-35b-a3b
-                    provider: yitaishi
-                enabled: true
-          '';
-        in
-        pkgs.runCommand "check-dsh-patch-compose"
-          {
-            nativeBuildInputs = [
-              pkgs.diffutils
-              pkgs.gawk
-            ];
-          }
-          ''
-            extract_row() {
-              awk -v target="- id: $1" '$0 == target { p=1; print; next } /^(- |# )/ { p=0 } p' "$2"
+        # Plan Stage 5b/5c: ML-DSA-87 mTLS interop matrix, frozen example-tested
+        # against the locked runtimes. The prometheus leg asserts the CURRENT
+        # upstream block (go1.27 omits ML-DSA from signature_algorithms_cert,
+        # go.dev/issue/82536) — it flips to failing the moment Go fixes it,
+        # re-triggering the Stage 5c PQ CA cutover.
+        pq-mtls-interop =
+          let
+            edge = self.nixosConfigurations.yirukou.config.services.nginx.package;
+            central = self.nixosConfigurations.yifuwuqi.config.services;
+          in
+          pkgs.runCommand "check-pq-mtls-interop"
+            {
+              nativeBuildInputs = with pkgs; [
+                openssl
+                curl
+                jq
+                gnugrep
+              ];
             }
-            check_no_stderr() {
-              if [ -s "$1" ]; then
-                cat "$1" >&2
-                exit 1
-              fi
+            ''
+              bash ${../../modules/services/mtls/interop-test.sh} \
+                ${lib.getExe edge} \
+                ${lib.getExe central.vector.package} \
+                ${lib.getExe central.prometheus.package}
+              touch "$out"
+            '';
+
+        sillytavern-settings-overlay =
+          let
+            yifuwuqiSt = self.nixosConfigurations.yifuwuqi;
+            inherit (yifuwuqiSt.config.yi.services.sillytavern) package settingsOverlay;
+            baseline = yifuwuqiSt.extendModules {
+              modules = [ { yi.services.sillytavern.presetBase = lib.mkForce null; } ];
+            };
+            inherit (baseline.config.yi.services.sillytavern.settingsOverlay) presets;
+            stRoot = "${package}/lib/node_modules/sillytavern";
+            stDefaultSettings = "${stRoot}/default/content/settings.json";
+            stTests = ../../modules/services/ai/sillytavern;
+          in
+          pkgs.runCommand "check-sillytavern-settings-overlay"
+            {
+              inherit (yifuwuqiSt.config.systemd.services.sillytavern.environment)
+                YI_SILLYTAVERN_LLAMA_ROUTES
+                ;
+              nativeBuildInputs = [
+                pkgs.diffutils
+                pkgs.jq
+                pkgs.nodejs
+              ];
             }
+            ''
+              for overlay in ${settingsOverlay.file} ${baseline.config.yi.services.sillytavern.settingsOverlay.file}; do
+                bash ${stTests + "/settings-overlay-test.sh"} \
+                  ${lib.getExe settingsOverlay.package} ${stDefaultSettings} "$overlay"
+              done
+              bash ${stTests + "/community-preset-test.sh"} \
+                ${stTests + "/community-preset.jq"} ${lib.escapeShellArg settingsOverlay.communityBase} \
+                ${lib.escapeShellArg settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
+              node ${stTests + "/logit-bias-test.mjs"} ${stRoot} ${
+                (pkgs.formats.yaml { }).generate "sillytavern-check-config.yaml"
+                  yifuwuqiSt.config.yi.services.sillytavern.config
+              } ${settingsOverlay.file}
+              touch "$out"
+            '';
 
-            mkdir -p "$TMPDIR/web-home" "$TMPDIR/headless-home"
-            HOME="$TMPDIR/web-home" ${lib.getExe pkgs.deepseek-harness} \
-              --profile web --patch ${patch} --dump-config >web.yml 2>web.err
-            check_no_stderr web.err
-            extract_row session-title-llm web.yml >title.yml
-            extract_row subagent-model-selection-settings web.yml >subagent.yml
-            diff -u ${expectedTitle} title.yml
-            diff -u ${expectedSubagent} subagent.yml
+        sillytavern-theme-font =
+          let
+            inherit (self.nixosConfigurations.yifuwuqi.config.yi.services.sillytavern) themeFont;
+          in
+          pkgs.runCommand "check-sillytavern-theme-font"
+            {
+              nativeBuildInputs = [
+                pkgs.diffutils
+                pkgs.gawk
+              ];
+            }
+            ''
+              bash ${../../modules/services/ai/sillytavern/theme-font-test.sh} \
+                ${lib.getExe themeFont.package} \
+                ${themeFont.file}
+              touch "$out"
+            '';
 
-            HOME="$TMPDIR/headless-home" ${lib.getExe autoMaintenanceDsh} \
-              --dump-config >headless.yml 2>headless.err
-            check_no_stderr headless.err
-            extract_row session-title-llm headless.yml | awk '/^  disabled: true$/ { ok=1 } END { exit !ok }'
-            extract_row llm-pi-ai headless.yml | awk '/^      local:$/ { loc=1 } /^      yitaishi:$/ { rem=1 } END { exit !(loc && !rem) }'
+        dsh-auto-continue =
+          let
+            src = lib.fileset.toSource {
+              root = ../../modules/services/dsh;
+              fileset = lib.fileset.unions [
+                ../../modules/services/dsh/auto-continue-max-tokens.mjs
+                ../../modules/services/dsh/auto-continue-max-tokens.test.mjs
+              ];
+            };
+          in
+          pkgs.runCommand "check-dsh-auto-continue"
+            {
+              nativeBuildInputs = [ pkgs.nodejs_26 ];
+            }
+            ''
+              node --test ${src}/auto-continue-max-tokens.test.mjs
+              touch "$out"
+            '';
 
-            touch "$out"
-          '';
+        # Verify both DSH patch consumers on yifuwuqi compose without `not found`
+        # warnings on stderr:
+        # 1. Home Manager `.dsh/cordis.patch.yml` into `--profile web` (emitting
+        #    both cross-GPU offload rows: `session-title-llm` and
+        #    `subagent-model-selection-settings`).
+        # 2. `auto-maintenance-dsh` into `--profile headless` (`localOnly = true`:
+        #    `session-title-llm` disabled, `local` present, `yitaishi` absent).
+        dsh-patch-compose =
+          let
+            yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
+            patch = yifuwuqiCfg.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source;
+            autoMaintenanceDsh =
+              lib.findFirst (p: lib.getName p == "auto-maintenance-dsh")
+                (throw "dsh-patch-compose: auto-maintenance-dsh missing from yifuwuqi runner hostPackages")
+                yifuwuqiCfg.services.forgejo-runner.instances.yifuwuqi.hostPackages;
+            expectedTitle = pkgs.writeText "expected-session-title-llm.yml" ''
+              - id: session-title-llm
+                name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
+                config:
+                  maxInputBytes: 4096
+                  maxOutputTokens: 4096
+                  model: qwen3.5-9b
+                  provider: local
+                  targetCjkCharacters: 10
+                  targetWords: 5
+                  timeoutMs: 60000
+            '';
+            expectedSubagent = pkgs.writeText "expected-subagent-model-selection-settings.yml" ''
+              - id: subagent-model-selection-settings
+                name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
+                config:
+                  allowedModels:
+                    - model: qwen3.5-9b
+                      provider: local
+                    - model: qwen4-35b-a3b
+                      provider: yitaishi
+                  enabled: true
+            '';
+          in
+          pkgs.runCommand "check-dsh-patch-compose"
+            {
+              nativeBuildInputs = [
+                pkgs.diffutils
+                pkgs.gawk
+              ];
+            }
+            ''
+              extract_row() {
+                awk -v target="- id: $1" '$0 == target { p=1; print; next } /^(- |# )/ { p=0 } p' "$2"
+              }
+              check_no_stderr() {
+                if [ -s "$1" ]; then
+                  cat "$1" >&2
+                  exit 1
+                fi
+              }
+
+              mkdir -p "$TMPDIR/web-home" "$TMPDIR/headless-home"
+              HOME="$TMPDIR/web-home" ${lib.getExe pkgs.deepseek-harness} \
+                --profile web --patch ${patch} --dump-config >web.yml 2>web.err
+              check_no_stderr web.err
+              extract_row session-title-llm web.yml >title.yml
+              extract_row subagent-model-selection-settings web.yml >subagent.yml
+              diff -u ${expectedTitle} title.yml
+              diff -u ${expectedSubagent} subagent.yml
+
+              HOME="$TMPDIR/headless-home" ${lib.getExe autoMaintenanceDsh} \
+                --dump-config >headless.yml 2>headless.err
+              check_no_stderr headless.err
+              extract_row session-title-llm headless.yml | awk '/^  disabled: true$/ { ok=1 } END { exit !ok }'
+              extract_row llm-pi-ai headless.yml | awk '/^      local:$/ { loc=1 } /^      yitaishi:$/ { rem=1 } END { exit !(loc && !rem) }'
+
+              touch "$out"
+            '';
+      };
     };
-  };
 }

@@ -1,5 +1,4 @@
 {
-  pkgs,
   lib,
   config,
   ...
@@ -26,7 +25,6 @@
     ../docs/service.nix
   ];
 
-  nix.package = lib.mkForce pkgs.lixPackageSets.lix_2_96.lix;
   nixpkgs.config = {
     allowUnfree = true;
   };

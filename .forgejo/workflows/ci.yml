@@ -18,54 +18,12 @@ env:
   NIX_CONFIG: "log-format = raw-with-logs"
 
 jobs:
-  eval:
-    name: Eval
-    runs-on: native
-    timeout-minutes: 60
-    outputs:
-      items: ${{ steps.eval.outputs.items }}
-      has_items: ${{ steps.eval.outputs.has_items }}
-      run_dir: ${{ steps.eval.outputs.run_dir }}
-    steps:
-      # Loopback: the public hostname sits behind the Authelia gate.
-      - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          github-server-url: http://127.0.0.1:24200
-          persist-credentials: false
-
-      # Invoke the root-provisioned store binary (`modules/services/forgejo-runner.nix`),
-      # never `./ci/build.sh` from the checked-out branch.
-      - id: eval
-        name: Evaluate flake outputs
-        run: ci-build eval
-        env:
-          ATTIC_TOKEN: ${{ secrets.attic_token }}
-          CI: "1"
-
-  build:
-    name: Build
-    needs: eval
-    if: ${{ needs.eval.outputs.has_items == 'true' }}
-    runs-on: native
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        item: ${{ fromJSON(needs.eval.outputs.items) }}
-    steps:
-      - name: "Build & cache ${{ matrix.item }}"
-        run: ci-build build "$ITEM"
-        env:
-          ATTIC_TOKEN: ${{ secrets.attic_token }}
-          CI: "1"
-          ITEM: ${{ matrix.item }}
-          RUN_DIR: ${{ needs.eval.outputs.run_dir }}
-
   audit:
     name: Audit
     runs-on: native
     timeout-minutes: 30
     steps:
+      # Loopback: the public hostname sits behind the Authelia gate.
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           github-server-url: http://127.0.0.1:24200
@@ -83,15 +41,46 @@ jobs:
             --skip-dirs .git \
             .
 
-  finalize:
-    name: Finalize & GC roots
-    needs: [eval, build]
-    if: ${{ !cancelled() && needs.eval.result == 'success' }}
+  hydra:
+    name: Hydra
     runs-on: native
-    timeout-minutes: 30
+    timeout-minutes: 360
     steps:
-      - name: Update GC roots & report
-        run: ci-build finalize
-        env:
-          CI: "1"
-          RUN_DIR: ${{ needs.eval.outputs.run_dir }}
+      - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          github-server-url: http://127.0.0.1:24200
+          persist-credentials: false
+
+      - name: Trigger Hydra & await exact-SHA verdict
+        run: |
+          expected=$(mktemp)
+          result=$(mktemp)
+          trap 'rm -f "$expected" "$result"' EXIT
+
+          nix eval --json .#hydraJobs --apply builtins.attrNames >"$expected"
+
+          hydra-bridge trigger \
+            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
+            --username forgejo-trigger \
+            --password-file /run/secrets/tokens/hydra-trigger-password \
+            --project nixos \
+            --branch "$GITHUB_REF_NAME"
+
+          set +e
+          hydra-bridge wait \
+            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
+            --public-hydra-url "https://hydra.aset.love" \
+            --project nixos \
+            --jobset "$GITHUB_REF_NAME" \
+            --rev "$GITHUB_SHA" \
+            --expected-jobs "$expected" \
+            --poll-seconds 10 \
+            --timeout-seconds 18000 >"$result"
+          rc=$?
+          set -e
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$result" ]; then
+            jq -r '"## Hydra CI (`" + .decision.state + "`)\n\n- **Revision:** `" + .decision.rev + "`\n- **Evaluation:** " + .target_url + "\n- **Summary:** " + .decision.description + (if (.decision.failed | length) > 0 then "\n- **Failed:** `" + (.decision.failed | join("`, `")) + "`" else "" end) + (if (.decision.missing | length) > 0 then "\n- **Missing:** `" + (.decision.missing | join("`, `")) + "`" else "" end)' "$result" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          cat "$result" >&2
+          exit "$rc"

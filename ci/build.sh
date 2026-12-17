@@ -129,7 +129,7 @@ eval_local_subset() {
   mkdir -p "$gc_dir"
   local -a cmd=(nix-eval-jobs)
   if ! command -v nix-eval-jobs >/dev/null 2>&1; then
-    cmd=(nix run --inputs-from . "nixpkgs#lixPackageSets.lix_2_96.nix-eval-jobs" --)
+    cmd=(nix run --inputs-from . "nixpkgs#nix-eval-jobs" --)
   fi
   local raw="$out_file.raw" rc=0
   "${cmd[@]}" --flake ".#hydraJobs" --select "$(mk_select_expr "$@")" \

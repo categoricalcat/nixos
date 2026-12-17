@@ -8,6 +8,7 @@
 
 let
   proxyLib = import ./proxy-vhosts.nix { inherit lib config; };
+  hydra = allAddresses.hosts.yifuwuqi.services.hydra;
   hasOpencode = (options.services ? opencode) && config.services.opencode.enable;
   hasDsh = (options.services ? dsh) && config.services.dsh.enable;
 in
@@ -57,7 +58,21 @@ in
         }
       '';
 
-      virtualHosts = proxyLib.mkLocalVhosts { inherit allAddresses; };
+      virtualHosts = lib.recursiveUpdate (proxyLib.mkLocalVhosts { inherit allAddresses; }) {
+        ${hydra.domain}.locations."/ws" = {
+          proxyPass = "http://127.0.0.1:${toString hydra.wsPort}";
+          proxyWebsockets = true;
+          extraConfig = ''
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $forwarded_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Host $forwarded_host;
+            proxy_set_header X-Forwarded-Proto $forwarded_proto;
+            proxy_read_timeout 1d;
+            proxy_send_timeout 1d;
+          '';
+        };
+      };
     };
   };
 }

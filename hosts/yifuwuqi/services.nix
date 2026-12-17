@@ -48,6 +48,7 @@ in
     ../../modules/services/dsh
     ../../modules/services/attic/server.nix
     ../../modules/services/attic/closure-keeper.nix
+    ../../modules/services/hydra/coordinator.nix
     ../../modules/services/jellyfin.nix
     ../../modules/services/pinepods.nix
     ../../modules/services/homepage
@@ -82,6 +83,12 @@ in
     };
 
     services = {
+      hydra = {
+        enable = true;
+        ciTrigger.enable = true;
+      };
+      nixCache.enable = true;
+
       arr = {
         enable = true;
         inherit systemdHardening;
