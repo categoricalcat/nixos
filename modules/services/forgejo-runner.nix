@@ -150,10 +150,11 @@ in
         })
       ];
       settings = {
-        # Runs audit, Hydra trigger/wait, manual CD, and auto-maintenance jobs;
-        # committed Nix evaluations and builds are scheduled solely by Hydra.
+        # Runs audit, Hydra eval/log-watcher matrix jobs (HTTP polling only, no
+        # local Nix compilation), manual CD, and auto-maintenance; Hydra is the
+        # sole Nix CI scheduler.
         runner = {
-          capacity = 4;
+          capacity = 8;
           labels = [ "native:host" ];
           timeout = "12h";
         };

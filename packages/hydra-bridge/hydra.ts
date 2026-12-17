@@ -15,11 +15,15 @@ export interface HydraBuild {
   finished?: number;
   id: number;
   job?: string;
+  starttime?: null | number;
+  stoptime?: null | number;
+  timestamp?: number;
 }
 
 export interface HydraEvaluation {
   flake?: null | string;
   id: number;
+  timestamp?: number;
 }
 
 export interface NormalizedBuild {
@@ -272,6 +276,41 @@ export const fetchEvaluationBuilds = async (
           isRecord(entry) && typeof entry["id"] === "number",
       )
     : [];
+};
+
+export const fetchBuild = async (
+  hydraUrl: string,
+  buildId: number,
+): Promise<HydraBuild> => {
+  const base = trimTrailingSlash(hydraUrl);
+  const payload = await httpJson(`${base}/build/${buildId}`);
+
+  if (!isRecord(payload) || typeof payload["id"] !== "number") {
+    throw new Error(`unexpected /build/${buildId} payload`);
+  }
+
+  return payload as unknown as HydraBuild;
+};
+
+export const fetchBuildLog = async (
+  hydraUrl: string,
+  buildId: number,
+): Promise<null | string> => {
+  const base = trimTrailingSlash(hydraUrl);
+  const url = `${base}/build/${buildId}/log/raw`;
+  assertHttpUrl(url);
+  const response = await fetch(url, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} for GET ${url}`);
+  }
+
+  return response.text();
 };
 
 export const waitForHydra = async (

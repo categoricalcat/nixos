@@ -1,11 +1,6 @@
 # shellcheck shell=bash
 # Sourced by ci/deploy.sh.
 
-case "${NIX_CONFIG:-}" in
-*log-format*) ;;
-*) export NIX_CONFIG="log-format = raw-with-logs"$'\n'"${NIX_CONFIG:-}" ;;
-esac
-
 ci_ssh_key() {
   if [ "${SSH_KEY:-}" != "" ]; then
     if [ ! -r "$SSH_KEY" ]; then

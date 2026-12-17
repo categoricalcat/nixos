@@ -7,6 +7,8 @@ import {
   areRecordsEqual,
   compareCodeUnit,
   type ExpectedJobSpec,
+  fetchBuild,
+  fetchBuildLog,
   fetchEvaluationBuilds,
   fetchJobsetEvaluations,
   httpJson,
@@ -57,6 +59,7 @@ export interface StatusDecision {
 }
 
 export interface WaitOptions {
+  evalOnly?: boolean;
   expectedJobsPath?: string;
   hydraUrl: string;
   jobset: string;
@@ -71,6 +74,33 @@ export interface WaitOptions {
 export interface WaitResult {
   decision: StatusDecision;
   target_url: string;
+  watch_builds: WatchBuildTarget[];
+}
+
+export interface WatchBuildOptions {
+  buildId: number;
+  hydraUrl: string;
+  onProgress?: (message: string) => void;
+  pollMs?: number;
+  publicHydraUrl?: string;
+  timeoutMs?: number;
+}
+
+export interface WatchBuildResult {
+  buildStatus: null | number;
+  drvPath: null | string;
+  durationSeconds: null | number;
+  finished: number;
+  id: number;
+  job: string;
+  log: null | string;
+  statusLabel: string;
+  target_url: string;
+}
+
+export interface WatchBuildTarget {
+  id: number;
+  job: string;
 }
 
 const checkExpected = (
@@ -440,6 +470,78 @@ const inspectMissingEvaluation = (
   };
 };
 
+const selectWatchBuilds = (
+  builds: readonly HydraBuild[],
+  evalTimestamp: number,
+): WatchBuildTarget[] =>
+  builds
+    .filter((build): build is HydraBuild & { job: string } => {
+      if (typeof build.job !== "string" || build.job === "") return false;
+      if (build.finished !== 1 || build.buildstatus !== 0) return true;
+      return evalTimestamp > 0 && (build.timestamp ?? 0) >= evalTimestamp;
+    })
+    .map((build) => ({ id: build.id, job: build.job }))
+    .toSorted((left, right) => compareCodeUnit(left.job, right.job));
+
+const BUILD_STATUS_LABELS: Record<number, string> = {
+  0: "succeeded",
+  1: "failed",
+  2: "dependency failed",
+  3: "aborted",
+  4: "cancelled",
+  6: "failed with output",
+  7: "timed out",
+  9: "unsupported system/features",
+  10: "log limit exceeded",
+  11: "output size limit exceeded",
+  12: "non-deterministic",
+};
+
+const describeBuildStatus = (status: null | number): string =>
+  status === null
+    ? "unknown"
+    : (BUILD_STATUS_LABELS[status] ?? `status ${status}`);
+
+const resolveEvaluationStep = async (
+  hydraBase: string,
+  publicHydra: string,
+  evaluations: readonly HydraEvaluation[],
+  matching: readonly HydraEvaluation[],
+  targetRevision: string,
+  expectedJobs: ExpectedJobs | null,
+  options: WaitOptions,
+): Promise<null | WaitResult> => {
+  let latest = matching[0];
+  if (latest === undefined) return null;
+
+  for (const entry of matching) {
+    if (entry.id > latest.id) latest = entry;
+  }
+
+  const builds = await fetchEvaluationBuilds(hydraBase, latest.id);
+  const decision = decideStatus(
+    evaluations,
+    new Map([[latest.id, builds]]),
+    targetRevision,
+    expectedJobs,
+  );
+
+  if (options.evalOnly === true || decision.state !== "pending") {
+    return {
+      decision,
+      target_url: buildTargetUrl(
+        publicHydra,
+        options.project,
+        options.jobset,
+        decision.eval_id,
+      ),
+      watch_builds: selectWatchBuilds(builds, latest.timestamp ?? 0),
+    };
+  }
+
+  return null;
+};
+
 export const waitForRevision = async (
   options: WaitOptions,
 ): Promise<WaitResult> => {
@@ -473,28 +575,20 @@ export const waitForRevision = async (
     );
 
     if (matching.length > 0) {
-      const latestId = Math.max(...matching.map((entry) => entry.id));
-      const builds = await fetchEvaluationBuilds(hydraBase, latestId);
-      const decision = decideStatus(
+      const resolved = await resolveEvaluationStep(
+        hydraBase,
+        publicHydra,
         evaluations,
-        new Map([[latestId, builds]]),
+        matching,
         targetRevision,
         expectedJobs,
+        options,
       );
 
-      if (decision.state !== "pending") {
-        return {
-          decision,
-          target_url: buildTargetUrl(
-            publicHydra,
-            options.project,
-            options.jobset,
-            decision.eval_id,
-          ),
-        };
-      }
-
-      emitProgress(decision.description);
+      if (resolved !== null) return resolved;
+      emitProgress(
+        `waiting for Hydra builds of ${options.project}:${options.jobset} @ ${targetRevision.slice(0, 12)}`,
+      );
     } else {
       const jobsetState = await fetchJobsetState(
         hydraBase,
@@ -517,6 +611,7 @@ export const waitForRevision = async (
             options.jobset,
             null,
           ),
+          watch_builds: [],
         };
       }
 
@@ -543,6 +638,69 @@ export const waitForRevision = async (
           options.jobset,
           null,
         ),
+        watch_builds: [],
+      };
+    }
+
+    await delay(pollMs);
+  }
+};
+
+export const watchBuild = async (
+  options: WatchBuildOptions,
+): Promise<WatchBuildResult> => {
+  const hydraBase = trimTrailingSlash(options.hydraUrl);
+  const publicHydra = trimTrailingSlash(options.publicHydraUrl ?? hydraBase);
+  const pollMs = options.pollMs ?? 5000;
+  const timeoutMs = options.timeoutMs ?? 10_800_000;
+  const deadline = Date.now() + timeoutMs;
+  const targetUrl = `${publicHydra}/build/${options.buildId}`;
+  let hasLoggedWait = false;
+
+  while (true) {
+    const build = await fetchBuild(hydraBase, options.buildId);
+
+    if (build.finished === 1) {
+      const log = await fetchBuildLog(hydraBase, options.buildId);
+      const buildStatus = build.buildstatus ?? null;
+      const durationSeconds =
+        typeof build.starttime === "number" &&
+        typeof build.stoptime === "number" &&
+        build.stoptime >= build.starttime
+          ? build.stoptime - build.starttime
+          : null;
+
+      return {
+        buildStatus,
+        drvPath: build.drvpath ?? null,
+        durationSeconds,
+        finished: 1,
+        id: build.id,
+        job: build.job ?? String(build.id),
+        log,
+        statusLabel: describeBuildStatus(buildStatus),
+        target_url: targetUrl,
+      };
+    }
+
+    if (!hasLoggedWait) {
+      hasLoggedWait = true;
+      options.onProgress?.(
+        `waiting for Hydra build #${options.buildId} (${build.job ?? "unknown"}) — ${targetUrl}`,
+      );
+    }
+
+    if (Date.now() >= deadline) {
+      return {
+        buildStatus: null,
+        drvPath: build.drvpath ?? null,
+        durationSeconds: null,
+        finished: 0,
+        id: build.id,
+        job: build.job ?? String(build.id),
+        log: null,
+        statusLabel: "timed out waiting for Hydra build",
+        target_url: targetUrl,
       };
     }
 

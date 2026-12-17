@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import type { HydraBuild, HydraEvaluation } from "./hydra.ts";
 
-import { decideStatus, waitForRevision } from "./status.ts";
+import { decideStatus, waitForRevision, watchBuild } from "./status.ts";
 
 const SHA1 = "1".repeat(40);
 const SHA2 = "2".repeat(40);
@@ -335,6 +335,125 @@ test("waitForRevision polls pending eval -> success and reports eval errors", as
 
     assert.equal(failed.decision.state, "failure");
     assert.match(failed.decision.description, /flake syntax error/);
+  } finally {
+    server.close();
+  }
+});
+
+test("waitForRevision evalOnly selects newly built/pending jobs and watchBuild streams raw logs", async () => {
+  let buildPoll = 0;
+
+  const server = createServer((request, response) => {
+    if (request.url === "/jobset/nixos/develop/evals") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          evals: [
+            {
+              flake: `git+http://127.0.0.1/yi/nixos?rev=${SHA1}`,
+              id: 5,
+              timestamp: 2000,
+            },
+          ],
+        }),
+      );
+      return;
+    }
+
+    if (request.url === "/eval/5/builds") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          { ...makeBuild(1, "cached-old", 0, 1), timestamp: 1000 },
+          { ...makeBuild(88, "new-fast", 0, 1), timestamp: 2000 },
+          { ...makeBuild(89, "pending-job", 0, 0), timestamp: 2000 },
+        ]),
+      );
+      return;
+    }
+
+    if (request.url === "/build/89") {
+      buildPoll += 1;
+      response.writeHead(200, { "Content-Type": "application/json" });
+      const finished = buildPoll >= 2 ? 1 : 0;
+      response.end(
+        JSON.stringify({
+          ...makeBuild(89, "pending-job", 0, finished),
+          starttime: 2010,
+          stoptime: 2025,
+        }),
+      );
+      return;
+    }
+
+    if (request.url === "/build/89/log/raw") {
+      response.writeHead(302, { Location: "/log/89-raw" });
+      response.end();
+      return;
+    }
+
+    if (request.url === "/log/89-raw") {
+      response.writeHead(200, { "Content-Type": "text/plain" });
+      response.end("step 1 ok\nstep 2 ok\n");
+      return;
+    }
+
+    if (request.url === "/build/90") {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(makeBuild(90, "broken-dep", 2, 1)));
+      return;
+    }
+
+    response.writeHead(404);
+    response.end("not found");
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    const hydraUrl = `http://127.0.0.1:${port}`;
+    const evalResult = await waitForRevision({
+      evalOnly: true,
+      hydraUrl,
+      jobset: "develop",
+      pollMs: 10,
+      project: "nixos",
+      publicHydraUrl: "https://hydra.aset.love",
+      revision: SHA1,
+      timeoutMs: 5000,
+    });
+
+    assert.equal(evalResult.decision.eval_id, 5);
+    assert.deepEqual(evalResult.watch_builds, [
+      { id: 88, job: "new-fast" },
+      { id: 89, job: "pending-job" },
+    ]);
+
+    const watchedOk = await watchBuild({
+      buildId: 89,
+      hydraUrl,
+      pollMs: 10,
+      publicHydraUrl: "https://hydra.aset.love",
+      timeoutMs: 5000,
+    });
+    assert.equal(watchedOk.buildStatus, 0);
+    assert.equal(watchedOk.durationSeconds, 15);
+    assert.equal(watchedOk.log, "step 1 ok\nstep 2 ok\n");
+    assert.equal(watchedOk.statusLabel, "succeeded");
+
+    const watchedFailed = await watchBuild({
+      buildId: 90,
+      hydraUrl,
+      pollMs: 10,
+      publicHydraUrl: "https://hydra.aset.love",
+      timeoutMs: 5000,
+    });
+    assert.equal(watchedFailed.buildStatus, 2);
+    assert.equal(watchedFailed.log, null);
+    assert.equal(watchedFailed.statusLabel, "dependency failed");
   } finally {
     server.close();
   }

@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { initEmptyCacheDatabase, syncCache } from "./cache.ts";
 import { resolveDeploy } from "./deploy-gate.ts";
 import { readSecretFile, syncJobsets, triggerJobset } from "./hydra.ts";
-import { reportStatus, waitForRevision } from "./status.ts";
+import { reportStatus, waitForRevision, watchBuild } from "./status.ts";
 
 class UsageError extends Error {}
 
@@ -171,6 +171,7 @@ const runWait = async (arguments_: readonly string[]): Promise<void> => {
   const { values } = parseArgs({
     args: [...arguments_],
     options: {
+      "eval-only": { type: "boolean" },
       "expected-jobs": { type: "string" },
       "hydra-url": { type: "string" },
       jobset: { type: "string" },
@@ -182,6 +183,7 @@ const runWait = async (arguments_: readonly string[]): Promise<void> => {
     },
     strict: true,
   });
+  const isEvalOnly = values["eval-only"] === true;
   const expectedJobsPath = optionalString(values, "expected-jobs");
   const publicHydraUrl = optionalString(values, "public-hydra-url");
   const pollSeconds = parseInteger(optionalString(values, "poll-seconds"), 10);
@@ -190,6 +192,7 @@ const runWait = async (arguments_: readonly string[]): Promise<void> => {
     10_800,
   );
   const result = await waitForRevision({
+    evalOnly: isEvalOnly,
     ...(expectedJobsPath !== undefined && { expectedJobsPath }),
     hydraUrl: requireString(values, "hydra-url"),
     jobset: requireString(values, "jobset"),
@@ -203,7 +206,70 @@ const runWait = async (arguments_: readonly string[]): Promise<void> => {
     timeoutMs: timeoutSeconds * 1000,
   });
   console.log(JSON.stringify(result));
-  if (result.decision.state !== "success") process.exitCode = 1;
+  const { decision } = result;
+  const isEvalReady =
+    decision.eval_id !== null &&
+    decision.missing.length === 0 &&
+    decision.mismatched.length === 0 &&
+    decision.state !== "error";
+
+  if (isEvalOnly) {
+    if (!isEvalReady) process.exitCode = 1;
+  } else if (decision.state !== "success") {
+    process.exitCode = 1;
+  }
+};
+
+const runWatchBuild = async (arguments_: readonly string[]): Promise<void> => {
+  const { values } = parseArgs({
+    args: [...arguments_],
+    options: {
+      "build-id": { type: "string" },
+      "hydra-url": { type: "string" },
+      "poll-seconds": { type: "string" },
+      "public-hydra-url": { type: "string" },
+      "timeout-seconds": { type: "string" },
+    },
+    strict: true,
+  });
+  const buildId = parseInteger(requireString(values, "build-id"), 0);
+  const publicHydraUrl = optionalString(values, "public-hydra-url");
+  const pollSeconds = parseInteger(optionalString(values, "poll-seconds"), 5);
+  const timeoutSeconds = parseInteger(
+    optionalString(values, "timeout-seconds"),
+    18_000,
+  );
+  const result = await watchBuild({
+    buildId,
+    hydraUrl: requireString(values, "hydra-url"),
+    onProgress: (message) => {
+      console.error(message);
+    },
+    pollMs: pollSeconds * 1000,
+    ...(publicHydraUrl !== undefined && { publicHydraUrl }),
+    timeoutMs: timeoutSeconds * 1000,
+  });
+
+  const duration =
+    result.durationSeconds === null ? "" : ` (${result.durationSeconds}s)`;
+  console.log(`Hydra build #${result.id}: ${result.job}${duration}`);
+  console.log(`URL: ${result.target_url}`);
+  if (result.drvPath !== null) console.log(`Drv: ${result.drvPath}`);
+  console.log("");
+
+  if (result.log === null) {
+    console.log("(cached output — no build log)");
+  } else if (result.log.trim() === "") {
+    console.log("(build completed with empty log)");
+  } else {
+    process.stdout.write(result.log);
+    if (!result.log.endsWith("\n")) console.log("");
+  }
+
+  console.log("");
+  const icon = result.buildStatus === 0 ? "✔" : "✘";
+  console.log(`${icon} ${result.job}: ${result.statusLabel}`);
+  if (result.buildStatus !== 0) process.exitCode = 1;
 };
 
 const runInitCache = (arguments_: readonly string[]): void => {
@@ -297,7 +363,7 @@ const runResolveCd = async (arguments_: readonly string[]): Promise<void> => {
 };
 
 const USAGE =
-  "usage: hydra-bridge <sync-jobsets|trigger|report|wait|init-cache|sync-cache|resolve-cd> [options]";
+  "usage: hydra-bridge <sync-jobsets|trigger|report|wait|watch-build|init-cache|sync-cache|resolve-cd> [options]";
 
 export const main = async (
   argv: readonly string[] = process.argv.slice(2),
@@ -338,6 +404,11 @@ export const main = async (
 
       case "wait": {
         await runWait(rest);
+        return;
+      }
+
+      case "watch-build": {
+        await runWatchBuild(rest);
         return;
       }
 

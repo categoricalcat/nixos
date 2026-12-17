@@ -15,7 +15,6 @@ concurrency:
 env:
   CLICOLOR_FORCE: "1"
   FORCE_COLOR: "1"
-  NIX_CONFIG: "log-format = raw-with-logs"
 
 jobs:
   audit:
@@ -41,17 +40,21 @@ jobs:
             --skip-dirs .git \
             .
 
-  hydra:
-    name: Hydra
+  eval:
+    name: Eval
     runs-on: native
-    timeout-minutes: 360
+    timeout-minutes: 60
+    outputs:
+      items: ${{ steps.eval.outputs.items }}
+      has_items: ${{ steps.eval.outputs.has_items }}
     steps:
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           github-server-url: http://127.0.0.1:24200
           persist-credentials: false
 
-      - name: Trigger Hydra & await exact-SHA verdict
+      - id: eval
+        name: Trigger Hydra & await evaluation
         run: |
           expected=$(mktemp)
           result=$(mktemp)
@@ -68,6 +71,7 @@ jobs:
 
           set +e
           hydra-bridge wait \
+            --eval-only \
             --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
             --public-hydra-url "https://hydra.aset.love" \
             --project nixos \
@@ -75,21 +79,16 @@ jobs:
             --rev "$GITHUB_SHA" \
             --expected-jobs "$expected" \
             --poll-seconds 10 \
-            --timeout-seconds 18000 >"$result"
+            --timeout-seconds 3600 >"$result"
           rc=$?
           set -e
 
           if [ -s "$result" ]; then
             jq -r '
-              "Hydra CI (\(.decision.state)) — \(.decision.description)",
+              "Hydra Eval (\(.decision.state)) — \(.decision.description)",
               "Revision:   \(.decision.rev)",
               "Evaluation: \(.target_url)",
-              "",
-              (.decision.builds | to_entries | sort_by(.key)[] |
-                (if .value.finished == 1 and .value.buildStatus == 0 then "  ✔"
-                 elif .value.finished == 1 then "  ✘"
-                 else "  …" end)
-                + " " + .key + "  https://hydra.aset.love/build/\(.value.id)"),
+              "Matrix jobs: \(.watch_builds | length) changed/pending, \((.decision.builds | length) - (.watch_builds | length)) reused",
               (if (.decision.missing | length) > 0 then
                 "", "Missing jobs: " + (.decision.missing | join(", "))
                else empty end),
@@ -98,12 +97,32 @@ jobs:
                else empty end)
             ' "$result"
 
-            while IFS=$'\t' read -r job build_id; do
-              [ -n "$build_id" ] || continue
-              echo "::group::Log: $job (https://hydra.aset.love/build/$build_id)"
-              curl -sS -m 15 "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}/build/${build_id}/log/raw" \
-                | tail -n 120 || echo "(build log unavailable)"
-              echo "::endgroup::"
-            done < <(jq -r '.decision.failed[] as $j | [$j, (.decision.builds[$j].id // "")] | @tsv' "$result")
+            items=$(jq -c '[.watch_builds[] | "\(.job)#\(.id)"]' "$result")
+            has_items=$(jq -r 'if (.watch_builds | length) > 0 then "true" else "false" end' "$result")
+            printf 'items=%s\n' "$items" >>"$GITHUB_OUTPUT"
+            printf 'has_items=%s\n' "$has_items" >>"$GITHUB_OUTPUT"
           fi
           exit "$rc"
+
+  build:
+    name: Build
+    needs: eval
+    if: ${{ needs.eval.outputs.has_items == 'true' }}
+    runs-on: native
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.eval.outputs.items) }}
+    steps:
+      - name: "Hydra log: ${{ matrix.item }}"
+        run: |
+          build_id="${ITEM##*#}"
+          hydra-bridge watch-build \
+            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
+            --public-hydra-url "https://hydra.aset.love" \
+            --build-id "$build_id" \
+            --poll-seconds 5 \
+            --timeout-seconds 18000
+        env:
+          ITEM: ${{ matrix.item }}

@@ -57,11 +57,12 @@ The CI workflow runs on pushes to `main` and `develop` and manual `workflow_disp
 
 - **Concurrency**: Groups runs by `ci-${{ github.ref }}` without cancelling in-progress `main`/`develop` runs.
 - **`audit` (`Audit`)**: Runs `flake-checker` and `trivy fs --severity CRITICAL,HIGH` using the runner's `hostPackages` and local Trivy cache under `/var/lib/nix-builder/trivy-cache`.
-- **`hydra` (`Hydra`)**:
+- **`eval` (`Eval`)**:
   - Lists declared job names from the clean checkout (`nix eval --json .#hydraJobs --apply builtins.attrNames` — all `checks`, 5 `nixos-<host>` systems, 4 `deploy-<host>` activatable wrappers, and 3 `shell-<name>` devShells).
   - Triggers Hydra over loopback via `hydra-bridge trigger --username forgejo-trigger` (scoped strictly to the `eval-jobset` Hydra role via `/run/secrets/tokens/hydra-trigger-password`).
-  - Awaits the exact-SHA evaluation and build verdict via `hydra-bridge wait --expected-jobs`, printing a sorted per-job status table with clickable `https://hydra.aset.love/build/<id>` links and `::group::` raw log tails for any failed build.
-  - Per-derivation live WebSocket logs (`hydra-ws`) and historical build logs live in Hydra's UI behind Authelia at `https://hydra.aset.love/`.
+  - Awaits the exact-SHA evaluation via `hydra-bridge wait --eval-only --expected-jobs`, verifies all declared jobs exist, and emits only changed/pending/failed Hydra builds as a dynamic matrix JSON.
+- **`build` (`Build (<job>)`, `fail-fast: false`)**:
+  - Read-only HTTP log watchers (no checkout, no local `nix build` — Hydra remains the sole scheduler/builder). Each matrix job runs `hydra-bridge watch-build --build-id <id>`, waits for Hydra to finish that derivation, prints its full raw build log (`GET /build/<id>/log/raw`) + link to `https://hydra.aset.love/build/<id>`, and exits `0`/`1` on Hydra's verdict. Live WebSocket streaming also remains available at `https://hydra.aset.love/`.
 
 ______________________________________________________________________
 
