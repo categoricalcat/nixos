@@ -22,10 +22,8 @@ in
     ];
 
     environment.systemPackages = [
-      pkgs.gnome-screenshot
       pkgs.awww
       pkgs.xwayland-satellite
-      inputs.niri-float-sticky.packages.${pkgs.stdenv.hostPlatform.system}.default
     ];
 
     programs.niri.enable = true;

@@ -102,8 +102,7 @@ in
                 "-c"
                 "wl-paste --watch cliphist store &"
               ];
-            }
-          ++ [ { argv = [ "niri-float-sticky" ]; } ];
+            };
 
         environment = common.environment // {
           XDG_CURRENT_DESKTOP = "niri";
