@@ -5,6 +5,7 @@ let
   aiModels = import ../../modules/services/ai/models.nix { inherit lib; };
   generatedSources = builtins.fromJSON (builtins.readFile ../../nix/sources/generated.json);
   opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
+  opencodeYitaishi = aiModels.opencodeModelsForHost "yitaishi";
   opencodeAgents =
     self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
 
@@ -62,6 +63,13 @@ let
       testOpencodeTextOutput = {
         expr = opencodeYifuwuqi."starry-ocean-12b-uncensored".limit.output;
         expected = 8192;
+      };
+      testOpencodeYitaishiContext = {
+        expr = opencodeYitaishi."qwen4-35b-a3b".limit;
+        expected = {
+          context = 98304;
+          output = 32768;
+        };
       };
       testImageWidth = {
         expr = (aiModels.imageModelsForHost "yitaishi").noobai.width;

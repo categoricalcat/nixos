@@ -7,9 +7,9 @@
 #        cache for its 40 sliding-window layers)
 #     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download; not measured on this APU)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
-#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 32.0 GB download; n-gram engram
-#        table stays on host RAM via `-ot per_layer_token_embd=CPU`; not
-#        measured on this card)
+#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 32.0 GB download; 96k context
+#        restores the prior workstation window; n-gram engram table stays on
+#        host RAM via `-ot per_layer_token_embd=CPU`; VRAM at 96k unmeasured)
 #     -> Cyrogen Vesper 31B (~17.40 GiB Q4_K_M imatrix weights + ~1.74 GiB
 #        64k Q8 KV cache via 10 global-attention layers with shared K=V plus
 #        fixed 1024-token cache for its 50 sliding-window layers; ~3.07 GiB
@@ -97,7 +97,8 @@ let
       reasoning = true;
       # Qwen4 supports xhigh, high, low and off.
       reasoningEffort = "xhigh";
-      contextLength = 32768;
+      # Restore the prior workstation window (native support is 1M).
+      contextLength = 98304;
       llamaCpp = {
         # Official censored Qwen4-35B-A3B; unsloth Dynamic IQ4_XS, the 24 GB quant.
         # The n-gram engram table stays on host RAM (`-ot`), mmap-loaded on demand.

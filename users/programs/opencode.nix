@@ -130,7 +130,7 @@ in
         # agents (`title`, `summary`, `explore`) pin `localModel` so heavy
         # sessions never queue titles, short summaries, or codebase searches on
         # yitaishi's `--parallel 1` slot (`title` and `summary` disable thinking
-        # via `#fast`; `compaction` stays unpinned so a 32k heavy transcript
+        # via `#fast`; `compaction` stays unpinned so a 96k heavy transcript
         # compacts on the session model rather than overflowing 64k local).
         agents = {
           build.permissions = subagentAllow;
@@ -154,7 +154,7 @@ in
             permissions = workerPermissions;
           };
           heavy = {
-            description = "Cross-GPU worker on yitaishi (Qwen4-35B-A3B, 32k, xhigh reasoning) for deep architecture, debugging, and diff review offload when yitaishi is online";
+            description = "Cross-GPU worker on yitaishi (Qwen4-35B-A3B, 96k, xhigh reasoning) for deep architecture, debugging, and diff review offload when yitaishi is online";
             mode = "subagent";
             model = ai.defaultModels.workstationAgent.route;
             permissions = workerPermissions;
