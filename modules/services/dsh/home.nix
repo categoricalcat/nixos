@@ -23,9 +23,8 @@ in
         DSH_TELEMETRY_DISABLED = "1";
       };
 
-      # Home patch outranks every profile's cordis.patch.yml, including a
-      # Models-page rewrite of that file. dsh 0.2.2-rc.3 has no
-      # dsh-llm-pi-ai/provider subpath; the row override is the whole config.
+      # The home patch overrides the whole provider row, even after the
+      # Models page rewrites an individual profile's cordis.patch.yml.
       #
       # The web bundle mounts dsh-mcp-manager as row `mcp-manager` with no
       # servers; a patch replaces its whole `servers` map. Same source of

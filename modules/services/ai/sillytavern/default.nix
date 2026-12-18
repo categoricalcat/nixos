@@ -37,52 +37,6 @@ let
       lib.concatLists
     ];
 
-  modelPresets = {
-    "starry-ocean-12b-uncensored" = {
-      # Gemma 4 RP baseline: Temp 0.9 + MinP 0.05 without extra penalties.
-      temperature = 0.9;
-      topP = 1.0;
-      topK = 0;
-      minP = 0.05;
-      presencePenalty = 0.0;
-      promptPostProcessing = "merge";
-      reasoningTemplate = "Blank";
-    };
-    "cyrogen-vesper-31b-uncensored" = {
-      # Gemma 4 31B RP merge (MeroMero-heretic + Vesper-Nocturne): Temp 0.95,
-      # TopP 0.95, MinP 0.05 without extra penalties.
-      temperature = 0.95;
-      topP = 0.95;
-      topK = 0;
-      minP = 0.05;
-      presencePenalty = 0.0;
-      promptPostProcessing = "merge";
-      reasoningTemplate = "Blank";
-    };
-    "qwen3.5-9b" = {
-      # Qwen3.5 post-train: use its thinking samplers and normalize unsupported
-      # non-leading system roles with `semi_tools`.
-      temperature = 1.0;
-      topP = 0.95;
-      topK = 20;
-      minP = 0.0;
-      presencePenalty = 0.0;
-      promptPostProcessing = "semi_tools";
-      reasoningTemplate = "Think XML";
-    };
-    "qwen4-35b-a3b" = {
-      # Qwen4 thinking-mode samplers; normalize non-leading system roles with
-      # `semi_tools` as on the previous Qwen3.8 template.
-      temperature = 1.0;
-      topP = 0.95;
-      topK = 20;
-      minP = 0.0;
-      presencePenalty = 0.0;
-      promptPostProcessing = "semi_tools";
-      reasoningTemplate = "Think XML";
-    };
-  };
-
   hostedModels = entriesForService "llama-cpp" (
     hostName: endpoint:
     lib.mapAttrsToList (model: modelCfg: {
@@ -97,10 +51,12 @@ let
 
   specFor =
     model:
-    assert lib.assertMsg (
-      modelPresets ? ${model}
-    ) "yi.services.sillytavern: model '${model}' has no SillyTavern preset.";
-    modelPresets.${model};
+    model.sampler
+    // {
+      presencePenalty = 0.0;
+      promptPostProcessing = if model.tools then "semi_tools" else "merge";
+      reasoningTemplate = if model.reasoning then "Think XML" else "Blank";
+    };
   presetNameFor = model: "Nix - ${model}";
   profileIdFor =
     hostName: model: modelCfg:
@@ -111,7 +67,7 @@ let
     entry:
     entry
     // {
-      spec = specFor entry.model;
+      spec = specFor entry.modelCfg;
       presetName = presetNameFor entry.model;
     }
   ) hostedModels;
@@ -263,7 +219,7 @@ let
   defaultModel = ai.defaultModels.sillytavern;
   defaultProfileId = profileIdFor defaultModel.targetHost defaultModel.name defaultModel;
   defaultProfile = lib.findFirst (p: p.id == defaultProfileId) null profiles;
-  defaultSpec = specFor defaultModel.name;
+  defaultSpec = specFor defaultModel;
 
   reasoningTemplateData = {
     Blank = {

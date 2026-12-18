@@ -90,6 +90,12 @@ in
       description = "IP address sd-server listens on.";
     };
 
+    vaeTiling = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Tile VAE decoding to reduce peak VRAM; disable only for a measured comparison.";
+    };
+
     allowedClients = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -187,10 +193,11 @@ in
         # Writable HOME for Mesa/RADV Vulkan shader cache under DynamicUser.
         environment.HOME = cacheDir;
 
-        # A dead server must fail the start instead of polling until the timeout.
+        # Type=exec waits for the DynamicUser transition. Check liveness without
+        # requiring permission to signal the process during startup.
         postStart = ''
-          until curl -fso /dev/null http://${lib.escapeShellArg probeHost}:${toString addresses.services.sd-cpp.port}/v1/models; do
-            kill -0 "$MAINPID"
+          until curl --max-time 3 -fso /dev/null http://${lib.escapeShellArg probeHost}:${toString addresses.services.sd-cpp.port}/v1/models; do
+            [[ -d /proc/$MAINPID ]] || exit 1
             sleep 0.2
           done
         '';
@@ -201,6 +208,7 @@ in
             "ProcSubset"
           ]
           // {
+            Type = "exec";
             ExecStart = lib.concatStringsSep " " (
               [
                 (lib.getExe' (
@@ -221,8 +229,8 @@ in
                 "--backend ${if cfg.backend == "vulkan" then "vulkan0" else "rocm0"}"
                 "--offload-to-cpu"
                 "--flash-attn on"
-                "--vae-tiling"
               ]
+              ++ lib.optional cfg.vaeTiling "--vae-tiling"
               ++ modelFileFlags
               ++ lib.optional (defaultModel ? prediction) "--prediction ${defaultModel.prediction}"
               ++ [

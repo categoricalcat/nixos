@@ -32,11 +32,9 @@ in
           api = "openai-completions";
           inherit (p) baseURL;
           # llama-server rejects the developer role and max_completion_tokens.
-          # qwen-chat-template is what turns the effort menu into enable_thinking.
           compat = {
             supportsDeveloperRole = false;
             maxTokensField = "max_tokens";
-            thinkingFormat = "qwen-chat-template";
           };
           # Capability ceiling, not per-model `maxTokens`: a model-level cap stamps
           # a fixed request max_tokens and makes compaction-basic subtract it on top
@@ -47,21 +45,33 @@ in
           reasoning = lib.findFirst (effort: effort != null) "high" (
             lib.mapAttrsToList (_: m: m.reasoningEffort or null) models
           );
-          models = lib.mapAttrsToList (modelId: m: {
-            id = modelId;
-            name = modelId;
-            contextWindow = m.contextLength;
-            input = [ "text" ];
-            reasoningEfforts = {
-              off = null;
+          models = lib.mapAttrsToList (
+            modelId: m:
+            {
+              id = modelId;
+              name = modelId;
+              contextWindow = m.contextLength;
+              input = [ "text" ];
             }
-            // lib.optionalAttrs ((m.reasoningEffort or null) == null) { high = "high"; }
-            // lib.optionalAttrs ((m.reasoningEffort or null) != null) {
-              low = "low";
-              medium = "medium";
-              ${m.reasoningEffort} = m.reasoningEffort;
-            };
-          }) models;
+            // (
+              # pi-ai's qwen-chat-template sends a boolean only. Qwen4 needs
+              # reasoning_effort, including an explicit "off" to override xhigh.
+              if m ? reasoningEfforts then
+                {
+                  compat.thinkingFormat = "openai";
+                  compat.supportsReasoningEffort = true;
+                  reasoningEfforts = lib.genAttrs m.reasoningEfforts lib.id;
+                }
+              else
+                {
+                  compat.thinkingFormat = "qwen-chat-template";
+                  reasoningEfforts = {
+                    off = null;
+                    high = "high";
+                  };
+                }
+            )
+          ) models;
         }
       ) (if localOnly then { inherit (ai.llamaProviders) yifuwuqi; } else ai.llamaProviders);
     }
@@ -74,10 +84,8 @@ in
     }
     # Local models run 64k-96k windows; upstream's default headroomTokens
     # (65536) leaves `contextWindow - headroomTokens <= 0` on 64k Qwen3.5 9B.
-    # 16384 triggers compaction at 26.2k/32.8k (80%) on Qwen4 and
-    # 49.2k/65.5k (75%) on Qwen3.5 9B while defaulting compaction's summary
-    # maxTokens to 16384. Serves CLI/TUI/headless profiles; web presets inherit
-    # the same default from dsh.service's postPatch.
+    # With no fixed request cap, min(80% of context, context - 16384) is
+    # 78643 on Qwen4 and 49152 on Qwen3.5. The web postPatch mirrors this.
     {
       id = "compaction-basic";
       config.headroomTokens = 16384;

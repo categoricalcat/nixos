@@ -147,13 +147,13 @@ in
   boot.kernel.sysctl = {
     "vm.swappiness" = lib.mkForce 1;
 
-    # Avoid aggressive watermark boosting that can over-reclaim with zram.
+    # Avoid aggressive watermark boosting under memory pressure.
     "vm.watermark_boost_factor" = 0;
 
     # Keep the kernel's free-memory watermark scaling conservative.
     "vm.watermark_scale_factor" = 100;
 
-    # Swap individual pages instead of clustering reads around zram.
+    # Read one page at a time from the NVMe swap partition.
     "vm.page-cluster" = 0;
 
     # Network tuning for better latency and throughput (streaming/gaming)

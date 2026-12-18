@@ -138,6 +138,8 @@ in
           UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
           EnvironmentFile = config.sops.templates."opencode.env".path;
           ExecStart = "${pkgs.opencode}/bin/opencode serve --port ${toString host.services.opencode.port} --hostname 127.0.0.1";
+          # The launcher reports SIGTERM during a normal stop as exit code 143.
+          SuccessExitStatus = [ 143 ];
           Restart = "on-failure";
           RestartSec = 5;
           User = "yi";

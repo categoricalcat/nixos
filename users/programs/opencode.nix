@@ -13,7 +13,6 @@ let
   researchVariant = "research";
   # Max 3 tool rounds + 1 final text response on yifuwuqi's single-slot APU.
   lightWorkerSteps = 4;
-  cloudModel = "deepseek/deepseek-flash";
 
   rule = action: resource: effect: { inherit action resource effect; };
   allow = action: resource: rule action resource "allow";
@@ -21,7 +20,10 @@ let
   # Scoped to build and plan only; putting this globally would override
   # explore/general's built-in `subagent * deny`. `ask` would park the
   # background job before `jobs.start` until someone approves it.
-  subagentAllow = [ (allow "subagent" "*") ];
+  localAgent = {
+    model = localModel;
+    permissions = [ (allow "subagent" "*") ];
+  };
   # Match built-in `general` subagent bounds; global `policies` enforce
   # secret, websearch, and privileged-shell denies on top.
   workerPermissions = [
@@ -42,7 +44,7 @@ in
       validateFiles.config = true;
 
       settings = {
-        model = cloudModel;
+        model = localModel;
         # Research is read-only/web-only and cannot edit or run shell commands,
         # so it is opt-in rather than the default for every session.
         default_agent = "build";
@@ -133,12 +135,8 @@ in
         # via `#fast`; `compaction` stays unpinned so a 96k heavy transcript
         # compacts on the session model rather than overflowing 64k local).
         agents = {
-          build.permissions = subagentAllow;
-          # `#max` selects the model variant; v2 dropped the agent-level `variant` key.
-          plan = {
-            model = "${cloudModel}#max";
-            permissions = subagentAllow;
-          };
+          build = localAgent;
+          plan = localAgent;
           title.model = "${localModel}#${fastVariant}";
           summary.model = "${localModel}#${fastVariant}";
           explore = {

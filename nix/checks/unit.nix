@@ -6,8 +6,10 @@ let
   generatedSources = builtins.fromJSON (builtins.readFile ../../nix/sources/generated.json);
   opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
   opencodeYitaishi = aiModels.opencodeModelsForHost "yitaishi";
-  opencodeAgents =
-    self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings.agents;
+  opencode =
+    self.nixosConfigurations.yifuwuqi.config.home-manager.users.yi.programs.opencode.settings;
+  opencodeAgents = opencode.agents;
+  expectedLocal = "local/qwen3.5-9b";
 
   nixUnitFailures = lib.debug.runTests (
     {
@@ -71,12 +73,24 @@ let
           output = 32768;
         };
       };
+      testOpencodeQwen4Efforts = {
+        expr = opencode.providers.yitaishi.models."qwen4-35b-a3b".capabilities.reasoning.effort;
+        expected = [
+          "off"
+          "low"
+          "high"
+          "xhigh"
+        ];
+      };
       testImageWidth = {
         expr = (aiModels.imageModelsForHost "yitaishi").noobai.width;
         expected = 832;
       };
       testOpencodeOffloadAgents = {
         expr = {
+          inherit (opencode) model;
+          build = opencodeAgents.build.model;
+          plan = opencodeAgents.plan.model;
           title = opencodeAgents.title.model;
           summary = opencodeAgents.summary.model;
           explore = {
@@ -92,22 +106,25 @@ let
           hasCompactionOverride = opencodeAgents ? compaction;
         };
         expected = {
-          title = "local/qwen3.5-9b#fast";
-          summary = "local/qwen3.5-9b#fast";
+          model = expectedLocal;
+          build = expectedLocal;
+          plan = expectedLocal;
+          title = "${expectedLocal}#fast";
+          summary = "${expectedLocal}#fast";
           explore = {
-            model = "local/qwen3.5-9b";
+            model = expectedLocal;
             steps = 4;
           };
           light = {
             mode = "subagent";
-            model = "local/qwen3.5-9b";
+            model = expectedLocal;
             steps = 4;
           };
           heavy = {
             mode = "subagent";
             model = "yitaishi/qwen4-35b-a3b";
           };
-          research = "local/qwen3.5-9b#research";
+          research = "${expectedLocal}#research";
           hasCompactionOverride = false;
         };
       };

@@ -19,6 +19,8 @@
     llama-cpp-node = {
       enable = true;
       backend = "vulkan";
+      sleepIdleSeconds = 900;
+      cacheRamMiB = 2048;
       listenAddresses = [
         "127.0.0.1"
         addresses.network.vpn.ipv4.host

@@ -2,7 +2,7 @@
 #
 # Runs a single `llama-server` in router mode (`--models-preset` + `--models-max 1`)
 # so multiple models on one host share a single port and LRU-evict before loading
-# a second model into VRAM. Idle children sleep after 300s; a companion service
+# a second model into VRAM. Idle children sleep on a host-specific timer; a service
 # watching `/models/sse` then unloads them, because sleep leaves the process and
 # its swap resident.
 {
@@ -33,6 +33,44 @@ let
         vulkanSupport = false;
       };
 
+  modelPresets =
+    name: m:
+    let
+      repo = quant: "${m.llamaCpp.hfRepo}:${quant}";
+      preset = {
+        hf-repo = repo m.llamaCpp.quant;
+        ctx-size = m.contextLength;
+        # Both context and GPU layer count are fixed; auto-fit cannot adjust them.
+        fit = "off";
+        temp = m.sampler.temperature;
+        top-p = m.sampler.topP;
+        top-k = m.sampler.topK;
+        min-p = m.sampler.minP;
+        reasoning = if m.reasoning then "on" else "off";
+      }
+      // lib.optionalAttrs (m ? reasoningBudget) { reasoning-budget = m.reasoningBudget; }
+      // lib.optionalAttrs (m ? reasoningEffort) { reasoning-effort = m.reasoningEffort; }
+      // m.llamaCpp.extraArgs or { };
+    in
+    {
+      # A saved connection must never resolve to an experimental preset.
+      ${name} = preset // lib.optionalAttrs (m ? legacyId) { alias = m.legacyId; };
+    }
+    // lib.optionalAttrs cfg.enableTrialPresets (
+      lib.genAttrs' (m.llamaCpp.trialQuants or [ ]) (
+        quant: lib.nameValuePair "${name}-${quant}" (preset // { hf-repo = repo quant; })
+      )
+      // lib.genAttrs' (m.llamaCpp.trialMtpDepths or [ ]) (
+        depth: lib.nameValuePair "${name}-mtp${toString depth}" (preset // { spec-draft-n-max = depth; })
+      )
+      // lib.optionalAttrs (m.llamaCpp ? trialMtpDepths) {
+        "${name}-no-mtp" = removeAttrs preset [
+          "spec-type"
+          "spec-draft-n-max"
+        ];
+      }
+    );
+
   presetsFile = pkgs.writeText "llama-cpp-presets.ini" (
     lib.generators.toINIWithGlobalSection { } {
       globalSection = {
@@ -50,33 +88,11 @@ let
           jinja = true;
           no-mmproj = true;
           dedup-cache-models = true;
-          sleep-idle-seconds = 300;
+          sleep-idle-seconds = cfg.sleepIdleSeconds;
+          cache-ram = cfg.cacheRamMiB;
         };
       }
-      // lib.mapAttrs (
-        _: m:
-        {
-          hf-repo = "${m.llamaCpp.hfRepo}:${m.llamaCpp.quant}";
-          ctx-size = m.contextLength;
-          reasoning = if m.reasoning then "on" else "off";
-        }
-        // lib.optionalAttrs (m ? legacyId) {
-          alias = m.legacyId;
-        }
-        // lib.optionalAttrs (!m.reasoning) {
-          # Disable template thinking explicitly (Gemma 4 ignores `reasoning = off`
-          # alone), and leave `reasoning-format` at `auto` so any leaked thought
-          # block is split into `reasoning_content` instead of `content`.
-          chat-template-kwargs = builtins.toJSON { enable_thinking = false; };
-        }
-        // lib.optionalAttrs ((m.reasoningBudget or null) != null) {
-          reasoning-budget = m.reasoningBudget;
-        }
-        // lib.optionalAttrs ((m.reasoningEffort or null) != null) {
-          reasoning-effort = m.reasoningEffort;
-        }
-        // m.llamaCpp.extraArgs or { }
-      ) localModels;
+      // lib.concatMapAttrs modelPresets localModels;
     }
   );
 
@@ -103,6 +119,20 @@ in
       default = [ "127.0.0.1" ];
       description = "IP addresses llama-server listens on.";
     };
+
+    sleepIdleSeconds = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 300;
+      description = "Seconds of inactivity before the child sleeps and the watcher unloads it.";
+    };
+
+    cacheRamMiB = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 512;
+      description = "Host memory limit in MiB for saved prompt states, not weights or active KV. Zero disables this cache.";
+    };
+
+    enableTrialPresets = lib.mkEnableOption "additional on-demand A/B presets without changing client routes";
   };
 
   config = lib.mkIf cfg.enable {
@@ -116,6 +146,8 @@ in
     # Registers the RADV ICD under /run/opengl-driver so llama-server finds
     # the Vulkan driver without VK_DRIVER_FILES hacks.
     hardware.graphics.enable = true;
+    system.build.llamaCpp = package;
+    system.build.llamaCppPresets = presetsFile;
 
     systemd.services = {
       llama-cpp = {

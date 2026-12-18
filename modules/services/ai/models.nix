@@ -5,17 +5,16 @@
 #     -> Starry Ocean 12B (~9.11 GiB i1-Q6_K weights, 9786021504 B + ~0.4 GiB
 #        32k Q8 KV cache via 8 global-attention layers plus the fixed 1024-token
 #        cache for its 40 sliding-window layers)
-#     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download; not measured on this APU)
+#     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
-#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 32.0 GB download; 96k context
-#        restores the prior workstation window; n-gram engram table stays on
-#        host RAM via `-ot per_layer_token_embd=CPU`; VRAM at 96k unmeasured)
+#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 20.5 GB main + 11.52 GB lookup
+#        table mapped on demand, not pinned in the workstation's 32 GiB RAM)
 #     -> Cyrogen Vesper 31B (~17.40 GiB Q4_K_M imatrix weights + ~1.74 GiB
 #        64k Q8 KV cache via 10 global-attention layers with shared K=V plus
 #        fixed 1024-token cache for its 50 sliding-window layers; ~3.07 GiB
-#        upper bound if K/V unshared; not measured on this card)
+#        upper bound if K/V unshared)
 #     -> NoobAI-XL Vpred 1.0 (6.62 GiB fp16 checkpoint incl. CLIP-L/G, + SDXL
-#        VAE; trivial headroom in 24 GiB)
+#        VAE; shares the card with the LLM router)
 { lib }:
 let
   inherit (import ../../addresses.nix) hosts;
@@ -44,6 +43,17 @@ let
         yitaishi = "Workstation (yitaishi)";
       };
 
+  qwenSampler = {
+    temperature = 1.0;
+    topP = 0.95;
+    topK = 20;
+    minP = 0.0;
+  };
+  roleplaySampler = {
+    topK = 0;
+    minP = 0.05;
+  };
+
   models = {
     ${defaultModelIds.opencodeResearch} = {
       targetHost = "yifuwuqi";
@@ -52,25 +62,36 @@ let
       tools = true;
       reasoning = true;
       contextLength = 65536;
+      sampler = qwenSampler;
       llamaCpp = {
         # Official censored Qwen3.5 9B base; unsloth Dynamic Q6_K GGUF.
         hfRepo = "unsloth/Qwen3.5-9B-GGUF";
         quant = "Q6_K";
+        trialQuants = [
+          "UD-Q4_K_XL"
+          "Q4_K_M"
+        ];
       };
     };
 
     ${defaultModelIds.sillytavern} = {
       targetHost = "yifuwuqi";
       # Gemma 4 storytelling/RP merge with row-norm-preserving Heretic ARA.
-      # Use its direct non-thinking path without tools, and cap budget at 0 so
-      # it cannot open `<|channel>thought` when `reasoning-format = none`.
       tools = false;
       reasoning = false;
       reasoningBudget = 0;
       contextLength = 32768;
+      sampler = roleplaySampler // {
+        temperature = 0.9;
+        topP = 1.0;
+      };
       llamaCpp = {
         hfRepo = "mradermacher/G4-Starry-Ocean-12B-heretic-i1-GGUF";
         quant = "i1-Q6_K";
+        trialQuants = [
+          "i1-Q4_K_M"
+          "i1-Q5_K_M"
+        ];
       };
     };
 
@@ -83,6 +104,10 @@ let
       reasoning = false;
       reasoningBudget = 0;
       contextLength = 65536;
+      sampler = roleplaySampler // {
+        temperature = 0.95;
+        topP = 0.95;
+      };
       llamaCpp = {
         hfRepo = "Kainxkitsune/Cyrogen-Vesper-31B";
         quant = "Q4_K_M";
@@ -95,19 +120,25 @@ let
       legacyId = "smaug-27b-uncensored";
       tools = true;
       reasoning = true;
-      # Qwen4 supports xhigh, high, low and off.
       reasoningEffort = "xhigh";
-      # Restore the prior workstation window (native support is 1M).
+      reasoningEfforts = [
+        "off"
+        "low"
+        "high"
+        "xhigh"
+      ];
       contextLength = 98304;
+      sampler = qwenSampler;
       llamaCpp = {
-        # Official censored Qwen4-35B-A3B; unsloth Dynamic IQ4_XS, the 24 GB quant.
-        # The n-gram engram table stays on host RAM (`-ot`), mmap-loaded on demand.
         hfRepo = "unsloth/Qwen4-35B-A3B-GGUF";
         quant = "UD-IQ4_XS";
+        trialMtpDepths = [ 3 ];
         extraArgs = {
           load-mode = "mmap";
           lazy-mode = "on";
           override-tensor = "per_layer_token_embd=CPU";
+          spec-type = "draft-mtp";
+          spec-draft-n-max = 2;
         };
       };
     };
@@ -193,7 +224,10 @@ let
         output = [ "text" ];
       }
       // lib.optionalAttrs m.reasoning {
-        reasoning.supported = true;
+        reasoning = {
+          supported = true;
+        }
+        // lib.optionalAttrs (m ? reasoningEfforts) { effort = m.reasoningEfforts; };
       };
     }) (modelsForHost host);
 in

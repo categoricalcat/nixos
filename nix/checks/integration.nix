@@ -226,6 +226,92 @@
               touch "$out"
             '';
 
+        # Exercise the pinned router's INI parser without a GPU, model downloads or inference.
+        llama-cpp-presets =
+          let
+            inherit (self.nixosConfigurations) yifuwuqi yitaishi;
+            presets =
+              system: enabled:
+              if system.config.services.llama-cpp-node.enableTrialPresets == enabled then
+                system.config.system.build.llamaCppPresets
+              else
+                (system.extendModules {
+                  modules = [ { services.llama-cpp-node.enableTrialPresets = lib.mkForce enabled; } ];
+                }).config.system.build.llamaCppPresets;
+          in
+          pkgs.runCommand "check-llama-cpp-presets"
+            {
+              nativeBuildInputs = [
+                pkgs.curl
+                pkgs.python3
+              ];
+              server = lib.getExe' yifuwuqi.config.system.build.llamaCpp "llama-server";
+            }
+            ''
+              export HOME="$TMPDIR" LLAMA_CACHE="$TMPDIR"
+              python - <<'PY'
+              import configparser, json, os, subprocess
+
+              def render(path):
+                  sock = os.path.basename(path) + ".sock"
+                  with subprocess.Popen([os.environ["server"], "--host", sock, "--offline",
+                                         "--no-models-autoload", "--no-ui", "--models-preset", path]) as router:
+                      try:
+                          rows = json.loads(subprocess.check_output([
+                              "curl", "-fs", "--retry", "5", "--retry-all-errors", "--retry-delay", "1",
+                              "--max-time", "3", "--unix-socket", sock, "http://localhost/models"
+                          ]))["data"]
+                      finally:
+                          router.terminate()
+                  result = configparser.ConfigParser()
+                  for row in rows:
+                      assert row["status"]["value"] == "unloaded", row["id"]
+                      result.read_string(row["status"]["preset"])
+                  return result
+
+              def check(base, trial, agent, rp, idle, cache):
+                  assert set(base.sections()) == {agent, rp}
+                  for name in base.sections():
+                      assert dict(base[name]) == dict(trial[name])
+                      assert base[name].getint("sleep-idle-seconds") == idle
+                      assert base[name].getint("cache-ram") == cache
+                      assert base[name]["fit"] == "off"
+                  assert base[agent].getfloat("temperature") == 1 and base[agent].getfloat("top-p") == 0.95
+                  assert base[agent].getint("top-k") == 20 and base[agent].getfloat("min-p") == 0
+                  for name in trial.sections():
+                      assert "chat-template-kwargs" not in trial[name] and not name.endswith("-no-kwargs")
+                      if name.startswith(rp):
+                          assert trial[name]["reasoning"] == "off" and trial[name]["reasoning-budget"] == "0"
+                          assert "spec-type" not in trial[name]
+
+              local = render("${presets yifuwuqi false}")
+              small = render("${presets yifuwuqi true}")
+              check(local, small, "qwen3.5-9b", "starry-ocean-12b-uncensored", 300, 512)
+              assert all("override-tensor" not in small[name] and "spec-type" not in small[name] for name in small.sections())
+              assert local["qwen3.5-9b"]["hf-repo"].endswith(":Q6_K")
+              assert local["starry-ocean-12b-uncensored"]["hf-repo"].endswith(":i1-Q6_K")
+              assert small["qwen3.5-9b-UD-Q4_K_XL"]["hf-repo"].endswith(":UD-Q4_K_XL")
+              assert small["starry-ocean-12b-uncensored-i1-Q4_K_M"]["hf-repo"].endswith(":i1-Q4_K_M")
+
+              workstation = render("${presets yitaishi false}")
+              mtp = render("${presets yitaishi true}")
+              qwen = "qwen4-35b-a3b"
+              check(workstation, mtp, qwen, "cyrogen-vesper-31b-uncensored", 900, 2048)
+              assert workstation[qwen]["load-mode"] == "mmap" and workstation[qwen]["lazy-mode"] == "on"
+              assert workstation[qwen]["override-tensor"] == "per_layer_token_embd=CPU"
+              assert workstation[qwen]["reasoning-effort"] == "xhigh"
+              assert workstation[qwen].getint("ctx-size") == 98304
+              assert workstation[qwen]["spec-type"] == "draft-mtp"
+              assert workstation[qwen].getint("spec-draft-n-max") == 2
+              assert set(mtp.sections()) - set(workstation.sections()) == {qwen + "-no-mtp", qwen + "-mtp3"}
+              assert dict(mtp[qwen + "-mtp3"]) == dict(workstation[qwen]) | {"spec-draft-n-max": "3"}
+              assert dict(mtp[qwen + "-no-mtp"]) == {
+                  k: v for k, v in workstation[qwen].items() if k not in ("spec-type", "spec-draft-n-max")
+              }
+              PY
+              touch "$out"
+            '';
+
         sillytavern-settings-overlay =
           let
             yifuwuqiSt = self.nixosConfigurations.yifuwuqi;
@@ -312,6 +398,8 @@
           let
             yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
             patch = yifuwuqiCfg.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source;
+            dshRoot = "${pkgs.deepseek-harness}/libexec/dsh";
+            adapter = "${dshRoot}/packages/llm/llm-pi-ai";
             autoMaintenanceDsh =
               lib.findFirst (p: lib.getName p == "auto-maintenance-dsh")
                 (throw "dsh-patch-compose: auto-maintenance-dsh missing from yifuwuqi runner hostPackages")
@@ -366,6 +454,35 @@
               extract_row subagent-model-selection-settings web.yml >subagent.yml
               diff -u ${expectedTitle} title.yml
               diff -u ${expectedSubagent} subagent.yml
+
+              # Check the wire body, not just the menu: qwen-chat-template collapses all enabled levels.
+              extract_row llm-pi-ai web.yml >providers.yml
+              ${lib.getExe pkgs.nodejs_24} --input-type=module <<'JS'
+              import assert from "node:assert/strict";
+              import { readFileSync } from "node:fs";
+              import { load } from "${dshRoot}/node_modules/js-yaml/dist/js-yaml.mjs";
+              import { resolveRouteModels } from "${adapter}/src/catalog.ts";
+              import { getSupportedThinkingLevels } from "${adapter}/src/models.ts";
+              import { streamSimple } from "${adapter}/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js";
+
+              const [{ config: { providers } }] = load(readFileSync("providers.yml", "utf8"));
+              assert.equal(providers.yitaishi.reasoning, "xhigh");
+              for (const [provider, levels] of Object.entries({ local: ["off", "high"], yitaishi: ["off", "low", "high", "xhigh"] })) {
+                const [model] = resolveRouteModels({ provider, ...providers[provider] }).models;
+                assert.deepEqual(getSupportedThinkingLevels(model), levels);
+                for (const level of levels) {
+                  let body;
+                  await streamSimple(model, { messages: [] }, {
+                    apiKey: "unused",
+                    reasoning: level === "off" ? undefined : level,
+                    onPayload(payload) { body = payload; throw new Error("stop before dispatch"); },
+                    fetch: () => assert.fail("unexpected network call"),
+                  }).result();
+                  if (provider === "local") assert.equal(body.chat_template_kwargs.enable_thinking, level !== "off");
+                  else assert.equal(body.reasoning_effort, level);
+                }
+              }
+              JS
 
               HOME="$TMPDIR/headless-home" ${lib.getExe autoMaintenanceDsh} \
                 --dump-config >headless.yml 2>headless.err
