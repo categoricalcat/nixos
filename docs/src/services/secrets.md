@@ -192,7 +192,7 @@ first):
 | `tokens/cloudflared`                                             | raw token         | Cloudflare Zero Trust -> Networks -> Tunnels -> create/select tunnel -> copy tunnel token                     |
 | `tokens/playit-agent`                                            | env file          | playit.gg agent setup token, stored as the full env line expected by the container, e.g. `SECRET_KEY=...`     |
 | `tokens/localtonet-authtoken`                                    | raw token         | Localtonet dashboard auth token                                                                               |
-| `tokens/deepseek`                                                | raw API key       | DeepSeek console API key                                                                                      |
+| `tokens/deepseek`                                                | raw API key       | DeepSeek console API key. OpenCode reads the file; `dsh.service` receives it as `DEEPSEEK_API_KEY`            |
 | `nix/access-tokens`                                              | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                 |
 | `passwords/nextcloud`                                            | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                       |
 | `passwords/opencode`                                             | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                |

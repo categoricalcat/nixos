@@ -34,6 +34,19 @@ in
   options.services.dsh.enable = lib.mkEnableOption "DeepSeek Harness web UI";
 
   config = lib.mkIf config.services.dsh.enable {
+    # The mounted llm-deepseek row reads DEEPSEEK_API_KEY. A stored
+    # ~/.dsh/.credentials.yaml value outranks this environment entry.
+    sops.secrets."tokens/deepseek" = {
+      owner = config.users.users.yi.name;
+      inherit (config.users.users.yi) group;
+      mode = "0400";
+    };
+    sops.templates."dsh.env" = {
+      content = ''
+        DEEPSEEK_API_KEY=${config.sops.placeholder."tokens/deepseek"}
+      '';
+      restartUnits = [ "dsh.service" ];
+    };
     # The generator's location block and this include concatenate; mkBefore
     # pins the include ahead of it regardless of module import order.
     services.nginx.virtualHosts.${domain}.locations."/".extraConfig = lib.mkBefore ''
@@ -75,10 +88,14 @@ in
         description = "DeepSeek Harness web UI";
         wantedBy = [ "multi-user.target" ];
         requires = [ "${ingressCredential}.service" ];
-        wants = [ "network-online.target" ];
+        wants = [
+          "network-online.target"
+          "sops-install-secrets.service"
+        ];
         after = [
           "${ingressCredential}.service"
           "network-online.target"
+          "sops-install-secrets.service"
         ]
         ++ lib.optional config.services.searx.enable "searx.service";
 
@@ -147,6 +164,7 @@ in
             UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
             WorkingDirectory = home;
             LoadCredential = "ingress-token:/run/${ingressCredential}/token";
+            EnvironmentFile = config.sops.templates."dsh.env".path;
             # PrivateTmp gives the unit an empty /tmp; dsh-sandbox rejects
             # additionalWritableRoots entries that do not physically exist.
             ExecStartPre = "${lib.getExe' pkgs.coreutils "mkdir"} -p /tmp/ai";
