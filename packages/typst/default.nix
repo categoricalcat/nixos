@@ -6,6 +6,7 @@
   gnugrep,
   makeWrapper,
   maple-mono,
+  noto-fonts-color-emoji,
   pandoc,
   poppler-utils,
   shellcheck,
@@ -74,7 +75,7 @@ stdenv.mkDerivation {
 
     mkdir -p "$out/bin"
     substitute render.sh "$out/bin/typst-render" \
-      --subst-var-by fontPaths "${maple-mono.NF-CN-unhinted}/share/fonts" \
+      --subst-var-by fontPaths "${maple-mono.NF-CN-unhinted}/share/fonts:${noto-fonts-color-emoji}/share/fonts" \
       --subst-var-by packagePath "$out/share/typst/packages" \
       --subst-var-by pandocTemplate "$out/share/typst/pandoc.typ"
     chmod +x "$out/bin/typst-render"

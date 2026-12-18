@@ -44,7 +44,7 @@
 
   // Body size is the rem that heading, code, and block metrics scale from.
   let body-size = 10pt
-  let font-family = "Maple Mono NF"
+  let font-family = ("Maple Mono NF", "Noto Color Emoji")
 
   set page(
     paper: paper,
