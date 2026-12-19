@@ -19,6 +19,21 @@ let
   inherit (yifuwuqiHost.services) hydra nix-cache;
   tsIp = yifuwuqiHost.network.tailscale.ipv4.host;
 
+  # Hydra's 10% free-space default can silently disable a builder on a ~1 TB
+  # root while yifuwuqi's queue-runner 20 GiB floor is still safe. Pin the
+  # chosen 5% builder policy so the default cannot creep back in.
+  maxBuilderDiskThreshold = 5.0;
+  hasSafeDiskThresholds =
+    settings:
+    let
+      store = settings.storeAvailThreshold or 10.0;
+      buildDir = settings.buildDirAvailThreshold or 10.0;
+    in
+    store > 0.0
+    && store <= maxBuilderDiskThreshold
+    && buildDir > 0.0
+    && buildDir <= maxBuilderDiskThreshold;
+
   yifuwuqiLive = self.nixosConfigurations.yifuwuqi.config;
   yirukouLive = self.nixosConfigurations.yirukou.config;
 
@@ -159,6 +174,9 @@ let
     ) "hydra-queue-runner must authenticate builders with tokenPaths"
     ++ lib.optional (b.authorizationFile == null) "local hydra-builder must set authorizationFile"
     ++ lib.optional (
+      !hasSafeDiskThresholds b.settings
+    ) "local hydra-builder must set storeAvailThreshold and buildDirAvailThreshold at or below 5%"
+    ++ lib.optional (
       lib.elem hydra.grpcPort (fw.allowedTCPPorts or [ ])
       || lib.elem hydra.grpcPort ((fw.interfaces.eno1 or { }).allowedTCPPorts or [ ])
       || lib.elem hydra.grpcPort ((fw.interfaces.tailscale0 or { }).allowedTCPPorts or [ ])
@@ -228,6 +246,9 @@ let
       b.queueRunnerAddr != "http://${tsIp}:${toString hydra.grpcPort}"
     ) "yitaishi hydra-builder must target ${tsIp}:${toString hydra.grpcPort}"
     ++ lib.optional (b.authorizationFile == null) "yitaishi hydra-builder must set authorizationFile"
+    ++ lib.optional (
+      !hasSafeDiskThresholds b.settings
+    ) "yitaishi hydra-builder must set storeAvailThreshold and buildDirAvailThreshold at or below 5%"
     ++ lib.optional (
       (b.settings.speedFactor or 0) <= yifuwuqiHost.nixBuild.speedFactor
     ) "yitaishi builder speedFactor must exceed yifuwuqi's so remote builds are preferred"

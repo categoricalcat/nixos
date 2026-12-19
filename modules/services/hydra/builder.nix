@@ -40,7 +40,13 @@ in
       queueRunnerAddr = "http://${yifuwuqi.network.tailscale.ipv4.host}:${toString hydra.grpcPort}";
       authorizationFile = config.sops.secrets."tokens/hydra-builder".path;
       settings = {
-        inherit (localBuild) systems maxJobs speedFactor;
+        inherit (localBuild)
+          systems
+          maxJobs
+          speedFactor
+          buildDirAvailThreshold
+          storeAvailThreshold
+          ;
         supportedFeatures = [
           "nixos-test"
           "benchmark"
