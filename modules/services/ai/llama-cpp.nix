@@ -54,7 +54,7 @@ let
     in
     {
       # A saved connection must never resolve to an experimental preset.
-      ${name} = preset // lib.optionalAttrs (m ? legacyId) { alias = m.legacyId; };
+      ${name} = preset;
     }
     // lib.optionalAttrs cfg.enableTrialPresets (
       lib.genAttrs' (m.llamaCpp.trialQuants or [ ]) (

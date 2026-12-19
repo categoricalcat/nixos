@@ -310,7 +310,7 @@
               assert workstation[qwen]["spec-type"] == "draft-mtp"
               assert workstation[qwen].getint("spec-draft-n-max") == 2
               assert set(mtp.sections()) - set(workstation.sections()) == (
-                  {qwen + s for s in ("-no-mtp", "-mtp3", "-UD-IQ4_NL", "-qwen38-27b")}
+                  {qwen + s for s in ("-no-mtp", "-mtp3", "-qwen38-27b")}
                   | {"cyrogen-vesper-31b-uncensored-" + s for s in ("artemis", "dark-orthia")}
               )
               # Alternatives are other models: Qwen4's lookup-table and MTP flags must not leak in.

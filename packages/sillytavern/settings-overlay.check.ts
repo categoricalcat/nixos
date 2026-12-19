@@ -198,7 +198,7 @@ const main = (): void => {
       seededConnectionManager.profiles
         .filter(
           (profile) =>
-            profile["id"] === "nix:yitaishi:paintedfantasy-v3-24b-uncensored",
+            profile["id"] === "nix:yitaishi:cyrogen-vesper-31b-uncensored",
         )
         .map((profile) => profile["model"]),
       ["cyrogen-vesper-31b-uncensored"],

@@ -75,11 +75,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797630028,
-        "narHash": "sha256-wo+jrbr62xZ2ErpTcnNWGmt5VfLJR+nL6xMOzJf0YH8=",
+        "lastModified": 1797662560,
+        "narHash": "sha256-xwP88yN09PQx4fgeMW1ohY2kkjhnKSFmzXbGJVfMPPc=",
         "owner": "chaotic-cx",
         "repo": "nyx",
-        "rev": "1de996c75bcd30051449acc700a937b11b0d8813",
+        "rev": "0dbcd319e19922446a626531261e841e494a42f0",
         "type": "github"
       },
       "original": {
@@ -763,11 +763,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797679300,
-        "narHash": "sha256-H+X+DhOwhtMVVnI17h9jRWSdC0bh+9TFOWnzu7h8Q1s=",
+        "lastModified": 1797683627,
+        "narHash": "sha256-fHXQR191xQenRtDDKTzoWS+Po12hHN1HNVFrbUHyFzg=",
         "owner": "noctalia-dev",
         "repo": "noctalia",
-        "rev": "7c6dd914df4eaa63e8af6376a895f7bcc1b0af4d",
+        "rev": "ae3b4aec4ab5cc00ddeae131640d9df5536992b6",
         "type": "github"
       },
       "original": {

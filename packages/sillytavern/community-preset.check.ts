@@ -126,19 +126,7 @@ const main = (): void => {
     Object.keys(presets).toSorted(compareKeys),
     Object.keys(nixPresets).toSorted(compareKeys),
   );
-  assert.equal(Object.keys(presets).length, 14);
-  assert.equal(
-    presets["Nix - cyrogen-vesper-31b-uncensored"],
-    presets["Nix - paintedfantasy-v3-24b-uncensored"],
-  );
-  assert.equal(
-    presets["Nix - qwen3.5-9b"],
-    presets["Nix - ornith-1.5-9b-uncensored"],
-  );
-  assert.equal(
-    presets["Nix - qwen4-35b-a3b"],
-    presets["Nix - smaug-27b-uncensored"],
-  );
+  assert.equal(Object.keys(presets).length, 8);
 
   for (const [name, presetFile] of Object.entries(presets)) {
     const actual = readObjectFile(String(presetFile), name);

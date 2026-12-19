@@ -60,9 +60,7 @@ let
       reasoningTemplate = if model.reasoning then "Think XML" else "Blank";
     };
   presetNameFor = model: "Nix - ${model}";
-  profileIdFor =
-    hostName: model: modelCfg:
-    "nix:${hostName}:${modelCfg.legacyId or model}";
+  profileIdFor = hostName: model: "nix:${hostName}:${model}";
   maxTokensFor = modelCfg: if modelCfg.reasoning then 16384 else 4096;
 
   configuredModels = map (
@@ -142,7 +140,7 @@ let
       presetName = "${entry.presetName}${suffix}";
     in
     {
-      id = "${profileIdFor entry.hostName entry.model entry.modelCfg}${idSuffix}";
+      id = "${profileIdFor entry.hostName entry.model}${idSuffix}";
       mode = "cc";
       name = "${entry.hostName} / ${entry.model}${suffix}";
       api = "custom";
@@ -203,12 +201,9 @@ let
         ptBrFile = runTool "sillytavern-oai-preset-${entry.model}-pt-BR.json" ''
           sillytavern-pt-br-preset ${lib.escapeShellArg "${file}"} > "$out"
         '';
-        names = [
-          entry.presetName
-        ]
-        ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId);
       in
-      lib.genAttrs names (_: file) // lib.genAttrs (map (name: "${name} (pt-BR)") names) (_: ptBrFile)
+      lib.genAttrs [ entry.presetName ] (_: file)
+      // lib.genAttrs [ "${entry.presetName} (pt-BR)" ] (_: ptBrFile)
     ) configuredModels
   );
 
@@ -231,7 +226,7 @@ let
   );
 
   defaultModel = ai.defaultModels.sillytavern;
-  defaultProfileId = profileIdFor defaultModel.targetHost defaultModel.name defaultModel;
+  defaultProfileId = profileIdFor defaultModel.targetHost defaultModel.name;
   defaultProfile = lib.findFirst (p: p.id == defaultProfileId) null profiles;
   defaultSpec = specFor defaultModel;
 

@@ -7,8 +7,9 @@
 #        cache for its 40 sliding-window layers)
 #     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
-#     -> Qwen4-35B-A3B (unsloth UD-IQ4_XS, 20.5 GB main + 11.52 GB lookup
-#        table mapped on demand, not pinned in the workstation's 32 GiB RAM)
+#     -> Qwen4-35B-A3B uncensored Heretic v3 (OS-Software UD-IQ4_XS, 20.52 GB
+#        main + 11.52 GB lookup table mapped on demand, not pinned in the
+#        workstation's 32 GiB RAM)
 #     -> Cyrogen Vesper 31B (~17.40 GiB Q4_K_M imatrix weights + ~1.74 GiB
 #        64k Q8 KV cache via 10 global-attention layers with shared K=V plus
 #        fixed 1024-token cache for its 50 sliding-window layers; ~3.07 GiB
@@ -57,8 +58,6 @@ let
   models = {
     ${defaultModelIds.opencodeResearch} = {
       targetHost = "yifuwuqi";
-      # Saved connections and harness pins from the retired Ornith uncensored tune.
-      legacyId = "ornith-1.5-9b-uncensored";
       tools = true;
       reasoning = true;
       contextLength = 65536;
@@ -131,8 +130,6 @@ let
     "cyrogen-vesper-31b-uncensored" = {
       targetHost = "yitaishi";
       # Gemma 4 31B RP merge (0.75 G4-MeroMero-31B-heretic + 0.25 Vesper-31B-Nocturne).
-      # Preserve saved SillyTavern profile selections and direct API callers.
-      legacyId = "paintedfantasy-v3-24b-uncensored";
       tools = false;
       reasoning = false;
       reasoningBudget = 0;
@@ -163,8 +160,9 @@ let
 
     ${defaultModelIds.workstationAgent} = {
       targetHost = "yitaishi";
-      # Saved connections and harness pins from the retired Smaug uncensored tune.
-      legacyId = "smaug-27b-uncensored";
+      # OS-Software Heretic v3: 44 projection tensors edited, routed experts
+      # and the 2026-12-07 MTP tensors untouched; same UD-IQ4_XS split as
+      # unsloth's base build.
       tools = true;
       reasoning = true;
       reasoningEffort = "xhigh";
@@ -177,11 +175,8 @@ let
       contextLength = 98304;
       sampler = qwenSampler;
       llamaCpp = {
-        hfRepo = "unsloth/Qwen4-35B-A3B-GGUF";
+        hfRepo = "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF";
         quant = "UD-IQ4_XS";
-        # UD-IQ4_NL main file is 21581766752 B (20.10 GiB, +1.0 GiB over XS) plus
-        # the same 11.52 GB mapped lookup table; fit at 98k ctx is unmeasured.
-        trialQuants = [ "UD-IQ4_NL" ];
         trialMtpDepths = [ 3 ];
         # Dense STEM alternative (GPQA Diamond 89.2 on Unsloth's table; slower than
         # the A3B MoE). Qwen4's lookup-table and MTP extraArgs are not inherited.
