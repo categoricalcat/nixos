@@ -60,6 +60,17 @@ let
       lib.genAttrs' (m.llamaCpp.trialQuants or [ ]) (
         quant: lib.nameValuePair "${name}-${quant}" (preset // { hf-repo = repo quant; })
       )
+      // lib.mapAttrs' (
+        suffix: alt:
+        lib.nameValuePair "${name}-${suffix}" (
+          # An alternative is another model: drop the base model's repo-specific extraArgs.
+          removeAttrs preset (lib.attrNames (m.llamaCpp.extraArgs or { }))
+          // {
+            hf-repo = "${alt.hfRepo}:${alt.quant}";
+          }
+          // alt.args or { }
+        )
+      ) (m.llamaCpp.trialAlts or { })
       // lib.genAttrs' (m.llamaCpp.trialMtpDepths or [ ]) (
         depth: lib.nameValuePair "${name}-mtp${toString depth}" (preset // { spec-draft-n-max = depth; })
       )

@@ -67,8 +67,8 @@ Starry Ocean and Cyrogen Vesper use `--reasoning off --reasoning-budget 0`. In l
 
 Set `services.llama-cpp-node.enableTrialPresets = true;` on the host under test. After activation, select an exact trial ID in a request through the orchestrator. Normal model IDs, saved aliases, client defaults and the single-model limit stay unchanged. Switching IDs reloads the child. A new quant can download weights on first use.
 
-- `yitaishi`: compare `qwen4-35b-a3b` (depth 2) with `qwen4-35b-a3b-no-mtp` (previous behavior) and `qwen4-35b-a3b-mtp3` (depth 3).
-- `yifuwuqi`: `qwen3.5-9b-UD-Q4_K_XL`, `qwen3.5-9b-Q4_K_M`, `starry-ocean-12b-uncensored-i1-Q4_K_M` and `starry-ocean-12b-uncensored-i1-Q5_K_M` compare smaller weights with Q6. Check memory pressure and quality independently for each.
+- `yitaishi`: compare `qwen4-35b-a3b` (depth 2) with `qwen4-35b-a3b-no-mtp` (previous behavior) and `qwen4-35b-a3b-mtp3` (depth 3). `qwen4-35b-a3b-UD-IQ4_NL` is a 1 GiB larger quant; GPU fit at 98k is unmeasured. `qwen4-35b-a3b-qwen38-27b` (dense Qwen3.8 27B UD-Q4_K_XL, no lookup table or MTP) is a STEM alternative. `cyrogen-vesper-31b-uncensored-artemis` (Artemis 31B v1.2 heretic i1-Q4_K_M) and `cyrogen-vesper-31b-uncensored-dark-orthia` (Gemma 4 Dark Orthia 31B Q4_K_M, 1 GiB larger) keep Cyrogen's context and sampler.
+- `yifuwuqi`: `qwen3.5-9b-UD-Q4_K_XL`, `qwen3.5-9b-Q4_K_M`, `starry-ocean-12b-uncensored-i1-Q4_K_M` and `starry-ocean-12b-uncensored-i1-Q5_K_M` compare smaller weights with Q6. `qwen3.5-9b-UD-Q5_K_XL` sits between. `qwen3.5-9b-mtp` (MTP repo, `draft-mtp`, depth 2), `qwen3.5-9b-gemma4-12b-qat` and `starry-ocean-12b-uncensored-hauhau-qat` (HauhauCS Gemma 4 12B QAT Q4_K_M, no drafter) swap the model. Check memory pressure and quality independently for each.
 
 Leave the option off for normal use. `nix build --no-link .#checks.x86_64-linux.llama-cpp-presets` checks both configurations using private sockets and unloaded models. It does not measure GPU fit or speed.
 

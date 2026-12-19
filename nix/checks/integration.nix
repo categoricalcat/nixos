@@ -287,7 +287,13 @@
               local = render("${presets yifuwuqi false}")
               small = render("${presets yifuwuqi true}")
               check(local, small, "qwen3.5-9b", "starry-ocean-12b-uncensored", 300, 512)
-              assert all("override-tensor" not in small[name] and "spec-type" not in small[name] for name in small.sections())
+              mtp9 = "qwen3.5-9b-mtp"
+              assert all("override-tensor" not in small[name] and ("spec-type" not in small[name] or name == mtp9) for name in small.sections())
+              assert small[mtp9]["spec-type"] == "draft-mtp" and small[mtp9].getint("spec-draft-n-max") == 2
+              assert set(small.sections()) - set(local.sections()) == (
+                  {"qwen3.5-9b-" + s for s in ("UD-Q4_K_XL", "Q4_K_M", "UD-Q5_K_XL", "mtp", "gemma4-12b-qat")}
+                  | {"starry-ocean-12b-uncensored-" + s for s in ("i1-Q4_K_M", "i1-Q5_K_M", "hauhau-qat")}
+              )
               assert local["qwen3.5-9b"]["hf-repo"].endswith(":Q6_K")
               assert local["starry-ocean-12b-uncensored"]["hf-repo"].endswith(":i1-Q6_K")
               assert small["qwen3.5-9b-UD-Q4_K_XL"]["hf-repo"].endswith(":UD-Q4_K_XL")
@@ -303,7 +309,12 @@
               assert workstation[qwen].getint("ctx-size") == 98304
               assert workstation[qwen]["spec-type"] == "draft-mtp"
               assert workstation[qwen].getint("spec-draft-n-max") == 2
-              assert set(mtp.sections()) - set(workstation.sections()) == {qwen + "-no-mtp", qwen + "-mtp3"}
+              assert set(mtp.sections()) - set(workstation.sections()) == (
+                  {qwen + s for s in ("-no-mtp", "-mtp3", "-UD-IQ4_NL", "-qwen38-27b")}
+                  | {"cyrogen-vesper-31b-uncensored-" + s for s in ("artemis", "dark-orthia")}
+              )
+              # Alternatives are other models: Qwen4's lookup-table and MTP flags must not leak in.
+              assert not {"load-mode", "lazy-mode", "override-tensor", "spec-type", "spec-draft-n-max"} & set(mtp[qwen + "-qwen38-27b"])
               assert dict(mtp[qwen + "-mtp3"]) == dict(workstation[qwen]) | {"spec-draft-n-max": "3"}
               assert dict(mtp[qwen + "-no-mtp"]) == {
                   k: v for k, v in workstation[qwen].items() if k not in ("spec-type", "spec-draft-n-max")

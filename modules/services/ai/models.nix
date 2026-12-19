@@ -64,13 +64,33 @@ let
       contextLength = 65536;
       sampler = qwenSampler;
       llamaCpp = {
-        # Official censored Qwen3.5 9B base; unsloth Dynamic Q6_K GGUF.
+        # Official censored Qwen3.5 9B base; unsloth standard K-quant Q6_K GGUF
+        # (the Dynamic variant is UD-Q6_K_XL).
         hfRepo = "unsloth/Qwen3.5-9B-GGUF";
         quant = "Q6_K";
         trialQuants = [
           "UD-Q4_K_XL"
           "Q4_K_M"
+          "UD-Q5_K_XL"
         ];
+        trialAlts = {
+          # Same quant from the MTP repo (7.68 GB), speculative decoding.
+          mtp = {
+            hfRepo = "unsloth/Qwen3.5-9B-MTP-GGUF";
+            quant = "Q6_K";
+            args = {
+              spec-type = "draft-mtp";
+              spec-draft-n-max = 2;
+            };
+          };
+          # Gemma 4 12B QAT, 6.72 GB. Gemma's recommended top-k is 64; its
+          # temperature 1.0 and top-p 0.95 already match qwenSampler.
+          gemma4-12b-qat = {
+            hfRepo = "unsloth/gemma-4-12B-it-qat-GGUF";
+            quant = "UD-Q4_K_XL";
+            args.top-k = 64;
+          };
+        };
       };
     };
 
@@ -92,6 +112,19 @@ let
           "i1-Q4_K_M"
           "i1-Q5_K_M"
         ];
+        # Gemma 4 12B QAT, 7.38 GB Q4_K_M, license: gemma. Sampling is the
+        # card's recommendation; its MTP drafter file is not wired.
+        trialAlts.hauhau-qat = {
+          hfRepo = "HauhauCS/Gemma4-12B-QAT-Uncensored-HauhauCS-Balanced";
+          quant = "Q4_K_M";
+          args = {
+            temp = 0.6;
+            top-p = 0.9;
+            top-k = 64;
+            min-p = 0.05;
+            repeat-penalty = 1.1;
+          };
+        };
       };
     };
 
@@ -111,6 +144,20 @@ let
       llamaCpp = {
         hfRepo = "Kainxkitsune/Cyrogen-Vesper-31B";
         quant = "Q4_K_M";
+        # Same Gemma 4 31B shape and KV settings as above, so only weights differ:
+        # Artemis i1-Q4_K_M is 17.40 GiB (18687065184 B), Orthia Q4_K_M 18.48 GiB
+        # (19843119136 B, untied lm_head). Orthia's repo also ships an imatrix
+        # i1-Q4_K_M under imatrix-gguf/; the bare tag may match either file.
+        trialAlts = {
+          artemis = {
+            hfRepo = "mradermacher/Artemis-31B-v1.2-heretic-i1-GGUF";
+            quant = "i1-Q4_K_M";
+          };
+          dark-orthia = {
+            hfRepo = "QuantaPlanta/Gemma-4-Dark-Orthia-31B-GGUF";
+            quant = "Q4_K_M";
+          };
+        };
       };
     };
 
@@ -132,7 +179,17 @@ let
       llamaCpp = {
         hfRepo = "unsloth/Qwen4-35B-A3B-GGUF";
         quant = "UD-IQ4_XS";
+        # UD-IQ4_NL main file is 21581766752 B (20.10 GiB, +1.0 GiB over XS) plus
+        # the same 11.52 GB mapped lookup table; fit at 98k ctx is unmeasured.
+        trialQuants = [ "UD-IQ4_NL" ];
         trialMtpDepths = [ 3 ];
+        # Dense STEM alternative (GPQA Diamond 89.2 on Unsloth's table; slower than
+        # the A3B MoE). Qwen4's lookup-table and MTP extraArgs are not inherited.
+        # UD-Q4_K_XL is 17659407264 B (16.45 GiB); KV fit at 98k is unmeasured.
+        trialAlts.qwen38-27b = {
+          hfRepo = "unsloth/Qwen3.8-27B-GGUF";
+          quant = "UD-Q4_K_XL";
+        };
         extraArgs = {
           load-mode = "mmap";
           lazy-mode = "on";

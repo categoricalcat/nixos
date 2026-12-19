@@ -551,7 +551,12 @@ in
       ];
       wants = [ "llama-cpp.service" ];
       wantedBy = [ "multi-user.target" ];
-      confinement.enable = true;
+      confinement = {
+        enable = true;
+        # preStart calls install, chmod, and rm from systemd's default PATH;
+        # confinement only bind-mounts Exec* closures, not defaultPath.
+        packages = [ pkgs.coreutils ];
+      };
 
       restartTriggers = [
         configYaml
