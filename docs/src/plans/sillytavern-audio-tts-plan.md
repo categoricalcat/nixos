@@ -34,7 +34,7 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 ### Phase 1 — Declarative SillyTavern TTS overlay and `voiceMap` invariant
 
 - Add `extension_settings.tts` defaults to `modules/services/ai/sillytavern/default.nix`: `currentProvider = "OpenAI Compatible"`, the Decision 4 filters, and the provider endpoint/model/default voice (endpoint from the registry entry added in Phase 2).
-- Extend `modules/services/ai/sillytavern/settings-overlay-test.sh` with a fixture carrying a user `voiceMap`, asserting preservation and idempotence.
+- Extend `packages/sillytavern/settings-overlay.test.ts` with a fixture carrying a user `voiceMap`, asserting preservation and idempotence.
 
 ### Phase 2 — Orpheus TTS module on `yitaishi`
 

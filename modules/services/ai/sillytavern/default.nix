@@ -13,6 +13,8 @@ let
   jsonFormat = pkgs.formats.json { };
 
   cfg = config.yi.services.sillytavern;
+  inherit (cfg) tools;
+  runTool = name: body: pkgs.runCommand name { nativeBuildInputs = [ tools ]; } body;
   stPackagePath = "lib/node_modules/sillytavern";
   stRoot = "${cfg.package}/${stPackagePath}";
   yifuwuqiSt = allAddresses.hosts.yifuwuqi.services.sillytavern;
@@ -102,10 +104,10 @@ let
   };
 
   mkOaiSettings =
-    model: modelCfg: spec:
+    modelCfg: spec: presetName:
     (mkSharedOaiConfig modelCfg spec)
     // {
-      preset_settings_openai = presetNameFor model;
+      preset_settings_openai = presetName;
       temp_openai = spec.temperature;
       top_p_openai = spec.topP;
       top_k_openai = spec.topK;
@@ -132,27 +134,38 @@ let
       repetition_penalty = 1.0;
     };
 
-  profiles = map (entry: {
-    id = profileIdFor entry.hostName entry.model entry.modelCfg;
-    mode = "cc";
-    name = "${entry.hostName} / ${entry.model}";
-    api = "custom";
-    "api-url" = "${entry.endpoint}/v1";
-    inherit (entry) model;
-    preset = entry.presetName;
-    "prompt-post-processing" = entry.spec.promptPostProcessing;
-    "reasoning-template" = entry.spec.reasoningTemplate;
-    # Transient Nix metadata stripped by overlayScript before writing settings.json.
-    inherit (entry.modelCfg) contextLength;
-    oaiSettings = mkOaiSettings entry.model entry.modelCfg entry.spec;
-    reasoningSettings = reasoningTemplateData.${entry.spec.reasoningTemplate};
-    exclude = [ ];
-  }) configuredModels;
+  mkProfile =
+    entry: ptBr:
+    let
+      suffix = lib.optionalString ptBr " (pt-BR)";
+      idSuffix = lib.optionalString ptBr ":pt-BR";
+      presetName = "${entry.presetName}${suffix}";
+    in
+    {
+      id = "${profileIdFor entry.hostName entry.model entry.modelCfg}${idSuffix}";
+      mode = "cc";
+      name = "${entry.hostName} / ${entry.model}${suffix}";
+      api = "custom";
+      "api-url" = "${entry.endpoint}/v1";
+      inherit (entry) model;
+      preset = presetName;
+      "prompt-post-processing" = entry.spec.promptPostProcessing;
+      "reasoning-template" = entry.spec.reasoningTemplate;
+      # Transient Nix metadata stripped by the settings overlay before writing settings.json.
+      inherit (entry.modelCfg) contextLength;
+      oaiSettings = mkOaiSettings entry.modelCfg entry.spec presetName;
+      reasoningSettings = reasoningTemplateData.${entry.spec.reasoningTemplate};
+      exclude = [ ];
+    };
 
-  llamaRoutes = map (profile: {
-    endpoint = profile."api-url";
-    inherit (profile) model;
-  }) profiles;
+  profiles =
+    map (entry: mkProfile entry false) configuredModels
+    ++ map (entry: mkProfile entry true) configuredModels;
+
+  llamaRoutes = map (entry: {
+    endpoint = "${entry.endpoint}/v1";
+    inherit (entry) model;
+  }) configuredModels;
 
   presetBaseFile = if cfg.presetBase == null then null else cfg.presetBase.file;
   presetBiasFile =
@@ -161,13 +174,12 @@ let
     if presetBaseFile == null then
       null
     else
-      pkgs.runCommand "sillytavern-community-preset.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
-        jq -e --slurpfile base ${lib.escapeShellArg presetBaseFile} \
-          --slurpfile bias ${
-            lib.escapeShellArg (if presetBiasFile == null then "/dev/null" else presetBiasFile)
-          } \
-          --argjson hasBias ${lib.boolToString (presetBiasFile != null)} \
-          -f ${./community-preset.jq} "${nixOverlayBaseJson}" > "$out"
+      runTool "sillytavern-community-preset.json" ''
+        sillytavern-community-preset \
+          ${lib.escapeShellArg "${nixOverlayBaseJson}"} \
+          ${lib.escapeShellArg presetBaseFile} \
+          ${lib.optionalString (presetBiasFile != null) (lib.escapeShellArg presetBiasFile)} \
+          > "$out"
       '';
 
   presetFiles = lib.mergeAttrsList (
@@ -182,19 +194,21 @@ let
           if communityPreset == null then
             nixPreset
           else
-            pkgs.runCommand name { nativeBuildInputs = [ pkgs.jq ]; } ''
-              jq -e --slurpfile community "${communityPreset}" '
-                $community[0] as $base
-                | $base.preset.bias_preset_selected as $selected
-                | ($base.biasSettings.bias_presets[$selected] // null) as $entries
-                | $base.preset + . + (if $entries == null then {} else {bias_presets: {($selected): $entries}} end)
-              ' "${nixPreset}" > "$out"
+            runTool name ''
+              sillytavern-preset-build merge \
+                ${lib.escapeShellArg "${communityPreset}"} \
+                ${lib.escapeShellArg "${nixPreset}"} \
+                > "$out"
             '';
+        ptBrFile = runTool "sillytavern-oai-preset-${entry.model}-pt-BR.json" ''
+          sillytavern-pt-br-preset ${lib.escapeShellArg "${file}"} > "$out"
+        '';
+        names = [
+          entry.presetName
+        ]
+        ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId);
       in
-      lib.genAttrs (
-        [ entry.presetName ]
-        ++ lib.optional (entry.modelCfg ? legacyId) (presetNameFor entry.modelCfg.legacyId)
-      ) (_: file)
+      lib.genAttrs names (_: file) // lib.genAttrs (map (name: "${name} (pt-BR)") names) (_: ptBrFile)
     ) configuredModels
   );
 
@@ -236,14 +250,7 @@ let
     };
   };
 
-  overlayScript = pkgs.writeShellApplication {
-    name = "sillytavern-settings-overlay";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.jq
-    ];
-    text = builtins.readFile ./settings-overlay.sh;
-  };
+  overlayBin = lib.getExe' tools "sillytavern-settings-overlay";
 
   # Bundled Noto Sans has no CJK, so Chinese falls back to another face.
   # These four files are the text faces in maple-mono.NF-CN-unhinted.
@@ -297,14 +304,7 @@ let
       /* nix-theme-font:end */
     ''
   );
-  themeFontScript = pkgs.writeShellApplication {
-    name = "sillytavern-theme-font";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.gawk
-    ];
-    text = builtins.readFile ./theme-font.sh;
-  };
+  themeFontBin = lib.getExe' tools "sillytavern-theme-font";
 
   configYaml = yamlFormat.generate "sillytavern-config.yaml" cfg.config;
 
@@ -319,11 +319,11 @@ let
     if communityPreset == null then
       nixOverlayBaseJson
     else
-      pkgs.runCommand "sillytavern-nix-overlay.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
-        jq -e --slurpfile community "${communityPreset}" '
-          $community[0] as $base
-          | .oai_settings = ((.oai_settings // {}) + $base.preset + $base.biasSettings)
-        ' "${nixOverlayBaseJson}" > "$out"
+      runTool "sillytavern-nix-overlay.json" ''
+        sillytavern-preset-build overlay \
+          ${lib.escapeShellArg "${nixOverlayBaseJson}"} \
+          ${lib.escapeShellArg "${communityPreset}"} \
+          > "$out"
       '';
 in
 {
@@ -345,7 +345,7 @@ in
     settings = lib.mkOption {
       inherit (jsonFormat) type;
       default = { };
-      description = "Declarative Nix-owned subset overlaid into SillyTavern settings.json (do not set list-valued mutable keys such as oai_settings.prompts or prompt_order, as jq * replaces arrays wholesale).";
+      description = "Declarative Nix-owned subset overlaid into SillyTavern settings.json (do not set list-valued mutable keys such as oai_settings.prompts or prompt_order, as recursive merge replaces arrays wholesale).";
     };
 
     presetBase = lib.mkOption {
@@ -383,6 +383,12 @@ in
       '';
     };
 
+    tools = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ../../../../packages/sillytavern { };
+      description = "TypeScript helpers for settings overlay, preset builds, theme-font splice, and logit-bias artifacts.";
+    };
+
     package = lib.mkOption {
       type = lib.types.package;
       internal = true;
@@ -395,26 +401,46 @@ in
             postInstall = (old.postInstall or "") + ''
               root="$out/${stPackagePath}"
               extension="$root/public/scripts/extensions/third-party/nix-llama-bias"
-              install -Dm0644 ${./logit-bias-manifest.json} "$extension/manifest.json"
-              install -Dm0644 ${./logit-bias-client.js} "$extension/index.js"
+              install -Dm0644 ${tools}/share/sillytavern/logit-bias-manifest.json "$extension/manifest.json"
+              install -Dm0644 ${tools}/share/sillytavern/logit-bias-client.js "$extension/index.js"
               install -Dm0644 ${pkgs.writeText "sillytavern-llama-routes.js" "export default ${builtins.toJSON llamaRoutes};"} "$extension/routes.js"
-              install -Dm0644 ${./managed-logit-bias.js} "$root/plugins/nix-llama-bias.mjs"
+              install -Dm0644 ${tools}/share/sillytavern/managed-logit-bias.mjs "$root/plugins/nix-llama-bias.mjs"
             '';
           });
       description = "SillyTavern package used by the service and its flake checks.";
     };
 
     settingsOverlay = lib.mkOption {
-      type = lib.types.attrsOf lib.types.pathInStore;
+      type = lib.types.submodule {
+        options = {
+          package = lib.mkOption {
+            type = lib.types.package;
+          };
+          file = lib.mkOption {
+            type = lib.types.pathInStore;
+          };
+          presets = lib.mkOption {
+            type = lib.types.pathInStore;
+          };
+          communityBase = lib.mkOption {
+            type = lib.types.nullOr lib.types.pathInStore;
+            default = null;
+          };
+          communityBias = lib.mkOption {
+            type = lib.types.nullOr lib.types.pathInStore;
+            default = null;
+          };
+        };
+      };
       internal = true;
       readOnly = true;
       default = {
-        package = overlayScript;
+        package = tools;
         file = nixOverlayJson;
         presets = jsonFormat.generate "sillytavern-presets.json" (lib.mapAttrs (_: toString) presetFiles);
-      }
-      // lib.optionalAttrs (presetBaseFile != null) { communityBase = presetBaseFile; }
-      // lib.optionalAttrs (presetBiasFile != null) { communityBias = presetBiasFile; };
+        communityBase = presetBaseFile;
+        communityBias = presetBiasFile;
+      };
       description = "Overlay and preset artifacts shared with flake checks.";
     };
 
@@ -423,7 +449,7 @@ in
       internal = true;
       readOnly = true;
       default = {
-        package = themeFontScript;
+        package = tools;
         file = themeFontCss;
       };
       description = "user.css theme-font splice and the CSS block it installs.";
@@ -453,7 +479,7 @@ in
       {
         assertion =
           !(cfg.settings.oai_settings or { } ? prompts) && !(cfg.settings.oai_settings or { } ? prompt_order);
-        message = "yi.services.sillytavern: settings.oai_settings must not define prompts or prompt_order (mutable arrays overwritten by jq *).";
+        message = "yi.services.sillytavern: settings.oai_settings must not define prompts or prompt_order (mutable arrays overwritten by recursive merge).";
       }
     ];
 
@@ -492,7 +518,7 @@ in
             auto_parse = true;
           };
         };
-        oai_settings = (mkOaiSettings defaultModel.name defaultModel defaultSpec) // {
+        oai_settings = (mkOaiSettings defaultModel defaultSpec (presetNameFor defaultModel.name)) // {
           chat_completion_source = "custom";
           custom_url = if defaultProfile != null then defaultProfile."api-url" else "";
           custom_model = defaultModel.name;
@@ -565,12 +591,12 @@ in
           ) presetFiles
         )}
 
-        ${lib.escapeShellArg (lib.getExe overlayScript)} \
+        ${lib.escapeShellArg overlayBin} \
           ${lib.escapeShellArg "${userDataDir}/settings.json"} \
           ${lib.escapeShellArg "${stRoot}/default/content/settings.json"} \
           "${nixOverlayJson}"
 
-        ${lib.escapeShellArg (lib.getExe themeFontScript)} \
+        ${lib.escapeShellArg themeFontBin} \
           ${lib.escapeShellArg "${dataDir}/_css/user.css"} \
           ${themeFontCss}
 

@@ -322,7 +322,8 @@
             inherit (baseline.config.yi.services.sillytavern.settingsOverlay) presets;
             stRoot = "${package}/lib/node_modules/sillytavern";
             stDefaultSettings = "${stRoot}/default/content/settings.json";
-            stTests = ../../modules/services/ai/sillytavern;
+            inherit (yifuwuqiSt.config.yi.services.sillytavern) tools;
+            checks = "${tools}/lib/sillytavern";
           in
           pkgs.runCommand "check-sillytavern-settings-overlay"
             {
@@ -330,20 +331,18 @@
                 YI_SILLYTAVERN_LLAMA_ROUTES
                 ;
               nativeBuildInputs = [
-                pkgs.diffutils
-                pkgs.jq
-                pkgs.nodejs
+                pkgs.nodejs_26
               ];
             }
             ''
               for overlay in ${settingsOverlay.file} ${baseline.config.yi.services.sillytavern.settingsOverlay.file}; do
-                bash ${stTests + "/settings-overlay-test.sh"} \
-                  ${lib.getExe settingsOverlay.package} ${stDefaultSettings} "$overlay"
+                node ${checks}/settings-overlay.check.ts \
+                  ${lib.getExe' tools "sillytavern-settings-overlay"} ${stDefaultSettings} "$overlay"
               done
-              bash ${stTests + "/community-preset-test.sh"} \
-                ${stTests + "/community-preset.jq"} ${lib.escapeShellArg settingsOverlay.communityBase} \
+              node ${checks}/community-preset.check.ts \
+                ${lib.escapeShellArg settingsOverlay.communityBase} \
                 ${lib.escapeShellArg settingsOverlay.communityBias} ${settingsOverlay.file} ${settingsOverlay.presets} ${presets}
-              node ${stTests + "/logit-bias-test.mjs"} ${stRoot} ${
+              node ${checks}/logit-bias.check.ts ${stRoot} ${
                 (pkgs.formats.yaml { }).generate "sillytavern-check-config.yaml"
                   yifuwuqiSt.config.yi.services.sillytavern.config
               } ${settingsOverlay.file}
@@ -357,13 +356,12 @@
           pkgs.runCommand "check-sillytavern-theme-font"
             {
               nativeBuildInputs = [
-                pkgs.diffutils
-                pkgs.gawk
+                pkgs.nodejs_26
               ];
             }
             ''
-              bash ${../../modules/services/ai/sillytavern/theme-font-test.sh} \
-                ${lib.getExe themeFont.package} \
+              node ${themeFont.package}/lib/sillytavern/theme-font.check.ts \
+                ${lib.getExe' themeFont.package "sillytavern-theme-font"} \
                 ${themeFont.file}
               touch "$out"
             '';

@@ -1,0 +1,22 @@
+{
+  "extends": "../eslint/tsconfig/strictest.json",
+  "compilerOptions": {
+    "verbatimModuleSyntax": true,
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "target": "ES2023",
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
+    "types": [],
+    "noEmit": false,
+    "outDir": "dist/client",
+    "rootDir": ".",
+    "declaration": false
+  },
+  "include": [
+    "logit-bias-client.ts",
+    "routes.d.ts"
+  ]
+}

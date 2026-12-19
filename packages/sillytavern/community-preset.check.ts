@@ -1,0 +1,191 @@
+// Integration check for community preset merge against evaluated Nix artifacts.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { usage } from "./cli.ts";
+import { readJsonFile, readObjectFile } from "./json.ts";
+import { PT_BR_LANG_ID, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
+import { withWorkdir } from "./test-support.ts";
+
+const compareKeys = (left: string, right: string): number =>
+  left.localeCompare(right);
+
+const assertPresetFile = (
+  name: string,
+  actual: Record<string, unknown>,
+  original: Record<string, unknown>,
+  source: Record<string, unknown>,
+): void => {
+  if (name.endsWith(PT_BR_PRESET_SUFFIX)) {
+    assert.equal((actual["prompts"] as unknown[]).length, 81);
+    assert.deepEqual(
+      (actual["prompts"] as unknown[]).slice(0, 80),
+      source["prompts"],
+    );
+    assert.equal(
+      (actual["prompts"] as { identifier: string }[]).at(-1)?.identifier,
+      PT_BR_LANG_ID,
+    );
+    assert.equal((original["prompts"] as unknown[]).length, 1);
+    assert.equal(
+      (original["prompts"] as { identifier: string }[])[0]?.identifier,
+      PT_BR_LANG_ID,
+    );
+    assert.equal(Object.hasOwn(original, "bias_presets"), false);
+  } else {
+    assert.deepEqual(actual["prompts"], source["prompts"]);
+    assert.deepEqual(actual["prompt_order"], source["prompt_order"]);
+    assert.equal(Object.hasOwn(original, "prompts"), false);
+    assert.equal(Object.hasOwn(original, "prompt_order"), false);
+    assert.equal(Object.hasOwn(original, "bias_presets"), false);
+
+    for (const [key, value] of Object.entries(original)) {
+      assert.deepEqual(actual[key], value);
+    }
+  }
+
+  assert.deepEqual(actual["extensions"], source["extensions"]);
+  assert.equal(actual["bias_preset_selected"], source["bias_preset_selected"]);
+};
+
+const main = (): void => {
+  const [baseFile, biasFile, overlayFile, presetsFile, nixPresetsFile] =
+    process.argv.slice(2);
+
+  if (
+    baseFile === undefined ||
+    biasFile === undefined ||
+    overlayFile === undefined ||
+    presetsFile === undefined ||
+    nixPresetsFile === undefined
+  ) {
+    usage(
+      "usage: community-preset.check.ts <upstream-preset> <upstream-bias> <overlay> <presets> <nix-presets>",
+    );
+    return;
+  }
+
+  const source = readObjectFile(baseFile, "community preset");
+  const bias = readJsonFile(biasFile, "community bias");
+  const overlay = readObjectFile(overlayFile, "overlay");
+  const presets = readObjectFile(presetsFile, "presets");
+  const nixPresets = readObjectFile(nixPresetsFile, "nix presets");
+  const settings = overlay["oai_settings"] as Record<string, unknown>;
+  const ptBr = overlay["ptBrOaiSettings"] as {
+    prompt_order: { order: { identifier: string }[] }[];
+    prompts: {
+      content: string;
+      enabled: boolean;
+      identifier: string;
+      injection_position: number;
+    }[];
+  };
+
+  assert.ok(Array.isArray(bias));
+  assert.deepEqual(settings["prompts"], source["prompts"]);
+  assert.equal((settings["prompts"] as unknown[]).length, 80);
+  assert.deepEqual(settings["prompt_order"], source["prompt_order"]);
+  assert.deepEqual(settings["extensions"], source["extensions"]);
+  assert.equal(settings["names_behavior"], source["names_behavior"]);
+  assert.equal(
+    settings["bias_preset_selected"],
+    source["bias_preset_selected"],
+  );
+  assert.deepEqual(
+    (settings["bias_presets"] as Record<string, unknown>)[
+      String(source["bias_preset_selected"])
+    ],
+    bias,
+  );
+  assert.equal(bias.length, 145);
+  assert.equal(ptBr.prompts.length, 81);
+  assert.equal(ptBr.prompts.at(-1)?.identifier, PT_BR_LANG_ID);
+  assert.equal(
+    ptBr.prompts.at(-1)?.content,
+    "Reply in Brazilian Portuguese (pt-BR).",
+  );
+  assert.equal(ptBr.prompts.at(-1)?.enabled, true);
+  assert.equal(ptBr.prompts.at(-1)?.injection_position, 1);
+  assert.deepEqual(ptBr.prompts.slice(0, 80), source["prompts"]);
+
+  for (const entry of ptBr.prompt_order) {
+    const ids = entry.order.map((item) => item.identifier);
+    const index = ids.indexOf(PT_BR_LANG_ID);
+
+    if (ids.includes("3b610e25-2bce-443b-b4e6-2069c22adf73")) {
+      assert.equal(ids[index + 1], "3b610e25-2bce-443b-b4e6-2069c22adf73");
+    } else {
+      assert.equal(ids[index - 1], "chatHistory");
+    }
+  }
+
+  assert.deepEqual(
+    Object.keys(presets).toSorted(compareKeys),
+    Object.keys(nixPresets).toSorted(compareKeys),
+  );
+  assert.equal(Object.keys(presets).length, 14);
+  assert.equal(
+    presets["Nix - cyrogen-vesper-31b-uncensored"],
+    presets["Nix - paintedfantasy-v3-24b-uncensored"],
+  );
+  assert.equal(
+    presets["Nix - qwen3.5-9b"],
+    presets["Nix - ornith-1.5-9b-uncensored"],
+  );
+  assert.equal(
+    presets["Nix - qwen4-35b-a3b"],
+    presets["Nix - smaug-27b-uncensored"],
+  );
+
+  for (const [name, presetFile] of Object.entries(presets)) {
+    const actual = readObjectFile(String(presetFile), name);
+    const original = readObjectFile(String(nixPresets[name]), `${name} nix`);
+    assertPresetFile(name, actual, original, source);
+  }
+
+  withWorkdir("st-community-check-", (work) => {
+    const write = (name: string, value: unknown) => {
+      const file = path.join(work, name);
+      writeFileSync(
+        file,
+        typeof value === "string" ? value : JSON.stringify(value),
+      );
+      return file;
+    };
+
+    const overlayPath = write("overlay.json", {});
+    const presetPath = write("preset.json", {
+      bias_preset_selected: "Community",
+      prompt_order: [],
+      prompts: [],
+    });
+    const entries = [{ id: "one", text: "example", value: -100 }];
+
+    for (const invalid of [
+      "",
+      "null",
+      "{}",
+      "[{}]",
+      '[{"text":"example","value":101}]',
+      `${JSON.stringify(entries)}\n[]`,
+    ]) {
+      const biasPath = write("bad-bias.json", invalid);
+      const result = spawnSync(
+        process.execPath,
+        [
+          path.join(import.meta.dirname, "community-preset.ts"),
+          overlayPath,
+          presetPath,
+          biasPath,
+        ],
+        { encoding: "utf8" },
+      );
+      assert.notEqual(result.status, 0);
+    }
+  });
+};
+
+main();

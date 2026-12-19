@@ -312,7 +312,7 @@
             if [ "$(${lib.getExe pkgs.git} rev-parse --show-toplevel 2>/dev/null || true)" = "$hook_root" ]; then
               ${config.pre-commit.installationScript}
             fi
-            for pkg in ai-policies firecrawl-mcp arr hydra-bridge; do
+            for pkg in ai-policies firecrawl-mcp arr hydra-bridge sillytavern; do
               if [ -d "$hook_root/packages/$pkg" ] && { [ ! -e "$hook_root/packages/$pkg/node_modules" ] || [ -L "$hook_root/packages/$pkg/node_modules" ]; }; then
                 ln -sfn ${
                   pkgs.callPackage ./node-types.nix { }

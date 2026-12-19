@@ -99,6 +99,7 @@
                     yi.services = {
                       arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
                       hydra.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.hydra-bridge);
+                      sillytavern.tools = withSystem "x86_64-linux" ({ config, ... }: config.packages.sillytavern);
                     };
                   }
                 ]
@@ -127,6 +128,7 @@
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
               fluxer = pkgs.callPackage ./packages/fluxer { };
               firecrawl-mcp = pkgs.callPackage ./packages/firecrawl-mcp { };
+              sillytavern = pkgs.callPackage ./packages/sillytavern { };
               eslint-env = pkgs.callPackage ./packages/eslint { };
               secrets = pkgs.callPackage ./secrets { };
               update-hashes = pkgs.callPackage ./packages/update-hashes { };

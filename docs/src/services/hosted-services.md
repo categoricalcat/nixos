@@ -67,7 +67,7 @@ Runs 5 coordinated OCI containers under Podman across two network segments:
 
 - **Web UI**: Bound to loopback (`listen = false`, `whitelistMode = false`) behind the local ingress and proxied to `https://sillytavern.aset.love` with `hostWhitelist` pinned to `sillytavern.aset.love` and `minLogLevel = 1` (`INFO`) to keep prompt/reply debug payloads out of journald/Loki.
 - **Security Context**: Dedicated non-root user `sillytavern` with strict systemd filesystem isolation (`ProtectSystem = strict`, `ProtectHome = true`, `PrivateDevices = true`, `PrivateTmp = true`, `StateDirectoryMode = "0700"`, `UMask = "0077"`, `0700` data dir, `0600` config/settings).
-- **Inference Integration**: Ordered after the local `llama-cpp.service` Vulkan router; a `pkgs.formats.yaml` `config.yaml` + an idempotent startup `settings.json` overlay derived from `models.nix` and `hosts.nix` provision all four LLM Connection Manager profiles (`yifuwuqi / qwen3.5-9b`, `yifuwuqi / starry-ocean-12b-uncensored` default at `http://127.0.0.1:11436/v1`, `yitaishi / cyrogen-vesper-31b-uncensored`, and `yitaishi / qwen4-35b-a3b` at `http://100.69.0.4:11436/v1`, `media_inlining = false`) and `yitaishi` `sdcpp` (`http://100.69.0.4:11437`, `noobai`).
+- **Inference Integration**: Ordered after the local `llama-cpp.service` Vulkan router; a `pkgs.formats.yaml` `config.yaml` + an idempotent startup `settings.json` overlay derived from `models.nix` and `hosts.nix` provision the four English LLM Connection Manager profiles (`yifuwuqi / qwen3.5-9b`, `yifuwuqi / starry-ocean-12b-uncensored` default at `http://127.0.0.1:11436/v1`, `yitaishi / cyrogen-vesper-31b-uncensored`, and `yitaishi / qwen4-35b-a3b` at `http://100.69.0.4:11436/v1`, `media_inlining = false`) plus matching `(pt-BR)` profiles, and `yitaishi` `sdcpp` (`http://100.69.0.4:11437`, `noobai`).
 
 ### 2.6 Cockpit System Manager (`modules/services/cockpit.nix`)
 
@@ -108,6 +108,7 @@ ______________________________________________________________________
 - `modules/services/valkey.nix`
 - `modules/services/firecrawl.nix`
 - `modules/services/ai/sillytavern/`
+- `packages/sillytavern/`
 - `modules/services/cockpit.nix`
 - `modules/services/webdav.nix`
 - `hosts/yifuwuqi/services.nix`
