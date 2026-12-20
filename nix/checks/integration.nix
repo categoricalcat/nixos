@@ -403,6 +403,7 @@
         #    `subagent-model-selection-settings`).
         # 2. `auto-maintenance-dsh` into `--profile headless` (`localOnly = true`:
         #    `session-title-llm` disabled, `local` present, `yitaishi` absent).
+        # Both disable the built-in Web provider rows and host `tool-web`.
         dsh-patch-compose =
           let
             yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
@@ -498,6 +499,12 @@
               check_no_stderr headless.err
               extract_row session-title-llm headless.yml | awk '/^  disabled: true$/ { ok=1 } END { exit !ok }'
               extract_row llm-pi-ai headless.yml | awk '/^      local:$/ { loc=1 } /^      yitaishi:$/ { rem=1 } END { exit !(loc && !rem) }'
+
+              for row in web-search-deepseek web-deepseek-api web-fetch-http tool-web; do
+                for dump in web.yml headless.yml; do
+                  extract_row "$row" "$dump" | awk '/^  disabled: true$/ { ok=1 } END { exit !ok }'
+                done
+              done
 
               touch "$out"
             '';

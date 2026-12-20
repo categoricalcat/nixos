@@ -9,6 +9,7 @@
 let
   cfg = config.yi.services.nixCache.client;
   nixCache = allAddresses.hosts.yifuwuqi.services.nix-cache;
+  edgeLan = allAddresses.hosts.yirukou.network.lan.ipv4.host;
 in
 {
   options.yi.services.nixCache.client = {
@@ -28,6 +29,11 @@ in
         message = "yi.services.nixCache.client.publicKey must be set when enabling the signed Nix cache";
       }
     ];
+
+    # Pin the edge's LAN address (same answer AdGuard rewrites give): the cache
+    # is queried first for every path, so a resolver hiccup (boot, DoT, router
+    # rebind protection on the public private-IP record) must not fail builds.
+    networking.hosts.${edgeLan} = [ nixCache.domain ];
 
     nix.settings = {
       substituters = lib.mkBefore [ "https://${nixCache.domain}" ];

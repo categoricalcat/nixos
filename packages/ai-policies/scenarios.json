@@ -129,7 +129,8 @@
       ],
       "externallyEnforcedBy": [
         "opencode websearch=false + websearch.use/tool.use websearch:* deny",
-        "dsh research preset omits shell/write/edit/patch/websearch"
+        "dsh research preset omits shell/write/edit/patch/websearch",
+        "dsh patch disables built-in web providers + host tool-web (Firecrawl MCP only)"
       ],
       "liveStatus": "unverified"
     },

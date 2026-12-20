@@ -2,6 +2,7 @@
   pkgs,
   lib,
   config,
+  inputs,
   ...
 }:
 let
@@ -46,5 +47,40 @@ in
         run install -m 0600 "$src" "$HOME/.ssh/config"
       fi
     '';
+
+    # accept-flake-config = false still prompts per top-level nixConfig entry;
+    # only saved (name, value) verdicts skip the prompt. Pre-deny every pinned
+    # input's nixConfig, which `nix run <input>#…` hits via nix.registry.
+    # A regular file, not a store link: Nix saves a new verdict by writing
+    # through this path and aborts on a read-only target.
+    activation.denyPinnedFlakeConfig =
+      let
+        # Must match Nix's own rendering or the saved verdict never matches.
+        render =
+          v:
+          if lib.isBool v then
+            lib.boolToString v
+          else if lib.isList v then
+            lib.concatStringsSep " " v
+          else
+            toString v;
+        trustedSettings = pkgs.writeText "trusted-settings.json" (
+          builtins.toJSON (
+            lib.zipAttrsWith (_: lib.mergeAttrsList) (
+              map (
+                src:
+                lib.mapAttrs (_: v: { ${render v} = false; }) (
+                  lib.optionalAttrs (builtins.pathExists "${src}/flake.nix") (
+                    (import "${src}/flake.nix").nixConfig or { }
+                  )
+                )
+              ) (lib.attrValues (removeAttrs inputs [ "self" ]))
+            )
+          )
+        );
+      in
+      lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        run install -D -m 0644 ${trustedSettings} "${config.xdg.dataHome}/nix/trusted-settings.json"
+      '';
   };
 }

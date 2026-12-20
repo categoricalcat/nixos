@@ -91,6 +91,22 @@ in
       config.headroomTokens = 16384;
     }
   ]
+  # Web access goes only through the Firecrawl MCP (`mcp-manager`). The built-in
+  # providers reach the DeepSeek Search/Fetch APIs with DEEPSEEK_API_KEY or fetch
+  # any URL, loopback included. The `web` service stays: preset `tool-web` rows
+  # inject it, so their web_search/web_fetch fail as WEB_PROVIDER_UNAVAILABLE.
+  ++
+    map
+      (id: {
+        inherit id;
+        disabled = true;
+      })
+      [
+        "web-search-deepseek"
+        "web-deepseek-api"
+        "web-fetch-http"
+        "tool-web"
+      ]
   ++ extraRows
   ++ [
     {
