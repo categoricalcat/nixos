@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs, the `flake.nix` thinning, the `core.fileMode` fix, the `nix/checks/` split, the `users/` split, the `secrets/scripts/` split, the theme argument, and check colocation are done; service grouping remains.
+Status: Implementation in progress 2026-12-21. `6c1b021` is on `origin/develop` and live on `yifuwuqi`, `yirukou`, and `yitaishi`. Phase 6 service grouping remains. `yixiaoqing` was unreachable. LUKS window still open.
 
 ## Objective
 
@@ -163,4 +163,4 @@ Still open:
 
 - Phase 6 remainder: group `modules/services/`.
 - Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
-- `(User)` rebuild/activation, TOTP enrollment on `yirukou`, LUKS window, git commit.
+- `(User)` LUKS window. Commit `6c1b021` is pushed. Deploy of that SHA is live on `yifuwuqi`, `yirukou`, and `yitaishi` (system derivers match this checkout). `yirukou` PAM loads `pam_google_authenticator`; the user secret file was not inspected. `yixiaoqing` SSH timed out.

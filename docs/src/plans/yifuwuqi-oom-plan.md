@@ -1,6 +1,6 @@
 # yifuwuqi OOM protection
 
-Status: Checkout complete and `yifuwuqi` eval passed 2026-12-21. Waiting on user rebuild of `yifuwuqi`.
+Status: Live on `yifuwuqi` 2026-12-21 after deploy of `6c1b021`. Caps and oomd kill match the plan. Next Hydra eval and agent session not yet observed.
 
 ## Objective
 
@@ -49,7 +49,7 @@ Stop `yifuwuqi` from livelocking or unclean-rebooting when Hydra/nix eval or age
 
 ### 4. Activate
 
-- [ ] `(User)` Rebuild `yifuwuqi`: `su -` then `nh os switch /home/yi/the.files/nixos`. Confirm `oomctl`, `systemctl show -p ManagedOOMMemoryPressure,ManagedOOMMemoryPressureLimit -- -.slice system.slice user.slice`, and `MemoryMax` on `nix-daemon`, `hydra-evaluator`, `opencode`, `dsh`, `forgejo-runner-yifuwuqi`, `github-runner-nixos`.
+- [x] `(User)` Rebuild `yifuwuqi`: `su -` then `nh os switch /home/yi/the.files/nixos`. Confirm `oomctl`, `systemctl show -p ManagedOOMMemoryPressure,ManagedOOMMemoryPressureLimit -- -.slice system.slice user.slice`, and `MemoryMax` on `nix-daemon`, `hydra-evaluator`, `opencode`, `dsh`, `forgejo-runner-yifuwuqi`, `github-runner-nixos`. Done 2026-12-21: `develop` and `origin/develop` are `6c1b021`; `/run/current-system` deriver matches `nix eval` of this checkout. `oomctl` Dry Run no, default pressure 60%/30s. `-.slice`, `system.slice`, and `user.slice` report `ManagedOOMMemoryPressure=kill`. Live caps: `nix-daemon` 6G/8G, `hydra-evaluator` 10G/12G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G, `github-runner-nixos` 3G/4G. `postgresql` and `llama-cpp` `ManagedOOMPreference=avoid`. Per-user slices under `user@1000` still show the nixpkgs 80% drop-in.
 
 ## Rollout order
 
