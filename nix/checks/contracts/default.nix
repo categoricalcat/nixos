@@ -59,9 +59,8 @@ let
       gang.cdRegistry
     ]
     ++ networking.resolverPath
-    ++ [
-      networking.listenerExposure
-    ];
+    ++ networking.listenerExposure
+    ++ networking.llamaCppIngress;
 in
 {
   perSystem = { pkgs, ... }: {

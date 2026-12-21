@@ -1,8 +1,4 @@
-{
-  addresses,
-  ...
-}:
-{
+_: {
   networking = {
     networkmanager = {
       enable = true;
@@ -20,11 +16,9 @@
       };
     };
 
+    # OpenSSH and lan-mouse ports on tailscale0 are declared by their modules.
     firewall = {
       checkReversePath = "loose";
-      interfaces.${addresses.network.vpn.interface} = {
-        allowedTCPPorts = [ addresses.ssh.listenPort ];
-      };
     };
   };
 

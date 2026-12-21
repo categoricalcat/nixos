@@ -130,6 +130,13 @@ let
               builder = "/bin/sh";
               args = [ "-c" "echo intentional-failure >&2; exit 1" ];
             };
+            contractsCheck = derivation {
+              name = "check-contracts-${tag}";
+              system = "x86_64-linux";
+              PATH = "/sandbox-bin";
+              builder = "/bin/sh";
+              args = [ "-c" "echo ok > $out" ];
+            };
             sysYifuwuqi = mkSystem "yifuwuqi";
             sysYitaishi = mkSystem "yitaishi";
             sysYixiaoqing = mkSystem "yixiaoqing";
@@ -162,6 +169,7 @@ let
               };
             };
             hydraJobs = {
+              contracts = contractsCheck;
               nixos-yifuwuqi = sysYifuwuqi;
               nixos-yitaishi = sysYitaishi;
               nixos-yixiaoqing = sysYixiaoqing;
@@ -428,6 +436,7 @@ in
             '| jq -r ".evals[0].id"'
         ).strip()
         for job, want in (
+            ("contracts", 0),
             ("nixos-yifuwuqi", 0),
             ("nixos-yitaishi", 0),
             ("nixos-yixiaoqing", 0),

@@ -1,14 +1,21 @@
 {
   addresses,
+  config,
   lib,
   pkgs,
+  systemdHardening,
   ...
 }:
 
 let
-  fallbackNameservers = map (
-    server: lib.removeSuffix "]" (lib.removePrefix "[" (lib.removeSuffix ":53" server))
-  ) addresses.dns.fallbackServers;
+  # yirukou-edge drops WAN IPv6 output, and glibc caps resolv.conf at MAXNS=3.
+  fallbackNameservers = lib.take 3 (
+    lib.filter (ns: !lib.hasInfix ":" ns) (
+      map (
+        server: lib.removeSuffix "]" (lib.removePrefix "[" (lib.removeSuffix ":53" server))
+      ) addresses.dns.fallbackServers
+    )
+  );
 in
 {
   # Interface roles, VLANs, and DHCP ranges live in modules/addresses/hosts.nix.
@@ -40,31 +47,48 @@ in
     };
   };
 
-  # Recovery path: if the local AdGuard stub is down, append the registry
-  # Quad9 fallbacks so a dead local resolver is not a lockout.
-  systemd.services.dns-recovery = {
-    description = "Restore public DNS fallbacks when local resolvers fail";
-    after = [
-      "adguardhome.service"
-      "network-online.target"
-    ];
-    wants = [ "network-online.target" ];
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
+  # Recovery path: periodically verify the local AdGuard/Unbound chain and toggle
+  # an exclusive openresolv fallback record so a dead local resolver is not a
+  # lockout and recovery strips plaintext fallbacks cleanly.
+  systemd = {
+    services.dns-recovery = {
+      description = "Toggle openresolv public DNS fallbacks when local resolvers fail";
+      after = [
+        "adguardhome.service"
+        "resolvconf.service"
+      ];
+      enableStrictShellChecks = true;
+      path = [
+        config.networking.resolvconf.package
+        pkgs.dnsutils
+        pkgs.gnugrep
+      ];
+      serviceConfig = systemdHardening // {
+        Type = "oneshot";
+        ReadWritePaths = [
+          "/etc"
+          "/run/resolvconf"
+        ];
+      };
+      script = ''
+        out=$(dig +time=2 +tries=1 @127.0.0.1 aset.love SOA 2>/dev/null || true)
+        if grep -q 'status: NOERROR' <<<"$out"; then
+          resolvconf -d dns-recovery -f
+          exit 0
+        fi
+        resolvconf -x -a dns-recovery <<'EOF'
+        ${lib.concatMapStringsSep "\n" (ns: "nameserver ${ns}") fallbackNameservers}
+        EOF
+      '';
     };
-    path = [
-      pkgs.dnsutils
-      pkgs.coreutils
-    ];
-    script = ''
-      if dig +time=2 +tries=1 @127.0.0.1 aset.love SOA >/dev/null; then
-        exit 0
-      fi
-      ${lib.concatMapStringsSep "\n" (
-        ns: "printf 'nameserver %s\\n' ${lib.escapeShellArg ns} >> /etc/resolv.conf"
-      ) fallbackNameservers}
-    '';
+
+    timers.dns-recovery = {
+      description = "Periodic local DNS health check and openresolv fallback toggle";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnUnitActiveSec = "1min";
+      };
+    };
   };
 }

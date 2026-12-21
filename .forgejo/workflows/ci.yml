@@ -42,8 +42,25 @@ jobs:
             --skip-dirs .git \
             .
 
+  pr-check:
+    name: PR Check
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: native
+    timeout-minutes: 120
+    steps:
+      - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          github-server-url: http://127.0.0.1:24200
+          persist-credentials: false
+
+      - name: Evaluate contracts and build hydraJobs
+        run: |
+          nix flake check --no-build
+          nix-fast-build --flake .#hydraJobs --skip-cached --retries 1 --eval-workers 2
+
   eval:
     name: Eval
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: native
     timeout-minutes: 60
     outputs:
@@ -109,7 +126,7 @@ jobs:
   build:
     name: Build
     needs: eval
-    if: ${{ needs.eval.outputs.has_items == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && needs.eval.outputs.has_items == 'true' }}
     runs-on: native
     timeout-minutes: 300
     strategy:

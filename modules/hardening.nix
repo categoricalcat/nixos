@@ -196,6 +196,10 @@ in
     };
 
     yirukou = {
+      dns-recovery = {
+        confine = false;
+        confineWhy = "updates /etc/resolv.conf and /run/resolvconf via openresolv during local resolver outages";
+      };
       goaccess.confine = true;
       prometheus-adguard-exporter.confine = true;
       vector = vectorMinus;

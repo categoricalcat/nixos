@@ -93,6 +93,10 @@
           mode = "0700";
         }
         {
+          directory = ".config/google-authenticator";
+          mode = "0700";
+        }
+        {
           directory = ".config/sops";
           mode = "0700";
         }
@@ -104,6 +108,10 @@
       directories = [
         {
           directory = ".ssh";
+          mode = "0700";
+        }
+        {
+          directory = ".config/google-authenticator";
           mode = "0700";
         }
         {

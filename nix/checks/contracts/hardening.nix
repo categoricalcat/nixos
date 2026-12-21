@@ -13,6 +13,7 @@
 {
   self,
   lib,
+  addresses,
   contract,
   contractIssues,
   ...
@@ -21,6 +22,7 @@ let
   hardening = import ../../../modules/hardening.nix;
   inherit (hardening) baseline;
   baselineKeys = lib.attrNames baseline;
+  registryHosts = lib.attrNames addresses.hosts;
   inventoriedHosts = lib.attrNames hardening.units;
   allHosts = lib.attrNames self.nixosConfigurations;
 
@@ -284,6 +286,9 @@ in
       )
     ) inventoriedHosts
     ++ [
+      (contract "hardening-completeness" "registry-hosts" (
+        inventoriedHosts == registryHosts
+      ) "hardening.units hosts ${toString inventoriedHosts} != registry hosts ${toString registryHosts}")
       (contract "hardening-completeness" "allowlist-hosts" (
         unknownAllowlistHosts == [ ]
       ) "upstreamAllowlist has hosts outside hardening.units: ${toString unknownAllowlistHosts}")

@@ -1,4 +1,8 @@
-{ addresses, ... }:
+{
+  addresses,
+  lib,
+  ...
+}:
 
 {
   imports = [
@@ -36,7 +40,16 @@
     };
   };
 
-  security.pam.services.sshd.googleAuthenticator.enable = true;
+  # Store TOTP secrets inside a persisted directory (tmpfs root; pam_google_authenticator
+  # atomically renames on each login, so a single-file bind mount hits EBUSY).
+  # unixAuth must be forced true because global PasswordAuthentication=false
+  # makes nixpkgs sshd.nix set unixAuth=false, which silently omits
+  # pam_google_authenticator.so from /etc/pam.d/sshd even for the LAN Match block.
+  security.pam.services.sshd = {
+    unixAuth = lib.mkForce true;
+    googleAuthenticator.enable = true;
+    rules.auth.google_authenticator.settings.secret = "\${HOME}/.config/google-authenticator/secret";
+  };
 
   services = {
     # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).

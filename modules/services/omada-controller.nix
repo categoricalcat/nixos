@@ -1,12 +1,11 @@
 { pkgs, ... }:
 
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
-  ociRef = import ../../nix/sources/oci-ref.nix;
+  sources = pkgs.callPackage ../../nix/sources.nix { };
 in
 {
   virtualisation.oci-containers.containers.omada-controller = {
-    image = ociRef sources.omada-controller.src;
+    image = sources.oci.omada-controller;
     autoStart = true;
     environment = {
       TZ = "America/Sao_Paulo";

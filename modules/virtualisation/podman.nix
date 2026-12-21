@@ -15,6 +15,10 @@ let
 
   isLocalImage =
     c: c.imageFile != null || c.imageStream != null || lib.hasPrefix "localhost/" c.image;
+
+  # Digest-pinned images (`@sha256:...`) are updated declaratively via
+  # `update-hashes` rather than mutably by `podman auto-update`.
+  isDigestPinned = c: lib.hasInfix "@sha256:" c.image;
 in
 {
   imports = [
@@ -30,7 +34,7 @@ in
                 description = "Why this container may run host-root processes";
               };
               config = {
-                labels = lib.mkIf (!isLocalImage config) {
+                labels = lib.mkIf (!isLocalImage config && !isDigestPinned config) {
                   "io.containers.autoupdate" = lib.mkDefault "registry";
                 };
                 # `--rm` makes Podman store the container as volatile, which
@@ -47,7 +51,7 @@ in
 
   assertions = lib.mapAttrsToList (name: c: {
     assertion = isLocalImage c || builtins.match "[^/]+[.:][^/]*/.+" c.image != null;
-    message = "virtualisation.oci-containers.containers.${name}: image `${c.image}` must be fully qualified (registry/name:tag) for podman auto-update";
+    message = "virtualisation.oci-containers.containers.${name}: image `${c.image}` must be fully qualified (registry/name[:tag|@digest])";
   }) config.virtualisation.oci-containers.containers;
 
   virtualisation = {

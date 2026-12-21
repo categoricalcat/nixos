@@ -3,6 +3,15 @@ let
   addresses = import ../../modules/addresses.nix;
   parseIdentity = import ../../modules/virtualisation/container-identity.nix { inherit lib; };
   aiModels = import ../../modules/services/ai/models.nix { inherit lib; };
+  inherit
+    (
+      (import ../../nix/sources.nix {
+        callPackage = _: _: { };
+        inherit lib;
+      })
+    )
+    ociRef
+    ;
   generatedSources = builtins.fromJSON (builtins.readFile ../../nix/sources/generated.json);
   opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
   opencodeYitaishi = aiModels.opencodeModelsForHost "yitaishi";
@@ -128,6 +137,39 @@ let
           hasCompactionOverride = false;
         };
       };
+      testOciRefCanonicalization =
+        let
+          digest = "sha256:test-digest";
+          ref =
+            imageName:
+            ociRef {
+              inherit imageName;
+              imageDigest = digest;
+            };
+        in
+        {
+          expr = {
+            ghcr = ref "ghcr.io/firecrawl/firecrawl";
+            lscr = ref "lscr.io/linuxserver/qbittorrent";
+            localhost = ref "localhost/my-app";
+            portRegistry = ref "registry:5000/org/app";
+            dockerOrg = ref "cloudflare/cloudflared";
+            dockerLibrary = ref "library/redis";
+            bareOfficial = ref "redis";
+            singleDotted = ref "my.image";
+          };
+          expected = {
+            ghcr = "ghcr.io/firecrawl/firecrawl@${digest}";
+            lscr = "lscr.io/linuxserver/qbittorrent@${digest}";
+            localhost = "localhost/my-app@${digest}";
+            portRegistry = "registry:5000/org/app@${digest}";
+            dockerOrg = "docker.io/cloudflare/cloudflared@${digest}";
+            dockerLibrary = "docker.io/library/redis@${digest}";
+            bareOfficial = "docker.io/library/redis@${digest}";
+            singleDotted = "docker.io/library/my.image@${digest}";
+          };
+        };
+
       testGeneratedNoFetchTarball = {
         expr = !(lib.hasInfix "fetchTarball" (builtins.readFile ../../nix/sources/generated.nix));
         expected = true;

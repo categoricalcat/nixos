@@ -1,7 +1,7 @@
 {
   lib,
   stdenv,
-  pkgs,
+  callPackage,
   makeDesktopItem,
   copyDesktopItems,
   bash,
@@ -9,7 +9,7 @@
 }:
 
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  sources = callPackage ../../nix/sources.nix { };
   inherit (sources.fluxer) version;
   appimage = sources.fluxer.src;
 in
@@ -78,13 +78,13 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out/bin $out/share/icons/hicolor/1024x1024/apps $out/share/fluxer
+    mkdir -p $out/bin $out/share/icons/hicolor/1024x1024/apps
 
-    install -m 0755 ${appimage} $out/share/fluxer/Fluxer.AppImage
-
+    # appimage-run executes non-executable store files directly; reference the
+    # fetched AppImage instead of duplicating ~100+ MiB into $out.
     substitute ${./fluxer-launcher.sh} $out/bin/fluxer \
       --subst-var-by appimageRun ${lib.getExe appimage-run} \
-      --subst-var-by pinnedAppImage $out/share/fluxer/Fluxer.AppImage
+      --subst-var-by pinnedAppImage ${appimage}
     chmod +x $out/bin/fluxer
 
     cp ${./fluxer.png} $out/share/icons/hicolor/1024x1024/apps/fluxer.png

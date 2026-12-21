@@ -13,11 +13,13 @@ import { promisify } from "node:util";
 import {
   areRecordsEqual,
   assertHttpUrl,
+  compareCodeUnit,
   fetchEvaluationBuilds,
   fetchJobsetEvaluations,
   type HydraBuild,
   type HydraEvaluation,
   indexBuilds,
+  type IndexedBuilds,
   isRecord,
   type NormalizedBuild,
   parseFlakeRevision,
@@ -36,6 +38,7 @@ export interface DecideDeployInput {
   cacheByHost: Readonly<Record<string, CacheVerifyResult>>;
   evaluations: readonly HydraEvaluation[];
   expectedByHost: Readonly<Record<string, ExpectedHostPaths>>;
+  expectedChecks?: readonly string[];
   hosts: readonly string[];
   repository: string;
   revision: string;
@@ -66,6 +69,7 @@ export interface HostDeployDecision {
 
 export interface ResolveDeployOptions {
   cacheUrl: string;
+  expectedChecksPath?: string;
   expectedHostsPath: string;
   hosts: readonly string[];
   hydraUrl: string;
@@ -283,10 +287,7 @@ interface ResolvedHostBuilds {
 const resolveConsistentHostBuilds = (
   host: string,
   matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<
-    number,
-    { byJob: Record<string, NormalizedBuild>; conflicts: string[] }
-  >,
+  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
 ): ResolvedHostBuilds => {
   const systemJob = `nixos-${host}`;
   const wrapperJob = `deploy-${host}`;
@@ -342,50 +343,146 @@ const resolveConsistentHostBuilds = (
   };
 };
 
+const EMPTY_INDEXED: IndexedBuilds = { byJob: {}, conflicts: [] };
+
 const isHostJob = (job: string): boolean =>
   job.startsWith("nixos-") || job.startsWith("deploy-");
 
-const checkIndexedEval = (
-  evaluationId: number,
-  indexed: { byJob: Record<string, NormalizedBuild>; conflicts: string[] },
-): null | string => {
-  for (const job of indexed.conflicts) {
-    if (!isHostJob(job)) {
-      return `conflicting Hydra check ${job} in eval ${evaluationId}`;
+interface CheckGateResult {
+  error: null | string;
+  evalId: null | number;
+}
+
+const collectCheckJobs = (
+  matchingIds: readonly number[],
+  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+  expectedChecks: readonly string[] | undefined,
+): string[] => {
+  const jobs = new Set<string>();
+  const declaredChecks = expectedChecks ?? [];
+
+  for (const job of declaredChecks) {
+    if (!isHostJob(job)) jobs.add(job);
+  }
+
+  for (const evaluationId of matchingIds) {
+    const indexed = indexedByEvaluation.get(evaluationId) ?? EMPTY_INDEXED;
+
+    for (const job of Object.keys(indexed.byJob)) {
+      if (!isHostJob(job)) jobs.add(job);
+    }
+
+    for (const job of indexed.conflicts) {
+      if (!isHostJob(job)) jobs.add(job);
     }
   }
 
-  for (const [job, build] of Object.entries(indexed.byJob)) {
-    if (isHostJob(job)) continue;
-    if (build.finished !== 1) return `Hydra check ${job} is still pending`;
+  return [...jobs].toSorted(compareCodeUnit);
+};
 
-    if (build.buildStatus !== 0) {
-      return `Hydra check ${job} failed (status ${String(build.buildStatus)})`;
+const checkBuildStatus = (
+  job: string,
+  evaluationId: number,
+  build: NormalizedBuild | undefined,
+): null | string => {
+  if (build === undefined) {
+    return `missing Hydra check ${job} in eval ${evaluationId}`;
+  }
+
+  if (build.finished !== 1) return `Hydra check ${job} is still pending`;
+
+  if (build.buildStatus !== 0) {
+    return `Hydra check ${job} failed (status ${String(build.buildStatus)})`;
+  }
+
+  return null;
+};
+
+const checkSingleEvalChecks = (
+  evaluationId: number,
+  indexed: IndexedBuilds,
+  checkJobs: readonly string[],
+  canonical: IndexedBuilds | undefined,
+  canonicalId: number,
+): CheckGateResult | null => {
+  for (const job of indexed.conflicts) {
+    if (!isHostJob(job)) {
+      return {
+        error: `conflicting Hydra check ${job} in eval ${evaluationId}`,
+        evalId: evaluationId,
+      };
+    }
+  }
+
+  for (const job of checkJobs) {
+    const build = indexed.byJob[job];
+    const statusIssue = checkBuildStatus(job, evaluationId, build);
+
+    if (statusIssue !== null) {
+      return { error: statusIssue, evalId: evaluationId };
+    }
+
+    if (
+      canonical !== undefined &&
+      !areBuildsEquivalent(canonical.byJob[job], build)
+    ) {
+      return {
+        error: `ambiguous Hydra check ${job} (evals ${canonicalId} and ${evaluationId} disagree)`,
+        evalId: canonicalId,
+      };
     }
   }
 
   return null;
 };
 
-const checkEvalChecks = (
+const evaluateEvalChecks = (
   matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<
-    number,
-    { byJob: Record<string, NormalizedBuild>; conflicts: string[] }
-  >,
-): null | string => {
-  for (const evaluationId of matchingIds) {
-    const issue = checkIndexedEval(
-      evaluationId,
-      indexedByEvaluation.get(evaluationId) ?? {
-        byJob: {},
-        conflicts: [],
-      },
-    );
-    if (issue !== null) return issue;
+  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+  expectedChecks: readonly string[] | undefined,
+): CheckGateResult => {
+  if (matchingIds.length === 0) return { error: null, evalId: null };
+
+  const canonicalId = matchingIds[0] ?? 0;
+
+  if (
+    expectedChecks !== undefined &&
+    expectedChecks.every((job) => isHostJob(job))
+  ) {
+    return {
+      error: "no Hydra check jobs declared in expected checks",
+      evalId: canonicalId,
+    };
   }
 
-  return null;
+  const checkJobs = collectCheckJobs(
+    matchingIds,
+    indexedByEvaluation,
+    expectedChecks,
+  );
+
+  if (checkJobs.length === 0) {
+    return {
+      error: "no Hydra check jobs present in matching evaluation",
+      evalId: canonicalId,
+    };
+  }
+
+  const canonical = indexedByEvaluation.get(canonicalId) ?? EMPTY_INDEXED;
+
+  for (const [index, evaluationId] of matchingIds.entries()) {
+    const indexed = indexedByEvaluation.get(evaluationId) ?? EMPTY_INDEXED;
+    const failure = checkSingleEvalChecks(
+      evaluationId,
+      indexed,
+      checkJobs,
+      index === 0 ? undefined : canonical,
+      canonicalId,
+    );
+    if (failure !== null) return failure;
+  }
+
+  return { error: null, evalId: canonicalId };
 };
 
 const checkBuildParity = (
@@ -424,10 +521,8 @@ const cacheResultFor = (
 const evaluateHost = (
   host: string,
   matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<
-    number,
-    { byJob: Record<string, NormalizedBuild>; conflicts: string[] }
-  >,
+  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+  checkGate: CheckGateResult,
   input: DecideDeployInput,
 ): HostDeployDecision => {
   const expected = input.expectedByHost[host];
@@ -449,8 +544,9 @@ const evaluateHost = (
   );
   if (resolved.error !== null) return failHost(resolved.error, resolved.evalId);
 
-  const checkIssue = checkEvalChecks(matchingIds, indexedByEvaluation);
-  if (checkIssue !== null) return failHost(checkIssue, resolved.evalId);
+  if (checkGate.error !== null) {
+    return failHost(checkGate.error, checkGate.evalId);
+  }
 
   const systemIssue = checkBuildParity(
     `nixos-${host}`,
@@ -520,10 +616,7 @@ export const decideDeploy = (input: DecideDeployInput): DeployRunResult => {
   const matchingIds = [...matchingIdSet].toSorted(
     (left, right) => right - left,
   );
-  const indexedByEvaluation = new Map<
-    number,
-    { byJob: Record<string, NormalizedBuild>; conflicts: string[] }
-  >();
+  const indexedByEvaluation = new Map<number, IndexedBuilds>();
 
   for (const evaluationId of matchingIds) {
     indexedByEvaluation.set(
@@ -532,11 +625,18 @@ export const decideDeploy = (input: DecideDeployInput): DeployRunResult => {
     );
   }
 
+  const checkGate = evaluateEvalChecks(
+    matchingIds,
+    indexedByEvaluation,
+    input.expectedChecks,
+  );
+
   for (const host of input.hosts) {
     hostsResult[host] = evaluateHost(
       host,
       matchingIds,
       indexedByEvaluation,
+      checkGate,
       input,
     );
   }
@@ -560,6 +660,19 @@ const loadExpectedHosts = (
   return parsed as Record<string, ExpectedHostPaths>;
 };
 
+const loadExpectedChecks = (filePath: string): string[] => {
+  const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((entry): entry is string => typeof entry === "string")
+  ) {
+    throw new Error(`invalid expected-checks JSON: ${filePath}`);
+  }
+
+  return parsed;
+};
+
 const hostCacheRoots = (expected: ExpectedHostPaths): string[] => [
   expected.systemOutPath,
   expected.wrapperOutPath,
@@ -572,6 +685,10 @@ export const resolveDeploy = async (
 ): Promise<DeployRunResult> => {
   const hydraBase = trimTrailingSlash(options.hydraUrl);
   const expectedByHost = loadExpectedHosts(options.expectedHostsPath);
+  const expectedChecks =
+    options.expectedChecksPath === undefined
+      ? undefined
+      : loadExpectedChecks(options.expectedChecksPath);
   const normalizedRepository = normalizeRepository(options.repository);
   const normalizedRevision = options.revision.toLowerCase();
   const evaluations: HydraEvaluation[] = [];
@@ -620,6 +737,7 @@ export const resolveDeploy = async (
     cacheByHost,
     evaluations,
     expectedByHost,
+    ...(expectedChecks !== undefined && { expectedChecks }),
     hosts: options.hosts,
     repository: options.repository,
     revision: options.revision,

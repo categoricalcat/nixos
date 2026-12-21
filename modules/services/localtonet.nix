@@ -5,8 +5,7 @@
 }:
 
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
-  ociRef = import ../../nix/sources/oci-ref.nix;
+  sources = pkgs.callPackage ../../nix/sources.nix { };
 in
 
 {
@@ -27,7 +26,7 @@ in
   '';
 
   virtualisation.oci-containers.containers.localtonet = {
-    image = ociRef sources.localtonet.src;
+    image = sources.oci.localtonet;
     user = "${toString config.users.users.localtonet.uid}:${toString config.users.groups.localtonet.gid}";
     environmentFiles = [
       config.sops.templates."localtonet.env".path

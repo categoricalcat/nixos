@@ -210,9 +210,13 @@ in
       # Machine paths answer this host (self-scrape), the gateway, and the
       # central scraper when this host is not the central host.
       machineAccess = ''
-        allow ${lan};
-        allow ${gateway};
-        allow ${central};
+        ${lib.concatMapStringsSep "\n" (addr: "allow ${addr};") (
+          lib.unique [
+            lan
+            gateway
+            central
+          ]
+        )}
         deny all;
       '';
     in

@@ -182,14 +182,16 @@ resolve_targets() {
     exit 1
   fi
 
-  local list_nix="" t expected_file hosts_csv sys_json wrp_json
+  local list_nix="" t expected_file checks_file hosts_csv sys_json wrp_json
   for t in "${targets[@]}"; do
     list_nix+="\"$t\" "
   done
   expected_file=$(mktemp)
+  checks_file=$(mktemp)
   sys_json=$(nix eval --json .#nixosConfigurations --apply "cfgs: builtins.listToAttrs (map (h: { name = h; value = let p = cfgs.\${h}.config.system.build.toplevel; in { systemOutPath = p.outPath; systemDrvPath = p.drvPath; }; }) [ ${list_nix}])")
   wrp_json=$(nix eval --json .#deploy.nodes --apply "nodes: builtins.listToAttrs (map (h: { name = h; value = let p = nodes.\${h}.profiles.system.path; in { wrapperOutPath = p.outPath; wrapperDrvPath = p.drvPath; }; }) [ ${list_nix}])")
   jq -cn --argjson sys "$sys_json" --argjson wrp "$wrp_json" '$sys * $wrp' >"$expected_file"
+  nix eval --json .#hydraJobs --apply 'jobs: builtins.filter (j: builtins.match "(nixos|deploy)-.*" j == null) (builtins.attrNames jobs)' >"$checks_file"
   hosts_csv=$(
     IFS=,
     printf '%s' "${targets[*]}"
@@ -204,8 +206,9 @@ resolve_targets() {
     --rev "$sha" \
     --hosts "$hosts_csv" \
     --expected-hosts "$expected_file" \
+    --expected-checks "$checks_file" \
     --out "$DEPLOY_STATE_FILE" >/dev/null
-  rm -f "$expected_file"
+  rm -f "$expected_file" "$checks_file"
 }
 
 target_field() {

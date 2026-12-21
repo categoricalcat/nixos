@@ -4,6 +4,7 @@
 {
   sopsNix,
   arrPackage ? null,
+  torrentIndexerPackage ? null,
 }:
 let
   prowlarrDomain = "prowlarr.example.invalid";
@@ -116,7 +117,10 @@ in
             port = ports.prowlarr;
             domain = prowlarrDomain;
           };
-          torrentIndexer.port = ports.torrentIndexer;
+          torrentIndexer = {
+            package = torrentIndexerPackage;
+            port = ports.torrentIndexer;
+          };
           seerr.port = ports.seerr;
           jellyfin.port = ports.jellyfin;
           qbittorrent.port = ports.qbittorrent;

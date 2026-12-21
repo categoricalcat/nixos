@@ -135,9 +135,9 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Extra inbound addresses admitted by the unit IPAddressAllow filter,
-        on top of loopback. Empty leaves the unit open only when every listen
-        address is already loopback. Outbound HuggingFace fetches stay allowed.
+        Inbound tailnet client IPs admitted to `llama-cpp.port` via host
+        nftables `extraInputRules`. Keeps outbound HuggingFace fetches open
+        (unlike systemd `IPAddressDeny = "any"`, which filters egress too).
       '';
     };
 
@@ -169,6 +169,10 @@ in
     hardware.graphics.enable = true;
     system.build.llamaCpp = package;
     system.build.llamaCppPresets = presetsFile;
+
+    networking.firewall.extraInputRules = lib.mkIf (cfg.allowedClients != [ ]) ''
+      iifname "${addresses.network.vpn.interface}" ip saddr { ${lib.concatStringsSep ", " cfg.allowedClients} } tcp dport ${toString addresses.services.llama-cpp.port} accept comment "allow llama-cpp clients over tailscale"
+    '';
 
     systemd.services = {
       llama-cpp = {
@@ -214,14 +218,6 @@ in
             ];
             Restart = "on-failure";
             RestartSec = 5;
-          }
-          // lib.optionalAttrs (cfg.allowedClients != [ ]) {
-            IPAddressDeny = "any";
-            IPAddressAllow = [
-              "localhost"
-            ]
-            ++ cfg.allowedClients
-            ++ cfg.listenAddresses;
           };
       };
 

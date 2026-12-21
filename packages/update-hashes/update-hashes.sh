@@ -65,16 +65,18 @@ build_force_toml() {
       sec = $0
       sub(/^\[/, "", sec)
       sub(/\][[:space:]]*$/, "", sec)
+      in_forced = (sec in force)
       print
-      if (sec in force) print "fetch.force = true"
+      if (in_forced) print "fetch.force = true"
       next
     }
+    in_forced && /^[[:space:]]*fetch\.force[[:space:]]*=/ { next }
     { print }
   ' "$src_toml" >"$dst_toml"
 }
 
 escape_ere() {
-  awk '{ gsub(/[\[\]\\.^$*+?(){}|]/, "\\\\&"); print }' <<<"$1"
+  awk '{ gsub(/[][\\.^$*+?(){}|]/, "\\\\&"); print }' <<<"$1"
 }
 
 summarize_ok() {

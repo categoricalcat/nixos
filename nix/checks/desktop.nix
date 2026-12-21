@@ -246,4 +246,32 @@ in
         umbrielDmsHelpFallback = "cheatsheet-toggle";
       };
     };
+
+  testInactiveCompositorExcluded =
+    let
+      forbidden = [
+        "gnome-shell"
+        "loupe"
+        "niri"
+        "xwayland-satellite"
+      ];
+      pkgNames = pkgsList: map lib.getName pkgsList;
+      leaksFor =
+        host:
+        let
+          cfg = self.nixosConfigurations.${host}.config;
+          names = pkgNames cfg.environment.systemPackages ++ pkgNames cfg.home-manager.users.yi.home.packages;
+        in
+        lib.filter (p: lib.elem p names) forbidden;
+    in
+    {
+      expr = {
+        yitaishi = leaksFor "yitaishi";
+        yixiaoqing = leaksFor "yixiaoqing";
+      };
+      expected = {
+        yitaishi = [ ];
+        yixiaoqing = [ ];
+      };
+    };
 }

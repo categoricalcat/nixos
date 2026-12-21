@@ -5,8 +5,7 @@
 }:
 
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
-  ociRef = import ../../nix/sources/oci-ref.nix;
+  sources = pkgs.callPackage ../../nix/sources.nix { };
   mkPort =
     default: description:
     lib.mkOption {
@@ -72,6 +71,10 @@ in
       };
 
       torrentIndexer = {
+        package = lib.mkOption {
+          type = lib.types.package;
+          description = "Torrent-Indexer server package bundled into the local OCI image.";
+        };
         port = mkPort 9000 "Torrent-Indexer listen port.";
         uid = lib.mkOption {
           type = lib.types.ints.unsigned;
@@ -102,7 +105,7 @@ in
         };
         image = lib.mkOption {
           type = lib.types.str;
-          default = ociRef sources.qbittorrent.src;
+          default = sources.oci.qbittorrent;
           description = "qBittorrent OCI container image.";
         };
       };
@@ -127,7 +130,7 @@ in
         internalPort = mkPort 8888 "Gluetun HTTP proxy internal port.";
         image = lib.mkOption {
           type = lib.types.str;
-          default = ociRef sources.gluetun.src;
+          default = sources.oci.gluetun;
           description = "Gluetun OCI container image.";
         };
         network = {
@@ -181,7 +184,7 @@ in
         };
         image = lib.mkOption {
           type = lib.types.str;
-          default = ociRef sources.slskd.src;
+          default = sources.oci.slskd;
           description = "slskd OCI container image.";
         };
       };

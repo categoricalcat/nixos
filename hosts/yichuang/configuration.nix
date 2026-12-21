@@ -32,6 +32,4 @@ in
     inherit inputs;
     stateVersion = global.homeVersion;
   };
-
-  nixpkgs.hostPlatform = "x86_64-linux";
 }

@@ -97,7 +97,12 @@
                   self.nixosModules.arr
                   {
                     yi.services = {
-                      arr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
+                      arr = {
+                        package = withSystem "x86_64-linux" ({ config, ... }: config.packages.arr);
+                        services.torrentIndexer.package = withSystem "x86_64-linux" (
+                          { config, ... }: config.packages.torrent-indexer
+                        );
+                      };
                       hydra.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.hydra-bridge);
                       sillytavern.tools = withSystem "x86_64-linux" ({ config, ... }: config.packages.sillytavern);
                     };
@@ -123,6 +128,7 @@
           {
             packages = {
               arr = pkgs.callPackage ./packages/arr { };
+              torrent-indexer = pkgs.callPackage ./packages/arr/torrent-indexer.nix { };
               hydra-bridge = pkgs.callPackage ./packages/hydra-bridge { };
               typst = pkgs.callPackage ./packages/typst { };
               zero-parades = pkgs.callPackage ./packages/zero-parades { };
@@ -144,6 +150,7 @@
                 import ./modules/arr/test.nix {
                   sopsNix = sops-nix;
                   arrPackage = config.packages.arr;
+                  torrentIndexerPackage = config.packages.torrent-indexer;
                 }
               );
               # `nix flake check` builds checks and only evaluates packages.

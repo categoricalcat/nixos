@@ -13,7 +13,51 @@ let
   # ci/deploy.sh reads one shared SSH port, so assert uniformity here.
   deployPorts = lib.map (h: addresses.hosts.${h}.ssh.listenPort) registryDeployable;
   cdWorkflow = builtins.readFile ../../../.forgejo/workflows/cd.yml;
-  cdHostInputs = lib.filter (h: lib.hasInfix "\n      ${h}:" cdWorkflow) registryDeployable;
+  cdLines = lib.splitString "\n" cdWorkflow;
+  # True set equality (missing AND stale hosts) over both workflow_dispatch.inputs
+  # and the Resolve target hosts step.
+  cdInputHosts =
+    lib.sort lib.lessThan
+      (lib.foldl'
+        (
+          acc: line:
+          if line == "    inputs:" then
+            acc // { inInputs = true; }
+          else if acc.inInputs && line != "" && !(lib.hasPrefix "      " line) then
+            acc // { inInputs = false; }
+          else if acc.inInputs then
+            let
+              m = builtins.match "      ([a-z0-9-]+):" line;
+              key = builtins.head m;
+            in
+            if
+              m != null
+              && !lib.elem key [
+                "action"
+                "all"
+              ]
+            then
+              acc // { hosts = acc.hosts ++ [ key ]; }
+            else
+              acc
+          else
+            acc
+        )
+        {
+          inInputs = false;
+          hosts = [ ];
+        }
+        cdLines
+      ).hosts;
+  cdTargetHosts = lib.sort lib.lessThan (
+    lib.concatMap (
+      line:
+      let
+        m = builtins.match "          INPUT_[A-Z0-9_]+: [$][{][{] inputs\\.([a-z0-9-]+) [}][}]" line;
+      in
+      lib.optional (m != null && builtins.head m != "all") (builtins.head m)
+    ) cdLines
+  );
 in
 {
   baseline = lib.mapAttrsToList (
@@ -127,7 +171,12 @@ in
     deployPorts != [ ] && lib.all (p: p == builtins.head deployPorts) deployPorts
   ) "deployable hosts must share one ssh.listenPort: ${toString deployPorts}";
 
-  cdRegistry = contract "cd-registry" "flake" (
-    cdHostInputs == registryDeployable
-  ) "cd.yml host inputs ${toString cdHostInputs} != deployable hosts ${toString registryDeployable}";
+  cdRegistry = contractIssues "cd-registry" "flake" (
+    lib.optional (
+      cdInputHosts != registryDeployable
+    ) "cd.yml inputs ${toString cdInputHosts} != deployable hosts ${toString registryDeployable}"
+    ++ lib.optional (
+      cdTargetHosts != registryDeployable
+    ) "cd.yml target env ${toString cdTargetHosts} != deployable hosts ${toString registryDeployable}"
+  );
 }

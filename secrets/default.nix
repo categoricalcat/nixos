@@ -107,9 +107,10 @@ let
   # SSH port come from the same registry the NixOS modules read, so a renumber
   # cannot desync the minted SANs. Pure builtins, so a package may import it.
   addresses = import ../modules/addresses.nix;
+  monitoringLib = import ../modules/services/monitoring/lib.nix;
   inherit (addresses) hosts monitoring;
   mtlsMesh = lib.concatStringsSep " " (
-    map (h: "${h}:${hosts.${h}.network.lan.ipv4.host or hosts.${h}.network.tailscale.ipv4.host}") (
+    map (h: "${h}:${monitoringLib.ingressHost hosts.${h}}") (
       lib.unique (
         [
           monitoring.centralHost

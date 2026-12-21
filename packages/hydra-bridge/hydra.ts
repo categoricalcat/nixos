@@ -41,6 +41,11 @@ export interface HydraRunningStep {
   target: string;
 }
 
+export interface IndexedBuilds {
+  byJob: Record<string, NormalizedBuild>;
+  conflicts: string[];
+}
+
 export interface NormalizedBuild {
   buildStatus: null | number;
   drvPath: null | string;
@@ -161,7 +166,7 @@ export const areRecordsEqual = (
 
 export const indexBuilds = (
   rawBuilds: readonly HydraBuild[],
-): { byJob: Record<string, NormalizedBuild>; conflicts: string[] } => {
+): IndexedBuilds => {
   const byJob: Record<string, NormalizedBuild> = {};
   const conflicts = new Set<string>();
   const ordered = rawBuilds.toSorted((left, right) => {

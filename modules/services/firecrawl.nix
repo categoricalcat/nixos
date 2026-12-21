@@ -9,8 +9,7 @@
 let
   firecrawlPort = allAddresses.hosts.${config.networking.hostName}.services.firecrawl.port;
   searxngPort = allAddresses.hosts.${config.networking.hostName}.services.searxng.port;
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
-  ociRef = import ../../nix/sources/oci-ref.nix;
+  sources = pkgs.callPackage ../../nix/sources.nix { };
 
   # One account per container: each number is shared by the account and its
   # own group, so podman renders `user` at eval time (policy: container
@@ -125,7 +124,7 @@ in
   # track fixes.
   virtualisation.oci-containers.containers = {
     firecrawl-redis = {
-      image = ociRef sources.firecrawl-redis.src;
+      image = sources.oci.firecrawl-redis;
       user = "${toString config.users.users.firecrawl-redis.uid}:${toString config.users.groups.firecrawl-redis.gid}";
       # Rate-limit/cache store with no host volume; the image's /data stays
       # owned by the in-image redis user, so persistence is off entirely.
@@ -138,7 +137,7 @@ in
     };
 
     firecrawl-postgres = {
-      image = ociRef sources.firecrawl-nuq-postgres.src;
+      image = sources.oci.firecrawl-nuq-postgres;
       user = "${toString config.users.users.firecrawl-postgres.uid}:${toString config.users.groups.firecrawl-postgres.gid}";
       # PGDATA outside the image VOLUME (overlay bind-mount failure,
       # docker-library/postgres#1363) and owned by the running account:
@@ -162,7 +161,7 @@ in
     };
 
     firecrawl-rabbitmq = {
-      image = ociRef sources.firecrawl-rabbitmq.src;
+      image = sources.oci.firecrawl-rabbitmq;
       user = "${toString config.users.users.firecrawl-rabbitmq.uid}:${toString config.users.groups.firecrawl-rabbitmq.gid}";
       # HOME and mnesia state on an account-owned host volume (tmpfiles
       # above); without it the writable-layer dirs stay owned by the in-image
@@ -174,7 +173,7 @@ in
     };
 
     firecrawl-playwright = {
-      image = ociRef sources.firecrawl-playwright.src;
+      image = sources.oci.firecrawl-playwright;
       user = "${toString config.users.users.firecrawl-playwright.uid}:${toString config.users.groups.firecrawl-playwright.gid}";
       extraOptions = [
         "--network=firecrawl_internal"
@@ -191,7 +190,7 @@ in
     };
 
     firecrawl = {
-      image = ociRef sources.firecrawl.src;
+      image = sources.oci.firecrawl;
       user = "${toString config.users.users.firecrawl.uid}:${toString config.users.groups.firecrawl.gid}";
       extraOptions = [
         "--network=firecrawl_internal"

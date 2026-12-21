@@ -1,16 +1,16 @@
 {
+  callPackage,
   coreutils,
   hostname,
   lib,
   nix,
-  pkgs,
   python3,
   ty,
   writeShellApplication,
 }:
 
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  sources = callPackage ../../nix/sources.nix { };
 in
 writeShellApplication {
   name = "seenix";

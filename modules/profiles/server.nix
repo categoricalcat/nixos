@@ -1,20 +1,16 @@
 {
   imports = [
-    ../../users/users.nix
-    ../../modules/common.nix
-    ../../modules/stylix.nix
-    ../../modules/nix-settings.nix
-    ../../modules/distributed-builds.nix
+    ./base.nix
     ../../modules/boot-common.nix
-    ../../modules/networking/ipv6.nix
-    ../../modules/locale.nix
-    ../../modules/packages
-    ../../modules/services/postgresql.nix
-    ../../modules/server-settings.nix
-    ../../modules/nix-access-tokens.nix
-    ../../modules/virtualisation/podman.nix
-    ../../secrets/sops.nix
-    ../../modules/fido2.nix
     ../../modules/dev-certs.nix
+    ../../modules/distributed-builds.nix
+    ../../modules/fido2.nix
+    ../../modules/networking/ipv6.nix
+    ../../modules/nix-access-tokens.nix
+    ../../modules/packages
+    ../../modules/server-settings.nix
+    ../../modules/services/postgresql.nix
+    ../../modules/stylix.nix
+    ../../modules/virtualisation/podman.nix
   ];
 }

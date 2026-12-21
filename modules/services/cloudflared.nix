@@ -8,8 +8,7 @@
 
 let
   network = addresses.containers.cloudflared.network;
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
-  ociRef = import ../../nix/sources/oci-ref.nix;
+  sources = pkgs.callPackage ../../nix/sources.nix { };
 in
 {
   users.groups.cloudflared.gid = 332;
@@ -25,7 +24,7 @@ in
 
   virtualisation.oci-containers.containers.cloudflared = {
     autoStart = true;
-    image = ociRef sources.cloudflared.src;
+    image = sources.oci.cloudflared;
     # Run as non-root; map container UID to host user `cloudflared` group
     user = "${toString config.users.users.cloudflared.uid}:${toString config.users.groups.cloudflared.gid}";
     environmentFiles = [

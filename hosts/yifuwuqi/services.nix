@@ -4,6 +4,7 @@
   addresses,
   allAddresses,
   config,
+  lib,
   pkgs,
   systemdHardening,
   ...
@@ -124,8 +125,12 @@ in
     };
   };
 
-  security.pam = {
-    services.sshd.googleAuthenticator.enable = true;
+  # Global PasswordAuthentication=false makes nixpkgs sshd.nix set
+  # unixAuth=false, which silently drops pam_google_authenticator.so from
+  # /etc/pam.d/sshd even for the LAN Match Address block.
+  security.pam.services.sshd = {
+    unixAuth = lib.mkForce true;
+    googleAuthenticator.enable = true;
   };
 
   services = {

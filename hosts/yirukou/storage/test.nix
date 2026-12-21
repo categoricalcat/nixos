@@ -82,6 +82,13 @@
         machine.succeed("test -f /var/lib/ai-ssh/canary")
         machine.succeed("grep -q key /home/yi/.ssh/canary")
         machine.succeed('test "$(stat -c %a /home/yi/.ssh)" = 700')
+        machine.succeed("grep -q totp /home/yi/.config/google-authenticator/secret")
+        machine.succeed('test "$(stat -c %a /home/yi/.config/google-authenticator)" = 700')
+        machine.succeed(
+            "tmp=$(mktemp /home/yi/.config/google-authenticator/.secret.XXXXXX)"
+            " && echo totp > \"$tmp\""
+            " && mv \"$tmp\" /home/yi/.config/google-authenticator/secret"
+        )
         machine.succeed('test "$(stat -c %a /var/lib/private)" = 700')
         machine.succeed('test "$(stat -c %a /var/lib/logrotate)" = 750')
         machine.succeed('test "$(stat -c %a:%U:%G /var/lib/ai-ssh)" = 700:yi:yi')
@@ -135,6 +142,10 @@
         " /var/lib/ai-ssh/canary"
     )
     machine.succeed("mkdir -p /home/yi/.ssh && echo key > /home/yi/.ssh/canary")
+    machine.succeed(
+        "mkdir -p /home/yi/.config/google-authenticator"
+        " && echo totp > /home/yi/.config/google-authenticator/secret"
+    )
     machine_id = machine.succeed("cat /etc/machine-id").strip()
     assert len(machine_id) == 32 and machine_id != "uninitialized", machine_id
 

@@ -35,7 +35,7 @@ let
         "--"
       ];
       Cmd = [
-        (lib.getExe (pkgs.callPackage ../../packages/arr/torrent-indexer.nix { }))
+        (lib.getExe torrentIndexer.package)
       ];
       Env = [ "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" ];
       WorkingDir = "/tmp";
@@ -91,7 +91,7 @@ let
 
   # felipemarinho97/torrent-indexer exposes a JSON API rather than Torznab, so
   # Prowlarr consumes it through a custom Cardigann definition.
-  torrentIndexerDef = pkgs.replaceVars ../../packages/arr/torrent-indexer.yml {
+  torrentIndexerDef = pkgs.replaceVars ./torrent-indexer.yml {
     port = toString torrentIndexer.port;
   };
 

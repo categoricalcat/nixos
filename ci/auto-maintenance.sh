@@ -51,6 +51,16 @@ verify() {
     sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --retries 1 --eval-workers 2
 }
 
+assert_no_protected_paths() {
+  local path
+  for path in "$@"; do
+    if [[ $path =~ $protected_paths || $path == "$repair_prompt" ]]; then
+      echo "auto-maintenance: refusing change to protected path: $path" >&2
+      exit 1
+    fi
+  done
+}
+
 format_agent_stream() {
   jq --unbuffered --null-input --raw-input --raw-output '
     def trim_result:
@@ -144,7 +154,14 @@ $(tail -n 200 <<<"$log")
     git --work-tree="$work" diff -- ':!flake.lock' >&2 || true
     exit 1
   fi
-  if ! log="$(verify 2>&1 | tee >(cat >&2))"; then
+  # Audit agent-modified paths before burning a full verification build on a
+  # forbidden diff (the staged-index check below remains the final gate).
+  mapfile -d '' -t dirty < <(
+    git --work-tree="$work" diff --name-only --no-renames -z
+    git --work-tree="$work" ls-files --others --exclude-standard -z
+  )
+  assert_no_protected_paths "${dirty[@]}"
+  if ! verify; then
     echo "auto-maintenance: verification still failed after agent repair" >&2
     exit 1
   fi
@@ -158,12 +175,7 @@ git diff --cached --stat
 if [ "${changed[*]}" != "flake.lock" ]; then
   git diff --cached -- ':!flake.lock'
 fi
-for path in "${changed[@]}"; do
-  if [[ $path =~ $protected_paths || $path == "$repair_prompt" ]]; then
-    echo "auto-maintenance: refusing to publish change to runner-executed path: $path" >&2
-    exit 1
-  fi
-done
+assert_no_protected_paths "${changed[@]}"
 git diff --cached --check
 
 commit_msg="chore(flake): update flake.lock"

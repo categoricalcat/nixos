@@ -103,18 +103,14 @@ let
   peerAddressesByFamily =
     target:
     let
+      t = allAddresses.hosts.${target};
       all = lib.unique (
-        lib.filter (a: a != null) (
-          let
-            t = allAddresses.hosts.${target};
-          in
-          [
-            t.network.lan.ipv4.host or null
-            t.network.lan.ipv6.host or null
-            t.network.vpn.ipv4.host
-          ]
-          ++ lib.optional (t.network.vpn ? ipv6) t.network.vpn.ipv6.host
-        )
+        lib.filter (a: a != null) [
+          (t.network.lan.ipv4.host or null)
+          (t.network.lan.ipv6.host or null)
+          (t.network.vpn.ipv4.host or null)
+          (t.network.vpn.ipv6.host or null)
+        ]
       );
     in
     {
@@ -277,42 +273,50 @@ in
     # they key on disjoint selectors (destination address here, `skuid` there),
     # and this one never returns a verdict. It only sees locally generated
     # packets, so routed tailnet and WAN traffic is untouched.
-    networking.nftables.tables.mtls-peer = {
-      family = "inet";
-      content = ''
-        chain output {
-          type filter hook output priority filter; policy accept;
-          ip daddr { ${lib.concatStringsSep ", " (peerAddressesByFamily peer).v4} } jump to_peer
-          ip6 daddr { ${lib.concatStringsSep ", " (peerAddressesByFamily peer).v6} } jump to_peer
-        }
+    networking.nftables.tables.mtls-peer =
+      let
+        peerAddrs = peerAddressesByFamily peer;
+      in
+      {
+        family = "inet";
+        content = ''
+            chain output {
+              type filter hook output priority filter; policy accept;
+              ${lib.optionalString (
+                peerAddrs.v4 != [ ]
+              ) "ip daddr { ${lib.concatStringsSep ", " peerAddrs.v4} } jump to_peer"}
+              ${lib.optionalString (
+                peerAddrs.v6 != [ ]
+              ) "ip6 daddr { ${lib.concatStringsSep ", " peerAddrs.v6} } jump to_peer"}
+            }
 
-        chain to_peer {
-          ct state established,related return
-          # Only an initiation can become a hop: any other TCP packet is a
-          # replay or a probe that cannot open anything. `ct state` is not the
-          # right classifier here — probed 2026-12-04 with loose conntrack
-          # (nf_conntrack_tcp_loose=1), a lone PSH-ACK is picked up as `new`
-          # and logged while a FIN-ACK counts as `invalid`, so the flag test
-          # below silences the whole reply-tail class (measured 2026-12-04:
-          # ACK/PSH/FIN retransmissions from :24120, :24212 and :445 to dead
-          # ephemeral ports) regardless of how conntrack classifies it.
-          tcp flags & (fin | syn | rst | ack) != syn return
-          meta l4proto { icmp, ipv6-icmp } return
-          tcp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).tcp} } return
-          udp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).udp} } return
-          # UPnP IGD discovery, not a service hop. A client on this host asks
-          # the default gateway for a port mapping: NAT-PMP on 5351 and a
-          # unicast SSDP M-SEARCH on 1900, from one socket, in the same
-          # instant. Nothing binds either port on the peer and no host runs an
-          # IGD, so every probe goes unanswered — measured 2026-11-26 at ~10/min
-          # for 5351 and ~2.5/min for 1900, all unicast to the gateway, with no
-          # matching reply. Silenced here so the detector keeps reporting only
-          # flows that could become a hop; the sender itself is container-side
-          # and unidentified, which is harmless while no IGD exists.
-          udp dport { 1900, 5351 } return
-          limit rate 5/second burst 10 packets log prefix "mtls-peer: " level warn
-        }
-      '';
-    };
+          chain to_peer {
+            ct state established,related return
+            # Only an initiation can become a hop: any other TCP packet is a
+            # replay or a probe that cannot open anything. `ct state` is not the
+            # right classifier here — probed 2026-12-04 with loose conntrack
+            # (nf_conntrack_tcp_loose=1), a lone PSH-ACK is picked up as `new`
+            # and logged while a FIN-ACK counts as `invalid`, so the flag test
+            # below silences the whole reply-tail class (measured 2026-12-04:
+            # ACK/PSH/FIN retransmissions from :24120, :24212 and :445 to dead
+            # ephemeral ports) regardless of how conntrack classifies it.
+            tcp flags & (fin | syn | rst | ack) != syn return
+            meta l4proto { icmp, ipv6-icmp } return
+            tcp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).tcp} } return
+            udp dport { ${lib.concatMapStringsSep ", " toString (peerPorts peer).udp} } return
+            # UPnP IGD discovery, not a service hop. A client on this host asks
+            # the default gateway for a port mapping: NAT-PMP on 5351 and a
+            # unicast SSDP M-SEARCH on 1900, from one socket, in the same
+            # instant. Nothing binds either port on the peer and no host runs an
+            # IGD, so every probe goes unanswered — measured 2026-11-26 at ~10/min
+            # for 5351 and ~2.5/min for 1900, all unicast to the gateway, with no
+            # matching reply. Silenced here so the detector keeps reporting only
+            # flows that could become a hop; the sender itself is container-side
+            # and unidentified, which is harmless while no IGD exists.
+            udp dport { 1900, 5351 } return
+            limit rate 5/second burst 10 packets log prefix "mtls-peer: " level warn
+          }
+        '';
+      };
   };
 }

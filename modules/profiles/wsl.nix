@@ -1,12 +1,8 @@
 {
   imports = [
-    ../../modules/services/nfs/client.nix
-    ../../secrets/sops.nix
-    ../../modules/common.nix
-    ../../modules/nix-settings.nix
-    ../../modules/packages
-    ../../modules/locale.nix
+    ./base.nix
     ../../modules/fonts.nix
-    ../../users/users.nix
+    ../../modules/packages
+    ../../modules/services/nfs/client.nix
   ];
 }

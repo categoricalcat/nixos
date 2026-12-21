@@ -189,7 +189,7 @@ docker.arch = "amd64"
 
 [qbittorrent]
 src.manual = "latest"
-fetch.docker = "linuxserver/qbittorrent"
+fetch.docker = "lscr.io/linuxserver/qbittorrent"
 fetch.force = true
 docker.arch = "amd64"
 

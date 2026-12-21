@@ -7,18 +7,6 @@
 }:
 
 let
-  monitors = [
-    {
-      name = "eDP-1";
-      mode = "2880x1800@60";
-      scale = 1.5;
-      transform = "normal";
-      position = {
-        x = 1280;
-        y = 0;
-      };
-    }
-  ];
   mkHome = import ../../modules/home-manager.nix;
 in
 {
@@ -41,18 +29,25 @@ in
   };
 
   home-manager = mkHome {
-    inherit
-      inputs
-      monitors
-      ;
-    keyboardProfile = "br";
+    inherit inputs;
     stateVersion = global.homeVersion;
     enableWorkd = true;
   };
 
   desktop = {
     keyboard = "br";
-    inherit monitors;
+    monitors = [
+      {
+        name = "eDP-1";
+        mode = "2880x1800@60";
+        scale = 1.5;
+        transform = "normal";
+        position = {
+          x = 1280;
+          y = 0;
+        };
+      }
+    ];
   };
 
   nixpkgs.config = {

@@ -57,12 +57,24 @@ in
     name:
     let
       cfg = self.nixosConfigurations.${name}.config.services.openssh;
+      pamSshd = self.nixosConfigurations.${name}.config.security.pam.services.sshd;
       ai = matchBlock "ai" cfg.extraConfig;
       nb = matchBlock "nix-builder" cfg.extraConfig;
       issues =
         lib.optional (
           cfg.settings.PasswordAuthentication || cfg.settings.KbdInteractiveAuthentication
         ) "default settings must keep both password paths off"
+        ++
+          lib.optional
+            (pamSshd.googleAuthenticator.enable && !lib.hasInfix "pam_google_authenticator.so" pamSshd.text)
+            "googleAuthenticator enabled but pam_google_authenticator.so omitted from /etc/pam.d/sshd (check unixAuth)"
+        ++
+          lib.optional
+            (
+              name == "yirukou"
+              && !lib.hasInfix "secret=\${HOME}/.config/google-authenticator/secret" pamSshd.text
+            )
+            "yirukou sshd PAM must point google_authenticator at persisted ~/.config/google-authenticator/secret"
         ++ lib.optional (ai == [ ]) "Match User ai block missing"
         ++ lib.optional (
           ai != [ ] && !lib.all (l: lib.elem l ai) authOff

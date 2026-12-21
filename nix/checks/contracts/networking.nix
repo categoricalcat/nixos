@@ -53,67 +53,73 @@
   # plaintext path rather than breaking anything, which is the case a runtime
   # check cannot see. A DHCP-backed link is the future-facing half: a new
   # interface with DHCP on inherits the lease's DNS unless it refuses it.
-  resolverPath = [
-    (
-      let
-        cfg = self.nixosConfigurations.yifuwuqi.config;
-        networks = cfg.systemd.network.networks;
-        # A DHCP-backed link that accepts the lease's DNS is a plaintext resolver
-        # path that no `DNS=` inspection would reveal.
-        leaseDnsLinks = lib.attrNames (
+  resolverPath =
+    let
+      # A DHCP-backed link that accepts the lease's DNS is a plaintext resolver
+      # path that no `DNS=` inspection would reveal.
+      leaseDnsLinks =
+        cfg:
+        lib.attrNames (
           lib.filterAttrs (
             _: n: ((n.networkConfig or { }).DHCP or "no") != "no" && ((n.dhcpV4Config or { }).UseDNS or false)
-          ) networks
+          ) cfg.systemd.network.networks
         );
-        carriesServers = lib.filterAttrs (_: n: ((n.networkConfig or { }).DNS or [ ]) != [ ]) networks;
-        # `DNSOverTLS = "yes"` is the strict profile: no plaintext fallback. The
-        # name after `#` is what makes the certificate checkable at all.
-        plainLinks = lib.attrNames (
-          lib.filterAttrs (_: n: ((n.networkConfig or { }).DNSOverTLS or "no") != "yes") carriesServers
-        );
-        unnamedUpstreams = lib.concatMap (
-          n: lib.filter (s: !lib.hasInfix "#" s) ((networks.${n}.networkConfig or { }).DNS or [ ])
-        ) (lib.attrNames carriesServers);
-      in
-      contractIssues "resolver-path" "yifuwuqi" (
-        lib.optional (leaseDnsLinks != [ ]) "DHCP links accept the lease DNS: ${toString leaseDnsLinks}"
-        ++ lib.optional cfg.yi.tailscale.acceptDns "yi.tailscale.acceptDns is true, so tailscaled adds a MagicDNS link"
-        ++ lib.optional (
-          (((cfg.services.resolved.settings or { }).Resolve or { }).FallbackDNS or null) != [ ]
-        ) "FallbackDNS is not empty, so a lost eno1 falls back to the compiled-in public list"
-        ++ lib.optional (
-          plainLinks != [ ]
-        ) "links carry DNS servers without DNSOverTLS = yes: ${toString plainLinks}"
-        ++
-          lib.optional (unnamedUpstreams != [ ])
-            "upstreams have no #server-name, so their certificate is unverifiable: ${toString unnamedUpstreams}"
+    in
+    [
+      (
+        let
+          cfg = self.nixosConfigurations.yifuwuqi.config;
+          networks = cfg.systemd.network.networks;
+          carriesServers = lib.filterAttrs (_: n: ((n.networkConfig or { }).DNS or [ ]) != [ ]) networks;
+          # `DNSOverTLS = "yes"` is the strict profile: no plaintext fallback. The
+          # name after `#` is what makes the certificate checkable at all.
+          plainLinks = lib.attrNames (
+            lib.filterAttrs (_: n: ((n.networkConfig or { }).DNSOverTLS or "no") != "yes") carriesServers
+          );
+          unnamedUpstreams = lib.concatLists (
+            lib.mapAttrsToList (
+              _: n: lib.filter (s: !lib.hasInfix "#" s) ((n.networkConfig or { }).DNS or [ ])
+            ) carriesServers
+          );
+          badLeaseLinks = leaseDnsLinks cfg;
+        in
+        contractIssues "resolver-path" "yifuwuqi" (
+          lib.optional (badLeaseLinks != [ ]) "DHCP links accept the lease DNS: ${toString badLeaseLinks}"
+          ++ lib.optional cfg.yi.tailscale.acceptDns "yi.tailscale.acceptDns is true, so tailscaled adds a MagicDNS link"
+          ++ lib.optional (
+            (((cfg.services.resolved.settings or { }).Resolve or { }).FallbackDNS or null) != [ ]
+          ) "FallbackDNS is not empty, so a lost eno1 falls back to the compiled-in public list"
+          ++ lib.optional (
+            plainLinks != [ ]
+          ) "links carry DNS servers without DNSOverTLS = yes: ${toString plainLinks}"
+          ++
+            lib.optional (unnamedUpstreams != [ ])
+              "upstreams have no #server-name, so their certificate is unverifiable: ${toString unnamedUpstreams}"
+        )
       )
-    )
-    (
-      let
-        edge = self.nixosConfigurations.yirukou.config;
-        wan = addresses.hosts.yirukou.network.wan;
-        wanUseDns =
-          lib.filter (iface: ((edge.systemd.network.networks.${iface}.dhcpV4Config or { }).UseDNS or false))
-            [
-              "10-${wan.primary.interface}"
-              "11-${wan.fallback.interface}"
-            ];
-      in
-      contractIssues "resolver-path" "yirukou" (
-        lib.optional (
-          edge.networking.nameservers == [ ]
-          || lib.any (
-            ns: !(lib.elem ns addresses.hosts.yirukou.dns.systemNameservers)
-          ) edge.networking.nameservers
-        ) "yirukou nameservers must be the local stub only: ${toString edge.networking.nameservers}"
-        ++ lib.optional (wanUseDns != [ ]) "WAN DHCP still accepts lease DNS: ${toString wanUseDns}"
-        ++ lib.optional (
-          !(edge.systemd.services ? dns-recovery)
-        ) "dns-recovery unit missing, so a dead local resolver is a lockout"
+      (
+        let
+          edge = self.nixosConfigurations.yirukou.config;
+          badLeaseLinks = leaseDnsLinks edge;
+          recoveryScript = (edge.systemd.services.dns-recovery or { }).script or "";
+        in
+        contractIssues "resolver-path" "yirukou" (
+          lib.optional (
+            edge.networking.nameservers == [ ]
+            || lib.any (
+              ns: !(lib.elem ns addresses.hosts.yirukou.dns.systemNameservers)
+            ) edge.networking.nameservers
+          ) "yirukou nameservers must be the local stub only: ${toString edge.networking.nameservers}"
+          ++ lib.optional (badLeaseLinks != [ ]) "DHCP links accept the lease DNS: ${toString badLeaseLinks}"
+          ++ lib.optional (
+            !(edge.systemd.services ? dns-recovery) || !(edge.systemd.timers ? dns-recovery)
+          ) "dns-recovery service and timer must both exist so a dead local resolver self-heals"
+          ++ lib.optional (
+            !lib.hasInfix "resolvconf" recoveryScript || lib.hasInfix ">> /etc/resolv.conf" recoveryScript
+          ) "dns-recovery must manage fallbacks through openresolv, never raw append to /etc/resolv.conf"
+        )
       )
-    )
-  ];
+    ];
 
   # --- listener-exposure -----------------------------------------------------
   # The closed disposition list of the "Interface-Level Listener Exceptions"
@@ -158,7 +164,6 @@
         };
         yitaishi = {
           tcp = {
-            "11436" = "llama-cpp tailnet listener";
             "11437" = "sd-cpp tailnet listener";
             "24212" = "OpenSSH, the recovery lane independent of nginx";
             "4242" = "lan-mouse KVM";
@@ -277,4 +282,43 @@
       in
       contractIssues "tailscale" host issues
     ) tsHosts;
+
+  # --- llama-cpp-ingress -----------------------------------------------------
+  # Hosts exposing llama-cpp over Tailscale must scope inbound peers via
+  # firewall extraInputRules rather than opening the port interface-wide or
+  # setting unit IPAddressDeny = "any" (which blocks outbound HuggingFace fetches).
+  llamaCppIngress =
+    let
+      llamaHosts = lib.filter (
+        n:
+        let
+          node = self.nixosConfigurations.${n}.config.services.llama-cpp-node or { };
+        in
+        (node.enable or false) && (node.allowedClients or [ ]) != [ ]
+      ) (lib.attrNames self.nixosConfigurations);
+    in
+    lib.map (
+      host:
+      let
+        cfg = self.nixosConfigurations.${host}.config;
+        port = addresses.hosts.${host}.services.llama-cpp.port;
+        clients = cfg.services.llama-cpp-node.allowedClients;
+        fw = cfg.networking.firewall;
+        ifacePorts = lib.concatLists (
+          lib.mapAttrsToList (_: iface: iface.allowedTCPPorts or [ ]) fw.interfaces
+        );
+        missingClients = lib.filter (ip: !lib.hasInfix ip fw.extraInputRules) clients;
+      in
+      contractIssues "llama-cpp-ingress" host (
+        lib.optional (
+          (cfg.systemd.services.llama-cpp.serviceConfig.IPAddressDeny or null) == "any"
+        ) "llama-cpp.service must not set IPAddressDeny=any (blocks outbound HuggingFace fetches)"
+        ++ lib.optional (
+          lib.elem port (fw.allowedTCPPorts or [ ]) || lib.elem port ifacePorts
+        ) "llama-cpp port ${toString port} must not be opened globally or interface-wide"
+        ++ lib.optional (
+          !lib.hasInfix (toString port) fw.extraInputRules || missingClients != [ ]
+        ) "extraInputRules must admit allowedClients (${toString clients}) on port ${toString port}"
+      )
+    ) llamaHosts;
 }

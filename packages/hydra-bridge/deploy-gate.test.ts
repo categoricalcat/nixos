@@ -47,6 +47,21 @@ const makeHostBuilds = (
   },
 ];
 
+const makeCheckBuild = (
+  job: string,
+  id: number,
+  status: null | number = 0,
+  finished = 1,
+  prefix = "f",
+): HydraBuild => ({
+  buildoutputs: { out: { path: storePath(prefix, `check-${job}`) } },
+  buildstatus: status,
+  drvpath: storePath(prefix, `check-${job}.drv`),
+  finished,
+  id,
+  job,
+});
+
 const verified = (
   hosts: readonly string[],
 ): Record<string, CacheVerifyResult> =>
@@ -165,6 +180,7 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
     ...makeHostBuilds("yirukou", expPartial, 10),
     ...makeHostBuilds("yixiaoqing", expFailed, 20, 1),
     ...(missingWrapperSystem === undefined ? [] : [missingWrapperSystem]),
+    makeCheckBuild("contracts", 40),
   ];
 
   const decision = decideDeploy({
@@ -208,42 +224,192 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
   );
 });
 
-test("a failed check on the same SHA blocks an otherwise deployable host", () => {
+test("check gate enforces non-empty, pending, failed, conflicting, missing, and multi-eval check parity", () => {
   const expected = makeExpected("yifuwuqi", "a");
-  const evaluations: HydraEvaluation[] = [
-    { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 10 },
-  ];
-  const buildsByEvaluation = new Map<number, HydraBuild[]>([
-    [
-      10,
-      [
-        ...makeHostBuilds("yifuwuqi", expected, 1),
-        {
-          buildoutputs: { out: { path: storePath("c", "check-contracts") } },
-          buildstatus: 1,
-          drvpath: storePath("c", "check-contracts.drv"),
-          finished: 1,
-          id: 99,
-          job: "contracts",
-        },
-      ],
-    ],
-  ]);
+  const eval10: HydraEvaluation = {
+    flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`,
+    id: 10,
+  };
+  const eval11: HydraEvaluation = {
+    flake: `git+http://127.0.0.1:24200/yi/nixos?ref=main&rev=${SHA1}`,
+    id: 11,
+  };
+  const run = (
+    buildsByEvaluation: Map<number, HydraBuild[]>,
+    evaluations: HydraEvaluation[] = [eval10],
+    expectedChecks?: string[],
+  ) =>
+    decideDeploy({
+      buildsByEvaluation,
+      cacheByHost: verified(["yifuwuqi"]),
+      evaluations,
+      expectedByHost: { yifuwuqi: expected },
+      ...(expectedChecks !== undefined && { expectedChecks }),
+      hosts: ["yifuwuqi"],
+      repository: "yi/nixos",
+      revision: SHA1,
+    }).hosts["yifuwuqi"];
 
-  const decision = decideDeploy({
-    buildsByEvaluation,
-    cacheByHost: verified(["yifuwuqi"]),
-    evaluations,
-    expectedByHost: { yifuwuqi: expected },
-    hosts: ["yifuwuqi"],
-    repository: "yi/nixos",
-    revision: SHA1,
-  });
-  assert.equal(decision.hosts["yifuwuqi"]?.ok, false);
-  assert.match(
-    decision.hosts["yifuwuqi"]?.reason ?? "",
-    /check contracts failed/,
+  // No vacuous pass when an evaluation has zero non-host check jobs.
+  const noChecks = run(
+    new Map([[10, makeHostBuilds("yifuwuqi", expected, 1)]]),
   );
+  assert.equal(noChecks?.ok, false);
+  assert.match(noChecks?.reason ?? "", /no Hydra check jobs present/);
+
+  // Missing expected check blocks deploy.
+  const missingExpected = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 90),
+        ],
+      ],
+    ]),
+    [eval10],
+    ["contracts", "treefmt"],
+  );
+  assert.equal(missingExpected?.ok, false);
+  assert.match(
+    missingExpected?.reason ?? "",
+    /missing Hydra check treefmt in eval 10/,
+  );
+
+  // Failed check (non-zero or null status) blocks deploy.
+  const failed = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 99, 1),
+        ],
+      ],
+    ]),
+  );
+  assert.equal(failed?.ok, false);
+  assert.equal(failed?.evalId, 10);
+  assert.match(failed?.reason ?? "", /check contracts failed \(status 1\)/);
+
+  const nullStatus = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 99, null),
+        ],
+      ],
+    ]),
+  );
+  assert.equal(nullStatus?.ok, false);
+  assert.match(
+    nullStatus?.reason ?? "",
+    /check contracts failed \(status null\)/,
+  );
+
+  // Pending check blocks deploy.
+  const pending = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("treefmt", 98, 0, 0),
+        ],
+      ],
+    ]),
+  );
+  assert.equal(pending?.ok, false);
+  assert.match(pending?.reason ?? "", /Hydra check treefmt is still pending/);
+
+  // Conflicting check builds in one evaluation block deploy.
+  const conflicting = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 90, 0, 1, "c"),
+          makeCheckBuild("contracts", 91, 1, 1, "d"),
+        ],
+      ],
+    ]),
+  );
+  assert.equal(conflicting?.ok, false);
+  assert.equal(conflicting?.evalId, 10);
+  assert.match(
+    conflicting?.reason ?? "",
+    /conflicting Hydra check contracts in eval 10/,
+  );
+
+  // Failure in a secondary matching evaluation attributes that evalId.
+  const secondEvalFailed = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 91, 2),
+        ],
+      ],
+      [
+        11,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 90, 0),
+        ],
+      ],
+    ]),
+    [eval10, eval11],
+  );
+  assert.equal(secondEvalFailed?.ok, false);
+  assert.equal(secondEvalFailed?.evalId, 10);
+  assert.match(
+    secondEvalFailed?.reason ?? "",
+    /check contracts failed \(status 2\)/,
+  );
+
+  // Two matching evaluations disagreeing on a check derivation fail as ambiguous.
+  const disagreed = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 91, 0, 1, "d"),
+        ],
+      ],
+      [
+        11,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 90, 0, 1, "c"),
+        ],
+      ],
+    ]),
+    [eval10, eval11],
+  );
+  assert.equal(disagreed?.ok, false);
+  assert.match(disagreed?.reason ?? "", /ambiguous Hydra check contracts/);
+
+  // Matching passing checks allow deploy.
+  const ok = run(
+    new Map([
+      [
+        10,
+        [
+          ...makeHostBuilds("yifuwuqi", expected, 1),
+          makeCheckBuild("contracts", 90, 0),
+        ],
+      ],
+    ]),
+    [eval10],
+    ["contracts"],
+  );
+  assert.equal(ok?.ok, true);
 });
 
 test("ambiguous evaluations disagreeing on a host block that host", () => {
@@ -288,7 +454,11 @@ test("property: replaying API fixtures in any order with duplicates yields ident
   };
   const buildsA = makeHostBuilds("yitaishi", expA, 1, 0);
   const buildsB = makeHostBuilds("yifuwuqi", expB, 3, 1);
-  const combined = [...buildsA, ...buildsB];
+  const checkBuilds = [
+    makeCheckBuild("contracts", 50, 0, 1, "c"),
+    makeCheckBuild("treefmt", 51, 0, 1, "d"),
+  ];
+  const combined = [...buildsA, ...buildsB, ...checkBuilds];
   const baseInput = {
     buildsByEvaluation: new Map<number, HydraBuild[]>([
       [10, combined],
@@ -298,6 +468,7 @@ test("property: replaying API fixtures in any order with duplicates yields ident
     cacheByHost: verified(["yitaishi", "yifuwuqi"]),
     evaluations: [evaluation1, evaluation2, evaluationOther],
     expectedByHost: { yifuwuqi: expB, yitaishi: expA },
+    expectedChecks: ["contracts", "treefmt"],
     hosts: ["yitaishi", "yifuwuqi"],
     repository: "yi/nixos",
     revision: SHA1,

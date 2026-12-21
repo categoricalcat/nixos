@@ -319,6 +319,7 @@ const runResolveCd = async (arguments_: readonly string[]): Promise<void> => {
     args: [...arguments_],
     options: {
       "cache-url": { type: "string" },
+      "expected-checks": { type: "string" },
       "expected-hosts": { type: "string" },
       hosts: { type: "string" },
       "hydra-url": { type: "string" },
@@ -345,9 +346,11 @@ const runResolveCd = async (arguments_: readonly string[]): Promise<void> => {
     );
   }
 
+  const expectedChecksPath = optionalString(values, "expected-checks");
   const outputPath = optionalString(values, "out");
   const result = await resolveDeploy({
     cacheUrl: requireString(values, "cache-url"),
+    ...(expectedChecksPath !== undefined && { expectedChecksPath }),
     expectedHostsPath: requireString(values, "expected-hosts"),
     hosts: splitList(requireString(values, "hosts"), []),
     hydraUrl: requireString(values, "hydra-url"),

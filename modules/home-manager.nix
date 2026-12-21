@@ -25,6 +25,10 @@
         lib,
         ...
       }:
+      let
+        os = lib.defaultTo { } osConfig;
+        osDesktop = os.desktop or { };
+      in
       {
         home = {
           backupFileExtension = "bkp";
@@ -32,41 +36,22 @@
         };
 
         desktop = {
-          monitors =
-            if osConfig != null && osConfig ? desktop && osConfig.desktop ? monitors then
-              osConfig.desktop.monitors
-            else
-              monitors;
-          keyboard =
-            if osConfig != null && osConfig ? desktop && osConfig.desktop ? keyboard then
-              osConfig.desktop.keyboard
-            else
-              keyboardProfile;
+          monitors = osDesktop.monitors or monitors;
+          keyboard = osDesktop.keyboard or keyboardProfile;
         }
-        // lib.optionalAttrs (osConfig != null && osConfig ? desktop && osConfig.desktop ? mouse) {
-          inherit (osConfig.desktop) mouse;
-        }
-        // lib.optionalAttrs (osConfig != null && osConfig ? desktop && osConfig.desktop ? hdr) {
-          inherit (osConfig.desktop) hdr;
-        }
+        // builtins.intersectAttrs {
+          mouse = null;
+          hdr = null;
+          animationRate = null;
+        } osDesktop
         // lib.optionalAttrs (animationRate != null) {
           inherit animationRate;
-        }
-        //
-          lib.optionalAttrs
-            (
-              animationRate == null && osConfig != null && osConfig ? desktop && osConfig.desktop ? animationRate
-            )
-            {
-              animationRate = osConfig.desktop.animationRate;
-            };
+        };
       }
-      // lib.optionalAttrs (osConfig ? host) {
-        inherit (osConfig) host;
-      }
-      // lib.optionalAttrs (osConfig ? serverMode) {
-        inherit (osConfig) serverMode;
-      }
+      // builtins.intersectAttrs {
+        host = null;
+        serverMode = null;
+      } os
     )
   ];
 

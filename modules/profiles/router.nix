@@ -1,11 +1,7 @@
 {
   imports = [
-    ../../users/users.nix
-    ../../secrets/sops.nix
-    ../../modules/common.nix
-    ../../modules/locale.nix
-    ../../modules/nix-settings.nix
-    ../../modules/server-settings.nix
+    ./base.nix
     ../../modules/networking/ipv6.nix
+    ../../modules/server-settings.nix
   ];
 }
