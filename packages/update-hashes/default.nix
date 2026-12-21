@@ -8,6 +8,7 @@
   gnugrep,
   jq,
   nix,
+  nix-prefetch-docker,
   nix-update,
   nodejs_26,
   nvfetcher,
@@ -22,6 +23,7 @@ writeShellApplication {
     diffutils
     gawk
     jq
+    nix-prefetch-docker
     nix-update
     nodejs_26
     nvfetcher

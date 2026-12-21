@@ -1,7 +1,9 @@
 { lib, ... }:
 {
   imports = [
-    ./yijia.nix
+    ./shell.nix
+    ../programs/git.nix
+    ../programs/ssh
   ];
 
   # Priority 101 beats yijia's mkDefault "yi" and loses to the NixOS

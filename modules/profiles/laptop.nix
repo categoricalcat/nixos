@@ -1,0 +1,23 @@
+{
+  imports = [
+    ../../secrets/sops.nix
+    ../../users/users.nix
+    ../../modules/dev-certs.nix
+    ../../modules/fonts.nix
+    ../../modules/common.nix
+    ../../modules/gaming.nix
+    ../../modules/locale.nix
+    ../../modules/desktop.nix
+    ../../modules/packages
+    ../../modules/boot-common.nix
+    ../../modules/nix-settings.nix
+    ../../modules/services/tlp.nix
+    ../../modules/networking/ipv6.nix
+    ../../modules/services/ssh
+    ../../modules/distributed-builds.nix
+    ../../modules/services/lan-mouse.nix
+    ../../modules/services/tailscale.nix
+    ../../modules/services/tpm-fido2.nix
+    ../../modules/services/nfs/client.nix
+  ];
+}

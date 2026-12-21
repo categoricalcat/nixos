@@ -1,10 +1,13 @@
-_: {
+{
+  addresses,
+  ...
+}:
+{
   networking = {
     networkmanager = {
       enable = true;
       wifi = {
         powersave = true;
-        # backend = "iwd";
       };
     };
 
@@ -18,29 +21,12 @@ _: {
     };
 
     firewall = {
-      #allowedUDPPorts = [ 51820 ];
       checkReversePath = "loose";
+      interfaces.${addresses.network.vpn.interface} = {
+        allowedTCPPorts = [ addresses.ssh.listenPort ];
+      };
     };
-
-    #wg-quick.interfaces = {
-    #  "yifuwuqi.${addresses.network.vpn.domain}" = wgCommon // {
-    #    peers = [
-    #      (mkPeer {
-    #        endpoint = endpoints.remote;
-    #      })
-    #    ];
-    #  };
-    #};
   };
 
   systemd.services.NetworkManager-wait-online.enable = false;
-
-  #systemd.services."wg-quick-yifuwuqi.${addresses.network.vpn.domain}" = {
-  #  serviceConfig = {
-  #    Type = lib.mkForce "simple";
-  #    Restart = "on-failure";
-  #    RestartSec = "5s";
-  #  };
-  #};
-
 }

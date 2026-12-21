@@ -35,8 +35,10 @@ let
       monitoring.proxyHost
     else if hostName == monitoring.proxyHost then
       monitoring.centralHost
+    else if lib.elem hostName monitoring.scrapeHosts || lib.elem hostName monitoring.logHosts then
+      monitoring.centralHost
     else
-      throw "yi.mtls: ${hostName} is neither ${monitoring.centralHost} nor ${monitoring.proxyHost}";
+      throw "yi.mtls: ${hostName} is not a monitoring mesh member";
 
   dir = "/persist/keys/mtls";
   file = name: "${dir}/${name}";
@@ -102,15 +104,17 @@ let
     target:
     let
       all = lib.unique (
-        let
-          t = allAddresses.hosts.${target};
-        in
-        [
-          t.network.lan.ipv4.host
-          t.network.lan.ipv6.host
-          t.network.vpn.ipv4.host
-        ]
-        ++ lib.optional (t.network.vpn ? ipv6) t.network.vpn.ipv6.host
+        lib.filter (a: a != null) (
+          let
+            t = allAddresses.hosts.${target};
+          in
+          [
+            t.network.lan.ipv4.host or null
+            t.network.lan.ipv6.host or null
+            t.network.vpn.ipv4.host
+          ]
+          ++ lib.optional (t.network.vpn ? ipv6) t.network.vpn.ipv6.host
+        )
       );
     in
     {

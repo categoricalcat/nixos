@@ -14,6 +14,17 @@
       sha256 = "sha256-DgzZZ4X/3eWdPAHVEUvcm4H3J+zurZF0xgdPi3Lh18w=";
     };
   };
+  cloudflared = {
+    pname = "cloudflared";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "cloudflare/cloudflared";
+      imageDigest = "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4";
+      sha256 = "sha256-L4t9Brxtkpm0+jNFuK8u60jfKbVOmY8GsNTb966cEl8=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
   drum-locker = {
     pname = "drum-locker";
     version = "1.0.3";
@@ -38,6 +49,69 @@
       sha256 = "sha256-C4qCmyRQZHy8cRyo0DQ+b4PPXYfFtJsfXtHXNMW2J40=";
     };
   };
+  firecrawl = {
+    pname = "firecrawl";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "ghcr.io/firecrawl/firecrawl";
+      imageDigest = "sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e";
+      sha256 = "sha256-Ht3JmdpI2d/RLQYVYRnCyZQMlfxGyje4UWCAxr4q8h0=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  firecrawl-nuq-postgres = {
+    pname = "firecrawl-nuq-postgres";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "ghcr.io/firecrawl/nuq-postgres";
+      imageDigest = "sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5";
+      sha256 = "sha256-Zv17MhgzG8EdN2y3D/XVZDzLuxbv2GhuDWLL/rAqaWY=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  firecrawl-playwright = {
+    pname = "firecrawl-playwright";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "ghcr.io/firecrawl/playwright-service";
+      imageDigest = "sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6";
+      sha256 = "sha256-VLglOzyn3Ht3Dnl7bMXfwhWHHQowVwzXY51z6EgMzV8=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  firecrawl-rabbitmq = {
+    pname = "firecrawl-rabbitmq";
+    version = "4-management";
+    src = dockerTools.pullImage {
+      imageName = "library/rabbitmq";
+      imageDigest = "sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5";
+      sha256 = "sha256-ZMJ9bCBTHguMA9Gu7l8XgFtXeSwG3NwujNh3UJ+EANM=";
+      finalImageTag = "4-management";
+      arch = "amd64";
+    };
+  };
+  firecrawl-redis = {
+    pname = "firecrawl-redis";
+    version = "alpine";
+    src = dockerTools.pullImage {
+      imageName = "library/redis";
+      imageDigest = "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2";
+      sha256 = "sha256-5/XrOMXiTfxhhJZibLGdja8pMerMxJVnFMfiljHONAY=";
+      finalImageTag = "alpine";
+      arch = "amd64";
+    };
+  };
+  fluxer = {
+    pname = "fluxer";
+    version = "2026.1219.40327";
+    src = fetchurl {
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1219.40327/appimage";
+      sha256 = "sha256-/0U+t5iR0j08KxW6Aw9uZ1LoHj13bxxK16EZ1Z2xFSo=";
+    };
+  };
   free-midi-chords = {
     pname = "free-midi-chords";
     version = "20260914";
@@ -52,6 +126,28 @@
     src = fetchurl {
       url = "https://pypi.org/packages/source/f/fsb5/fsb5-1.0.tar.gz";
       sha256 = "sha256-MS0otYDpxKADLKrIC8w1RnIhYyf0MNBjw760pPP+Yh0=";
+    };
+  };
+  gluetun = {
+    pname = "gluetun";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "qmcgaw/gluetun";
+      imageDigest = "sha256:7dd4fecca80b6ca65b31503e1292126be23511a3044f3e712c1c007d58e891d9";
+      sha256 = "sha256-1Td3rND9D8DkiWJRMMQ8vHY6fuadZmLodDdsgp2gwPI=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  localtonet = {
+    pname = "localtonet";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "localtonet/localtonet";
+      imageDigest = "sha256:ab7290effdf738a82adaa2d9c7f56f098356a143b24503fa13ab9440e340a4aa";
+      sha256 = "sha256-vgC71kM36hsD/89kfO0awc3ZqdyzqoM8TTYB0Jg2sv8=";
+      finalImageTag = "latest";
+      arch = "amd64";
     };
   };
   mt-power-drum-kit = {
@@ -70,12 +166,78 @@
       sha256 = "sha256-b5Ulj7IZHtG9i1xOVAjpBJPiHTNFjhQiMyhhK7LdfMI=";
     };
   };
+  omada-controller = {
+    pname = "omada-controller";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "mbentley/omada-controller";
+      imageDigest = "sha256:908a4e38ff273b0be77db5525237cf039f724c169f33d3be8b32f3acf34bbe2b";
+      sha256 = "sha256-ph3cCCuXeF11cnaU3HUr30kiNaC0ZO9/8+7meyZaci4=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
   piano-maestro = {
     pname = "piano-maestro";
     version = "3.0.0";
     src = fetchurl {
       url = "https://storage.googleapis.com/magentadata/datasets/maestro/v3.0.0/maestro-v3.0.0-midi.zip";
       sha256 = "sha256-cEcO4lMpXI0scebZ1KgVGJ41yJYkt20i/OWgGdXd4Sw=";
+    };
+  };
+  pinepods = {
+    pname = "pinepods";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "madeofpendletonwool/pinepods";
+      imageDigest = "sha256:42f242580b563e262314faa2da9ac271cb10a33de8b8f79b83784cc61e903b7a";
+      sha256 = "sha256-uMMP/+xPe/N9nN7GO6UX7rPyqUAgTQ2cGym16eLDQ0E=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  pinepods-postgres = {
+    pname = "pinepods-postgres";
+    version = "18-alpine";
+    src = dockerTools.pullImage {
+      imageName = "library/postgres";
+      imageDigest = "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5";
+      sha256 = "sha256-GPP9SpGv1Qf/GZVBxLnlob+1krFRBhgw/yfLNh6J9NE=";
+      finalImageTag = "18-alpine";
+      arch = "amd64";
+    };
+  };
+  pinepods-valkey = {
+    pname = "pinepods-valkey";
+    version = "8-alpine";
+    src = dockerTools.pullImage {
+      imageName = "valkey/valkey";
+      imageDigest = "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f";
+      sha256 = "sha256-qQK/BJRiCnm+yPYsrDfG+aR8/nOkmDX0qKCR7AO4Cog=";
+      finalImageTag = "8-alpine";
+      arch = "amd64";
+    };
+  };
+  playit-agent = {
+    pname = "playit-agent";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "ghcr.io/playit-cloud/playit-agent";
+      imageDigest = "sha256:aa410c5bc0df8228d32c41adcd20572e9702ba08fcabf55b40aeafac5c1d0958";
+      sha256 = "sha256-GgQpAVCL7sySw795p8IQGIx3/i7/EpRTj/MYF40FWKw=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
+  };
+  qbittorrent = {
+    pname = "qbittorrent";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "linuxserver/qbittorrent";
+      imageDigest = "sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e";
+      sha256 = "sha256-cPn4qGiHj49n/BxRg/rMMZ3KHXVea/pUYEAaSDJ6UUc=";
+      finalImageTag = "latest";
+      arch = "amd64";
     };
   };
   rustortion-plugin = {
@@ -94,6 +256,18 @@
       sha256 = "sha256-N42KQjiHYU7aDVej7BsuKMTZJ7tF40yGQE2wM8h4FBk=";
     };
   };
+  seenix = {
+    pname = "seenix";
+    version = "1246264c8a47d3563fc8965657e2f0c3b234ab22";
+    src = fetchFromGitHub {
+      owner = "fzakaria";
+      repo = "seenix";
+      rev = "1246264c8a47d3563fc8965657e2f0c3b234ab22";
+      fetchSubmodules = false;
+      sha256 = "sha256-hFiq63vsrPqnAkocniGWP92MLDqrTyntH/5nTj4oE+U=";
+    };
+    date = "2026-09-15";
+  };
   sillytavern-settings = {
     pname = "sillytavern-settings";
     version = "aefab4a9cc1194900b74df2ec802926c248465fc";
@@ -105,6 +279,17 @@
       sha256 = "sha256-w3Hj4zWclpSQOenAo6th7BkewzZdHD17cxhQ5G734Ek=";
     };
     date = "2026-01-29";
+  };
+  slskd = {
+    pname = "slskd";
+    version = "latest";
+    src = dockerTools.pullImage {
+      imageName = "slskd/slskd";
+      imageDigest = "sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843";
+      sha256 = "sha256-1Tt1S7UBXwztOjnumMuyzlqdO53TNr9xAQLJoTJch58=";
+      finalImageTag = "latest";
+      arch = "amd64";
+    };
   };
   slskd-api = {
     pname = "slskd-api";

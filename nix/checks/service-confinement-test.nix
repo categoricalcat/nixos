@@ -43,7 +43,7 @@ in
 
   nodes = {
     central =
-      { ... }:
+      { pkgs, ... }:
       {
         imports = [
           sopsNix.nixosModules.sops
@@ -85,7 +85,10 @@ in
         yi = {
           ingress.role = "local";
           mtls.enable = false;
-          services.sillytavern.enable = true;
+          services.sillytavern = {
+            enable = true;
+            tools = pkgs.callPackage ../../packages/sillytavern { };
+          };
         };
 
         system.activationScripts.seedDocsSrc.text = ''

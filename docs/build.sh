@@ -20,6 +20,11 @@ printf '\n# Architecture Plans & RFCs\n\n- [Architecture Plans]()\n' >>"$tmp/src
 for p in "$tmp"/src/plans/*.md; do
   [ -f "$p" ] || continue
   case "$(basename "$p")" in .* | *~ | *.tmp | *.bak | '#*' | _*) continue ;; esac
+  # Live book keeps only unfinished plans. Completed or stale current-state
+  # pages stay in git and leave the published architecture.
+  if grep -qE '^Status:.*(Done|done|complete|Complete)' "$p"; then
+    continue
+  fi
   t=$(sed -n 's/^# //p; T; q' "$p" | tr -d '\r' | sed 's/\[/\\[/g; s/\]/\\]/g' | xargs)
   echo "  - [${t:-$(basename "$p" .md)}](plans/$(basename "$p"))" >>"$tmp/src/SUMMARY.md"
 done

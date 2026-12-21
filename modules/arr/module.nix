@@ -5,6 +5,8 @@
 }:
 
 let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  ociRef = import ../../nix/sources/oci-ref.nix;
   mkPort =
     default: description:
     lib.mkOption {
@@ -26,7 +28,6 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.callPackage ./default.nix { };
       description = "Arr tooling package providing arr-reconcile and seerr-settings-overlay.";
     };
 
@@ -101,7 +102,7 @@ in
         };
         image = lib.mkOption {
           type = lib.types.str;
-          default = "lscr.io/linuxserver/qbittorrent:latest";
+          default = ociRef sources.qbittorrent.src;
           description = "qBittorrent OCI container image.";
         };
       };
@@ -126,7 +127,7 @@ in
         internalPort = mkPort 8888 "Gluetun HTTP proxy internal port.";
         image = lib.mkOption {
           type = lib.types.str;
-          default = "docker.io/qmcgaw/gluetun:latest";
+          default = ociRef sources.gluetun.src;
           description = "Gluetun OCI container image.";
         };
         network = {
@@ -180,7 +181,7 @@ in
         };
         image = lib.mkOption {
           type = lib.types.str;
-          default = "docker.io/slskd/slskd:latest";
+          default = ociRef sources.slskd.src;
           description = "slskd OCI container image.";
         };
       };

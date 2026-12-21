@@ -7,18 +7,12 @@
 
 {
   imports = [
+    ../../modules/profiles/router.nix
     ./boot.nix
     ./services.nix
     ./hardware.nix
-    ./storage
+    ./storage.nix
     ./networking.nix
-    ../../users/users.nix
-    ../../secrets/sops.nix
-    ../../modules/common.nix
-    ../../modules/locale.nix
-    ../../modules/nix-settings.nix
-    ../../modules/server-settings.nix
-    ../../modules/networking/ipv6.nix
   ];
 
   system = {
@@ -38,6 +32,7 @@
     curl
     dig
     jq
+    google-authenticator
   ];
 
   programs = {

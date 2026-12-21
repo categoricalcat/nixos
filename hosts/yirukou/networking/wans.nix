@@ -17,7 +17,7 @@ in
       };
       dhcpV4Config = {
         RouteMetric = primary.routeMetric;
-        UseDNS = true;
+        UseDNS = false;
         UseRoutes = false;
       };
       # Do not block network-online.target on WAN DHCP: LAN infrastructure
@@ -35,11 +35,11 @@ in
       };
       dhcpV4Config = {
         RouteMetric = fallback.routeMetric;
-        UseDNS = true;
+        UseDNS = false;
         UseRoutes = false;
         # networkd owns the fallback default route and restores it with every
         # lease; the primary's belongs to wan-monitor (see
-        # packages/gateway-failover/default.nix).
+        # modules/gateway-failover/default.nix).
         UseGateway = true;
       };
       linkConfig.RequiredForOnline = "no";

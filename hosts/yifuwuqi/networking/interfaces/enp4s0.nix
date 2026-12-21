@@ -7,7 +7,7 @@
       # the lease's router at a metric above the primary's and restores it
       # with every lease, so it is already in place whenever wan-monitor
       # withdraws the primary default (see
-      # packages/gateway-failover/default.nix).
+      # modules/gateway-failover/default.nix).
       "35-enp4s0" = {
         matchConfig.Name = addresses.network.secondary.interface;
         networkConfig = {

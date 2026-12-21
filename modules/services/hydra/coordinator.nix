@@ -31,7 +31,7 @@ let
       patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
     });
 
-  # Same Node.js relaxation as packages/arr/reconcile.nix.
+  # Same Node.js relaxation as modules/arr/reconcile.nix.
   nodeHardening =
     removeAttrs systemdHardening [
       "MemoryDenyWriteExecute"
@@ -47,7 +47,6 @@ in
       enable = lib.mkEnableOption "Hydra CI coordinator and local builder on yifuwuqi";
       package = lib.mkOption {
         type = lib.types.package;
-        default = pkgs.callPackage ../../../packages/hydra-bridge { };
         description = "Hydra bridge package (jobset reconciler, build watcher, isolated cache DB sync).";
       };
       repoOwner = lib.mkOption {

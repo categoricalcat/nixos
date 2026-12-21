@@ -380,7 +380,6 @@ in
 
     tools = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.callPackage ../../../../packages/sillytavern { };
       description = "TypeScript helpers for settings overlay, preset builds, theme-font splice, and logit-bias artifacts.";
     };
 

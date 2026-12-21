@@ -1,7 +1,13 @@
 {
   config,
+  pkgs,
   ...
 }:
+
+let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  ociRef = import ../../nix/sources/oci-ref.nix;
+in
 
 {
   # Pinned so the container `user` renders at eval time (unpinned accounts
@@ -21,7 +27,7 @@
   '';
 
   virtualisation.oci-containers.containers.localtonet = {
-    image = "localtonet/localtonet";
+    image = ociRef sources.localtonet.src;
     user = "${toString config.users.users.localtonet.uid}:${toString config.users.groups.localtonet.gid}";
     environmentFiles = [
       config.sops.templates."localtonet.env".path

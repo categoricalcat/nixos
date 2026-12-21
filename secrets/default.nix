@@ -109,10 +109,16 @@ let
   addresses = import ../modules/addresses.nix;
   inherit (addresses) hosts monitoring;
   mtlsMesh = lib.concatStringsSep " " (
-    map (h: "${h}:${hosts.${h}.network.lan.ipv4.host}") [
-      monitoring.centralHost
-      monitoring.proxyHost
-    ]
+    map (h: "${h}:${hosts.${h}.network.lan.ipv4.host or hosts.${h}.network.tailscale.ipv4.host}") (
+      lib.unique (
+        [
+          monitoring.centralHost
+          monitoring.proxyHost
+        ]
+        ++ monitoring.scrapeHosts
+        ++ monitoring.logHosts
+      )
+    )
   );
   # mkSsh pins one listen port gang-wide.
   mtlsSshPort = toString hosts.${monitoring.proxyHost}.ssh.listenPort;

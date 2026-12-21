@@ -8,6 +8,8 @@ Protect the gang (`yirukou`, `yifuwuqi`, `yitaishi`, `yixiaoqing`, `yichuang`) a
 
 ## Current state
 
+Live tree as of 2026-12-21: gang SSH is PQ-only (`ssh-mldsa44-ed25519` host keys), SOPS uses `/persist/keys/sops/age-pq.key`, and internal mTLS is TLS 1.3 with `SecP384r1MLKEM1024:X25519MLKEM768`. Stage 5c remains blocked upstream on Go ≥1.28. The 2026-12-04 evidence ladder below is historical.
+
 ### Evidence status (2026-12-04, `/fp-check` ladder)
 
 - **Observed runtime** (`yifuwuqi`, plus read-only `ai-ssh yirukou` & network probes):

@@ -94,3 +94,107 @@ fetch.url = "https://storage.googleapis.com/magentadata/datasets/maestro/v$ver/m
 [songs-lakh-clean]
 src.manual = "1.0.0"
 fetch.url = "http://hog.ee.columbia.edu/craffel/lmd/clean_midi.tar.gz"
+
+# --- App pins -----------------------------------------------------------------
+
+[fluxer]
+src.cmd = "curl -fsSL https://pkgs.fluxer.com/desktop/stable/linux/x64/latest | jq -er .version"
+fetch.url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/$ver/appimage"
+
+[seenix]
+src.git = "https://github.com/fzakaria/seenix.git"
+src.branch = "main"
+fetch.github = "fzakaria/seenix"
+
+# --- Container images ---------------------------------------------------------
+# fetch.force refreshes digest-only moves of a floating tag.
+
+[cloudflared]
+src.manual = "latest"
+fetch.docker = "cloudflare/cloudflared"
+fetch.force = true
+docker.arch = "amd64"
+
+[firecrawl]
+src.manual = "latest"
+fetch.docker = "ghcr.io/firecrawl/firecrawl"
+fetch.force = true
+docker.arch = "amd64"
+
+[firecrawl-nuq-postgres]
+src.manual = "latest"
+fetch.docker = "ghcr.io/firecrawl/nuq-postgres"
+fetch.force = true
+docker.arch = "amd64"
+
+[firecrawl-playwright]
+src.manual = "latest"
+fetch.docker = "ghcr.io/firecrawl/playwright-service"
+fetch.force = true
+docker.arch = "amd64"
+
+[firecrawl-rabbitmq]
+src.manual = "4-management"
+fetch.docker = "library/rabbitmq"
+fetch.force = true
+docker.arch = "amd64"
+
+[firecrawl-redis]
+src.manual = "alpine"
+fetch.docker = "library/redis"
+fetch.force = true
+docker.arch = "amd64"
+
+[gluetun]
+src.manual = "latest"
+fetch.docker = "qmcgaw/gluetun"
+fetch.force = true
+docker.arch = "amd64"
+
+[localtonet]
+src.manual = "latest"
+fetch.docker = "localtonet/localtonet"
+fetch.force = true
+docker.arch = "amd64"
+
+[omada-controller]
+src.manual = "latest"
+fetch.docker = "mbentley/omada-controller"
+fetch.force = true
+docker.arch = "amd64"
+
+[pinepods]
+src.manual = "latest"
+fetch.docker = "madeofpendletonwool/pinepods"
+fetch.force = true
+docker.arch = "amd64"
+
+[pinepods-postgres]
+src.manual = "18-alpine"
+fetch.docker = "library/postgres"
+fetch.force = true
+docker.arch = "amd64"
+
+[pinepods-valkey]
+src.manual = "8-alpine"
+fetch.docker = "valkey/valkey"
+fetch.force = true
+docker.arch = "amd64"
+
+[playit-agent]
+src.manual = "latest"
+fetch.docker = "ghcr.io/playit-cloud/playit-agent"
+fetch.force = true
+docker.arch = "amd64"
+
+[qbittorrent]
+src.manual = "latest"
+fetch.docker = "linuxserver/qbittorrent"
+fetch.force = true
+docker.arch = "amd64"
+
+[slskd]
+src.manual = "latest"
+fetch.docker = "slskd/slskd"
+fetch.force = true
+docker.arch = "amd64"

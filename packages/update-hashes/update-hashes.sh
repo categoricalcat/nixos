@@ -43,10 +43,12 @@ load_nvfetcher_targets() {
       in {
         all = names;
         manual = builtins.filter (k: (builtins.getAttr k t).src ? manual) names;
+        docker = builtins.filter (k: (builtins.getAttr k t).fetch ? docker) names;
       }
     ')
   mapfile -t nv_targets < <(jq -r '.all[]' <<<"$json")
   mapfile -t nv_static < <(jq -r '.manual[]' <<<"$json")
+  mapfile -t nv_docker < <(jq -r '.docker[]' <<<"$json")
 }
 
 build_force_toml() {
@@ -72,7 +74,7 @@ build_force_toml() {
 }
 
 escape_ere() {
-  awk '{ gsub(/[][.\\*^$+?(){}|]/, "\\\\&"); print }' <<<"$1"
+  awk '{ gsub(/[\[\]\\.^$*+?(){}|]/, "\\\\&"); print }' <<<"$1"
 }
 
 summarize_ok() {
@@ -194,14 +196,20 @@ cd "$repo"
 
 nv_targets=()
 nv_static=()
+nv_docker=()
 load_nvfetcher_targets
 
-declare -A is_static=() is_known=()
+declare -A is_static=() is_known=() is_docker=()
 for t in "${nv_targets[@]}"; do
   is_known["$t"]=1
 done
 for t in "${nv_static[@]}"; do
   is_static["$t"]=1
+done
+for t in "${nv_docker[@]}"; do
+  is_docker["$t"]=1
+  # Floating tags keep a manual version; still refresh the digest by default.
+  unset "is_static[$t]"
 done
 
 nix_update_targets=(eslint-env torrent-indexer sdcpp-webui tpm-fido2 adguard-exporter amplitube)
@@ -213,7 +221,7 @@ is_known["noobai-models"]=1
 
 if ((list_only)); then
   for t in "${nv_targets[@]}"; do
-    printf '%-22s nvfetcher%s\n' "$t" "${is_static["$t"]:+ [static]}"
+    printf '%-22s nvfetcher%s%s\n' "$t" "${is_static["$t"]:+ [static]}" "${is_docker["$t"]:+ [docker]}"
   done
   for t in "${nix_update_targets[@]}"; do
     printf '%-22s nix-update%s\n' "$t" "${is_static["$t"]:+ [static]}"

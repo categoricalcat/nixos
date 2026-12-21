@@ -190,6 +190,15 @@ test("the full managed gang, including standalone", () => {
 
 for (const profile of Object.keys(profiles)) {
   test(`native rules, skill aliases and placement: ${profile}`, () => {
+    if (profile.startsWith("root@")) {
+      assert.deepEqual(
+        profiles[profile],
+        {},
+        `${profile} is a reduced admin profile`,
+      );
+      return;
+    }
+
     checkProfile(rendered(profile), profile.endsWith("@yifuwuqi"));
   });
 }

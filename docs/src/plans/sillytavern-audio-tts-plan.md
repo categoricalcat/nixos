@@ -9,8 +9,8 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 ## Current state
 
 - **LLM & image topology** (`modules/services/ai/models.nix`, `modules/services/ai/llama-cpp.nix`, `modules/services/ai/sd-cpp.nix`):
-  - `yifuwuqi` (Radeon 680M APU) serves `ornith-1.5-9b-uncensored` and `starry-ocean-12b-uncensored` via a `llama-server` router (`--models-max 1`).
-  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `smaug-27b-uncensored` (`Q4_K_M`, 96k) and `paintedfantasy-v4.1-24b-uncensored` (`Q4_K_M`, 64k) via a `llama-server` router (`--models-max 1`), plus `chroma1-hd` via `sd-server`.
+  - `yifuwuqi` (Radeon 680M APU) serves `qwen3.5-9b` and `starry-ocean-12b-uncensored` via a `llama-server` router (`--models-max 1`).
+  - `yitaishi` (Radeon RX 7900 XTX, 24 GiB VRAM) serves `qwen4-35b-a3b` and `cyrogen-vesper-31b-uncensored` via a `llama-server` router (`--models-max 1`), plus `noobai` via `sd-server`.
   - `llama-cpp.nix` is single-instance: one router unit, one presets file. A second model added there would share `--models-max 1` and evict the chat model.
   - `sd-cpp.nix` is the precedent for a narrowed tailnet listener: `listenAddress` is the tailnet address, `IPAddressAllow` is `localhost` plus `allowedClients`, and weights are fetched by a separate `sd-cpp-fetch` unit so the serving unit can carry an address filter.
 - **SillyTavern TTS extension** (`pkgs.sillytavern` `1.19.1`, `public/scripts/extensions/tts/`):

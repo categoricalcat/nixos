@@ -11,26 +11,12 @@ let
 in
 {
   imports = [
+    ../../modules/profiles/server.nix
     ./hardware.nix
     ./boot.nix
     ./networking.nix
     ./services.nix
-    ../../users/users.nix
-    ../../modules/common.nix
-    ../../modules/stylix.nix
-    ../../modules/nix-settings.nix
-    ../../modules/distributed-builds.nix
-    ../../modules/boot-common.nix
-    ../../modules/networking/ipv6.nix
-    ../../modules/locale.nix
-    ../../modules/packages
-    ../../modules/services/postgresql.nix
-    ../../modules/server-settings.nix
-    ../../modules/nix-access-tokens.nix
-    ../../modules/virtualisation/podman.nix
-    ../../secrets/sops.nix
-    ../../modules/fido2.nix
-    ../../packages/dev-certs/module.nix
+    ./storage.nix
   ];
 
   security.fido2.enable = true;
@@ -52,10 +38,6 @@ in
   hardware = {
     enableRedistributableFirmware = true;
     cpu.amd.updateMicrocode = true;
-
-    amdgpu = {
-      # amdvlk.enable = true;
-    };
   };
 
   # Mesa main (chaotic-nyx, binary-cached) as the default driver set: the

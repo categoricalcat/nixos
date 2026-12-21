@@ -11,23 +11,17 @@ let
 in
 {
   imports = [
-    ../../modules/services/nfs/client.nix
-    ../../secrets/sops.nix
-    ../../modules/common.nix
-    ../../modules/nix-settings.nix
-    ../../modules/packages
-    ../../modules/locale.nix
-    ../../modules/fonts.nix
-    # ../modules/desktop.nix
-    ../../users/users.nix
+    ../../modules/profiles/wsl.nix
+    ./hardware.nix
+    ./boot.nix
+    ./networking.nix
+    ./services.nix
+    ./storage.nix
   ];
 
   system.stateVersion = global.version;
   wsl.defaultUser = "yi";
   wsl.enable = true;
-  services.resolved.enable = false;
-
-  services.openssh.enable = false;
 
   nixpkgs.config = {
     cudaSupport = false;

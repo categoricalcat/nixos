@@ -131,6 +131,16 @@ in
       description = "IP addresses llama-server listens on.";
     };
 
+    allowedClients = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Extra inbound addresses admitted by the unit IPAddressAllow filter,
+        on top of loopback. Empty leaves the unit open only when every listen
+        address is already loopback. Outbound HuggingFace fetches stay allowed.
+      '';
+    };
+
     sleepIdleSeconds = lib.mkOption {
       type = lib.types.ints.positive;
       default = 300;
@@ -204,6 +214,14 @@ in
             ];
             Restart = "on-failure";
             RestartSec = 5;
+          }
+          // lib.optionalAttrs (cfg.allowedClients != [ ]) {
+            IPAddressDeny = "any";
+            IPAddressAllow = [
+              "localhost"
+            ]
+            ++ cfg.allowedClients
+            ++ cfg.listenAddresses;
           };
       };
 

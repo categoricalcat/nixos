@@ -14,6 +14,26 @@
         },
         "version": "1.6.0"
     },
+    "cloudflared": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "cloudflared",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+            "imageName": "cloudflare/cloudflared",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-L4t9Brxtkpm0+jNFuK8u60jfKbVOmY8GsNTb966cEl8=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
     "drum-locker": {
         "cargoLock": null,
         "date": null,
@@ -59,6 +79,121 @@
         },
         "version": "20.07"
     },
+    "firecrawl": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "firecrawl",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e",
+            "imageName": "ghcr.io/firecrawl/firecrawl",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-Ht3JmdpI2d/RLQYVYRnCyZQMlfxGyje4UWCAxr4q8h0=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "firecrawl-nuq-postgres": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "firecrawl-nuq-postgres",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5",
+            "imageName": "ghcr.io/firecrawl/nuq-postgres",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-Zv17MhgzG8EdN2y3D/XVZDzLuxbv2GhuDWLL/rAqaWY=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "firecrawl-playwright": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "firecrawl-playwright",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6",
+            "imageName": "ghcr.io/firecrawl/playwright-service",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-VLglOzyn3Ht3Dnl7bMXfwhWHHQowVwzXY51z6EgMzV8=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "firecrawl-rabbitmq": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "firecrawl-rabbitmq",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5",
+            "imageName": "library/rabbitmq",
+            "imageTag": "4-management",
+            "os": null,
+            "sha256": "sha256-ZMJ9bCBTHguMA9Gu7l8XgFtXeSwG3NwujNh3UJ+EANM=",
+            "tlsVerify": null
+        },
+        "version": "4-management"
+    },
+    "firecrawl-redis": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "firecrawl-redis",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
+            "imageName": "library/redis",
+            "imageTag": "alpine",
+            "os": null,
+            "sha256": "sha256-5/XrOMXiTfxhhJZibLGdja8pMerMxJVnFMfiljHONAY=",
+            "tlsVerify": null
+        },
+        "version": "alpine"
+    },
+    "fluxer": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "fluxer",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-/0U+t5iR0j08KxW6Aw9uZ1LoHj13bxxK16EZ1Z2xFSo=",
+            "type": "url",
+            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1219.40327/appimage"
+        },
+        "version": "2026.1219.40327"
+    },
     "free-midi-chords": {
         "cargoLock": null,
         "date": null,
@@ -88,6 +223,46 @@
             "url": "https://pypi.org/packages/source/f/fsb5/fsb5-1.0.tar.gz"
         },
         "version": "1.0"
+    },
+    "gluetun": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "gluetun",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:7dd4fecca80b6ca65b31503e1292126be23511a3044f3e712c1c007d58e891d9",
+            "imageName": "qmcgaw/gluetun",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-1Td3rND9D8DkiWJRMMQ8vHY6fuadZmLodDdsgp2gwPI=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "localtonet": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "localtonet",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:ab7290effdf738a82adaa2d9c7f56f098356a143b24503fa13ab9440e340a4aa",
+            "imageName": "localtonet/localtonet",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-vgC71kM36hsD/89kfO0awc3ZqdyzqoM8TTYB0Jg2sv8=",
+            "tlsVerify": null
+        },
+        "version": "latest"
     },
     "mt-power-drum-kit": {
         "cargoLock": null,
@@ -119,6 +294,26 @@
         },
         "version": "26.6.12"
     },
+    "omada-controller": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "omada-controller",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:908a4e38ff273b0be77db5525237cf039f724c169f33d3be8b32f3acf34bbe2b",
+            "imageName": "mbentley/omada-controller",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-ph3cCCuXeF11cnaU3HUr30kiNaC0ZO9/8+7meyZaci4=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
     "piano-maestro": {
         "cargoLock": null,
         "date": null,
@@ -133,6 +328,106 @@
             "url": "https://storage.googleapis.com/magentadata/datasets/maestro/v3.0.0/maestro-v3.0.0-midi.zip"
         },
         "version": "3.0.0"
+    },
+    "pinepods": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "pinepods",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:42f242580b563e262314faa2da9ac271cb10a33de8b8f79b83784cc61e903b7a",
+            "imageName": "madeofpendletonwool/pinepods",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-uMMP/+xPe/N9nN7GO6UX7rPyqUAgTQ2cGym16eLDQ0E=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "pinepods-postgres": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "pinepods-postgres",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
+            "imageName": "library/postgres",
+            "imageTag": "18-alpine",
+            "os": null,
+            "sha256": "sha256-GPP9SpGv1Qf/GZVBxLnlob+1krFRBhgw/yfLNh6J9NE=",
+            "tlsVerify": null
+        },
+        "version": "18-alpine"
+    },
+    "pinepods-valkey": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "pinepods-valkey",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f",
+            "imageName": "valkey/valkey",
+            "imageTag": "8-alpine",
+            "os": null,
+            "sha256": "sha256-qQK/BJRiCnm+yPYsrDfG+aR8/nOkmDX0qKCR7AO4Cog=",
+            "tlsVerify": null
+        },
+        "version": "8-alpine"
+    },
+    "playit-agent": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "playit-agent",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:aa410c5bc0df8228d32c41adcd20572e9702ba08fcabf55b40aeafac5c1d0958",
+            "imageName": "ghcr.io/playit-cloud/playit-agent",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-GgQpAVCL7sySw795p8IQGIx3/i7/EpRTj/MYF40FWKw=",
+            "tlsVerify": null
+        },
+        "version": "latest"
+    },
+    "qbittorrent": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "qbittorrent",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e",
+            "imageName": "linuxserver/qbittorrent",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-cPn4qGiHj49n/BxRg/rMMZ3KHXVea/pUYEAaSDJ6UUc=",
+            "tlsVerify": null
+        },
+        "version": "latest"
     },
     "rustortion-plugin": {
         "cargoLock": null,
@@ -164,6 +459,27 @@
         },
         "version": "0.3.1"
     },
+    "seenix": {
+        "cargoLock": null,
+        "date": "2026-09-15",
+        "extract": null,
+        "name": "seenix",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "fzakaria",
+            "repo": "seenix",
+            "rev": "1246264c8a47d3563fc8965657e2f0c3b234ab22",
+            "sha256": "sha256-hFiq63vsrPqnAkocniGWP92MLDqrTyntH/5nTj4oE+U=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "1246264c8a47d3563fc8965657e2f0c3b234ab22"
+    },
     "sillytavern-settings": {
         "cargoLock": null,
         "date": "2026-01-29",
@@ -184,6 +500,26 @@
             "type": "github"
         },
         "version": "aefab4a9cc1194900b74df2ec802926c248465fc"
+    },
+    "slskd": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "slskd",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "arch": "amd64",
+            "finalImageName": null,
+            "finalImageTag": null,
+            "imageDigest": "sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843",
+            "imageName": "slskd/slskd",
+            "imageTag": "latest",
+            "os": null,
+            "sha256": "sha256-1Tt1S7UBXwztOjnumMuyzlqdO53TNr9xAQLJoTJch58=",
+            "tlsVerify": null
+        },
+        "version": "latest"
     },
     "slskd-api": {
         "cargoLock": null,

@@ -46,7 +46,7 @@
           # Path, not flake-parts' flakeModules module: that module aliases
           # `flakeModule` to `flakeModules.default`, which `nix flake check` evaluates.
           flakeModules.treefmt = ./nix/treefmt.nix;
-          nixosModules.arr = ./packages/arr/module.nix;
+          nixosModules.arr = ./modules/arr/module.nix;
 
           homeConfigurations.yijia = home-manager.lib.homeManagerConfiguration {
             pkgs = import nixpkgs {
@@ -132,17 +132,16 @@
               eslint-env = pkgs.callPackage ./packages/eslint { };
               secrets = pkgs.callPackage ./secrets { };
               update-hashes = pkgs.callPackage ./packages/update-hashes { };
-              default = config.packages.zero-parades;
             };
 
             checks = {
               yijia = pkgs.runCommand "check-yijia-eval" { } ''
                 echo "${builtins.unsafeDiscardStringContext self.homeConfigurations.yijia.activationPackage.drvPath}" > "$out"
               '';
-              gateway-failover = pkgs.testers.runNixOSTest ./packages/gateway-failover/test.nix;
+              gateway-failover = pkgs.testers.runNixOSTest ./modules/gateway-failover/test.nix;
               dr-recovery = pkgs.testers.runNixOSTest (import ./secrets/test.nix { sopsNix = sops-nix; });
               arr-vm = pkgs.testers.runNixOSTest (
-                import ./packages/arr/test.nix {
+                import ./modules/arr/test.nix {
                   sopsNix = sops-nix;
                   arrPackage = config.packages.arr;
                 }
@@ -153,7 +152,6 @@
             }
             // lib.mapAttrs' (name: drv: lib.nameValuePair "package-${name}" drv) (
               removeAttrs config.packages [
-                "default"
                 "docs-generated"
               ]
             );

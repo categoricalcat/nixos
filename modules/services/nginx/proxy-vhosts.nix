@@ -133,7 +133,7 @@ let
       extraConfig = optionalString cfg.enable cfg.machineVerify;
       listen = [
         {
-          addr = host.network.lan.ipv4.host;
+          addr = monitoringLib.ingressHost host;
           port = host.services.ingress.port;
           ssl = cfg.enable;
         }
@@ -195,10 +195,11 @@ in
   mkLocalVhosts =
     { allAddresses }:
     let
-      host = allAddresses.hosts.yifuwuqi;
-      lan = host.network.lan.ipv4.host;
+      host = allAddresses.hosts.${hostName};
+      lan = monitoringLib.ingressHost host;
       inherit (host.services) ingress;
       gateway = allAddresses.hosts.yirukou.network.lan.ipv4.host;
+      central = monitoringLib.ingressHost allAddresses.hosts.${allAddresses.monitoring.centralHost};
       listen = [
         {
           addr = lan;
@@ -206,11 +207,12 @@ in
           ssl = cfg.enable;
         }
       ];
-      # Machine paths answer this host (self-scraping its own LAN address) and
-      # the gateway, which pushes logs and reads metrics over the same vhost.
+      # Machine paths answer this host (self-scrape), the gateway, and the
+      # central scraper when this host is not the central host.
       machineAccess = ''
         allow ${lan};
         allow ${gateway};
+        allow ${central};
         deny all;
       '';
     in
@@ -257,19 +259,22 @@ in
       "_" = mkMachineVhost {
         inherit allAddresses;
         accessConfig = machineAccess;
-        extraLocations = {
-          "/loki/" = {
-            proxyPass = "http://127.0.0.1:${toString host.services.loki.port}/";
-            extraConfig = machineAccess;
+        extraLocations =
+          optionalAttrs (host.services ? loki) {
+            "/loki/" = {
+              proxyPass = "http://127.0.0.1:${toString host.services.loki.port}/";
+              extraConfig = machineAccess;
+            };
+          }
+          // optionalAttrs (host.services ? grafana) {
+            "/grafana/metrics" = {
+              proxyPass = "http://unix:${host.services.grafana.socket}:/metrics";
+              extraConfig = ''
+                ${machineAccess}
+                proxy_set_header Remote-User "";
+              '';
+            };
           };
-          "/grafana/metrics" = {
-            proxyPass = "http://unix:${host.services.grafana.socket}:/metrics";
-            extraConfig = ''
-              ${machineAccess}
-              proxy_set_header Remote-User "";
-            '';
-          };
-        };
       };
     };
 }

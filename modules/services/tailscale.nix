@@ -145,11 +145,11 @@ in
         };
       };
 
-      # Clients trust the overlay wholesale (lan-mouse, distributed builds);
-      # servers and routers declare explicit ports in their host firewalls.
-      networking.firewall.trustedInterfaces = lib.mkIf (!isServer) [
-        config.services.tailscale.interfaceName
-      ];
+      # Clients no longer trust tailscale0 wholesale. Named ports are opened
+      # by ssh, lan-mouse, and host networking files.
+      networking.firewall.interfaces = lib.mkIf (!isServer && config.services.tailscale.enable) {
+        ${config.services.tailscale.interfaceName}.allowedTCPPorts = config.services.openssh.ports;
+      };
 
       environment.systemPackages = [
         (pkgs.writeShellApplication {

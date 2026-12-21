@@ -18,8 +18,9 @@ in
         "niri"
         "umbriel"
       ];
+      readOnly = true;
       default = lib.defaultTo "gnome" config.host.desktopEnvironment;
-      description = "Desktop environment to use";
+      description = "Desktop environment to use. Read-only alias of host.desktopEnvironment during migration.";
     };
 
     autologinUser = lib.mkOption {
@@ -128,7 +129,6 @@ in
         settings.default = [
           themeAssets.terminalDesktopId
           "kitty.desktop"
-          # "com.mitchellh.ghostty.desktop"
         ];
       };
 

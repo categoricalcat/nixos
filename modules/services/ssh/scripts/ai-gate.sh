@@ -10,8 +10,9 @@ BIN=/run/current-system/sw/bin
 # Whitelisted: hostname, ip (read-only), networkctl, ping, systemctl, journalctl,
 # and cat/ls/readlink over the path allowlist.
 
-# Path roots read-only commands may touch. Extend per host if needed.
-ALLOWED_ROOTS=(/etc /proc /var/log /nix/var/nix/profiles /nix/store /run/current-system /run)
+# Path roots read-only commands may touch. /proc and /run stay tiny so
+# environ, fd, and runtime sockets outside current-system stay closed.
+ALLOWED_ROOTS=(/etc /proc/version /proc/uptime /proc/loadavg /proc/meminfo /var/log /nix/var/nix/profiles /nix/store /run/current-system)
 
 deny() {
   echo "ai-gate: denied: $*" >&2

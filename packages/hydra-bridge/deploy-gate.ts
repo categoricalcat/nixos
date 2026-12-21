@@ -1,6 +1,7 @@
 // Pure Hydra CD deploy gate (separate from HTTP fetching):
 // - Verifies exact repository + 40-hex revision attribution
 // - Rejects missing, stale, ambiguous, malformed, or conflicting Hydra evals
+// - Requires every non-host job on that SHA (checks) to succeed
 // - Requires succeeded nixos-<host> + deploy-<host> with exact drv/out parity
 // - Requires `nix store verify` of the signed closure in the cache
 // - Evaluates each host independently for mixed host success / failure isolation
@@ -341,6 +342,52 @@ const resolveConsistentHostBuilds = (
   };
 };
 
+const isHostJob = (job: string): boolean =>
+  job.startsWith("nixos-") || job.startsWith("deploy-");
+
+const checkIndexedEval = (
+  evaluationId: number,
+  indexed: { byJob: Record<string, NormalizedBuild>; conflicts: string[] },
+): null | string => {
+  for (const job of indexed.conflicts) {
+    if (!isHostJob(job)) {
+      return `conflicting Hydra check ${job} in eval ${evaluationId}`;
+    }
+  }
+
+  for (const [job, build] of Object.entries(indexed.byJob)) {
+    if (isHostJob(job)) continue;
+    if (build.finished !== 1) return `Hydra check ${job} is still pending`;
+
+    if (build.buildStatus !== 0) {
+      return `Hydra check ${job} failed (status ${String(build.buildStatus)})`;
+    }
+  }
+
+  return null;
+};
+
+const checkEvalChecks = (
+  matchingIds: readonly number[],
+  indexedByEvaluation: ReadonlyMap<
+    number,
+    { byJob: Record<string, NormalizedBuild>; conflicts: string[] }
+  >,
+): null | string => {
+  for (const evaluationId of matchingIds) {
+    const issue = checkIndexedEval(
+      evaluationId,
+      indexedByEvaluation.get(evaluationId) ?? {
+        byJob: {},
+        conflicts: [],
+      },
+    );
+    if (issue !== null) return issue;
+  }
+
+  return null;
+};
+
 const checkBuildParity = (
   label: string,
   build: NormalizedBuild | undefined,
@@ -401,6 +448,9 @@ const evaluateHost = (
     indexedByEvaluation,
   );
   if (resolved.error !== null) return failHost(resolved.error, resolved.evalId);
+
+  const checkIssue = checkEvalChecks(matchingIds, indexedByEvaluation);
+  if (checkIssue !== null) return failHost(checkIssue, resolved.evalId);
 
   const systemIssue = checkBuildParity(
     `nixos-${host}`,

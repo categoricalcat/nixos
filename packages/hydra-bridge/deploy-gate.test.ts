@@ -208,6 +208,44 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
   );
 });
 
+test("a failed check on the same SHA blocks an otherwise deployable host", () => {
+  const expected = makeExpected("yifuwuqi", "a");
+  const evaluations: HydraEvaluation[] = [
+    { flake: `git+http://127.0.0.1:24200/yi/nixos?rev=${SHA1}`, id: 10 },
+  ];
+  const buildsByEvaluation = new Map<number, HydraBuild[]>([
+    [
+      10,
+      [
+        ...makeHostBuilds("yifuwuqi", expected, 1),
+        {
+          buildoutputs: { out: { path: storePath("c", "check-contracts") } },
+          buildstatus: 1,
+          drvpath: storePath("c", "check-contracts.drv"),
+          finished: 1,
+          id: 99,
+          job: "contracts",
+        },
+      ],
+    ],
+  ]);
+
+  const decision = decideDeploy({
+    buildsByEvaluation,
+    cacheByHost: verified(["yifuwuqi"]),
+    evaluations,
+    expectedByHost: { yifuwuqi: expected },
+    hosts: ["yifuwuqi"],
+    repository: "yi/nixos",
+    revision: SHA1,
+  });
+  assert.equal(decision.hosts["yifuwuqi"]?.ok, false);
+  assert.match(
+    decision.hosts["yifuwuqi"]?.reason ?? "",
+    /check contracts failed/,
+  );
+});
+
 test("ambiguous evaluations disagreeing on a host block that host", () => {
   const expected = makeExpected("yifuwuqi", "a");
   const evaluations: HydraEvaluation[] = [

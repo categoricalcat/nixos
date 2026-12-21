@@ -9,7 +9,6 @@
     ../../modules/services/unbound.nix
     ../../modules/services/valkey.nix
     ../../modules/services/nginx
-    # ../../modules/services/monitoring/netdata.nix
     ../../modules/services/monitoring/exporters.nix
     ../../modules/services/monitoring/promtail.nix
     ../../modules/services/monitoring/security-monitor
@@ -37,6 +36,8 @@
     };
   };
 
+  security.pam.services.sshd.googleAuthenticator.enable = true;
+
   services = {
     # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).
     security-monitor = {
@@ -55,8 +56,4 @@
       };
     };
   };
-
-  # yi.netdata = {
-  #   childMode = true;
-  # };
 }

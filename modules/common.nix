@@ -11,7 +11,8 @@
     in
     {
       inherit allAddresses;
-      addresses = allAddresses.hosts.${config.networking.hostName};
+      # yichuang is intentionally absent from the full-host registry.
+      addresses = allAddresses.hosts.${config.networking.hostName} or { };
       systemdHardening = (import ./hardening.nix).baseline;
     };
 

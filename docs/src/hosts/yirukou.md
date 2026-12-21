@@ -75,7 +75,7 @@ ______________________________________________________________________
 
 ### 3.1 Gateway Failover (`wan-monitor`)
 
-- Configured via `packages/gateway-failover/default.nix` and `hosts/yirukou/networking/wans.nix`.
+- Configured via `modules/gateway-failover/default.nix` and `hosts/yirukou/networking/wans.nix`.
 - Both WAN interfaces request DHCP leases with `UseRoutes = false`. The fallback adds `UseGateway = true`, so `systemd-networkd` owns its default route (metric 200) and restores it with every lease; the primary's default route (metric 100) belongs to `wan-monitor`.
 - **Probing**: Every 2 s `wan-monitor` pings targets (`216.239.35.0`, `200.160.0.8`) using dedicated `/32` host routes bound through the primary gateway.
 - **Route Ownership**: The primary default route is present only while the primary is healthy. It is withdrawn after four straight failed ticks, or at once when the address or lease is gone, and restored after two clean ticks. It is re-asserted every tick (`ip route replace default via <GW> dev <IFACE>`), so it recovers without anything having to observe a transition.
@@ -188,7 +188,7 @@ ______________________________________________________________________
 - `hosts/yirukou/networking/untrusted.nix`
 - `hosts/yirukou/networking/sysctl.nix`
 - `hosts/yirukou/goaccess.nix`
-- `packages/gateway-failover/default.nix`
+- `modules/gateway-failover/default.nix`
 - `modules/networking/sinkhole.nix`
 - `modules/services/nginx/default.nix`
 - `modules/services/nginx/edge.nix`

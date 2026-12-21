@@ -42,7 +42,7 @@ ______________________________________________________________________
 - **BBR Congestion Control**: `tcp_bbr` kernel module with `fq` queuing discipline.
 - **Socket Buffer Ceiling**: 64 MiB max read/write buffers (`net.core.rmem_max = 67108864`, `net.core.wmem_max = 67108864`).
 - **Nginx Tail Latency Optimization**: `net.ipv4.tcp_notsent_lowat = 16384` (16 KB bounded un-sent buffer).
-- **Foreign Route Preservation**: `ManageForeignRoutes = false` in `packages/gateway-failover/default.nix` prevents `systemd-networkd` from stripping the `wan-monitor` routes whenever it reconfigures a link.
+- **Foreign Route Preservation**: `ManageForeignRoutes = false` in `modules/gateway-failover/default.nix` prevents `systemd-networkd` from stripping the `wan-monitor` routes whenever it reconfigures a link.
 - **LAN-only IPv6**: `eno1` holds the static ULA `fd75:c55f:6d19:1::2/64` and
   sets `IPv6AcceptRA = "no"`, so no advertisement can install a default route
   or a second address. There is no global address and no IPv6 egress; IPv6 is

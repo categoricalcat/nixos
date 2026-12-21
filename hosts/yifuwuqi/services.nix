@@ -20,17 +20,11 @@ in
     ../../modules/services/cloudflared.nix
     ../../modules/services/tailscale.nix
     ../../modules/services/ai/llama-cpp.nix
-    # ../../modules/services/playit-agent.nix
-    # ../../modules/services/localtonet.nix
-    # ../../modules/services/omada-controller.nix
     ../../modules/services/github-runner.nix
     ../../modules/services/nginx
     ../../modules/services/forgejo.nix
     ../../modules/services/forgejo-runner.nix
     ../../modules/services/cockpit.nix
-    # ../../modules/services/terraria.nix
-    #../../modules/services/nextcloud
-    # ../../modules/services/monitoring/netdata.nix
     ../../modules/services/monitoring/exporters.nix
     ../../modules/services/monitoring/storage.nix
     ../../modules/services/monitoring/prometheus.nix

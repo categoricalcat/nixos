@@ -160,5 +160,8 @@ expect_allow "cat allowed path" "cat: /etc/hostname" cat /etc/hostname
 expect_allow "cat multiple allowed paths" "cat: /etc/hostname /proc/version" cat /etc/hostname /proc/version
 expect_allow "ls store path" "ls: /nix/store" ls /nix/store
 expect_allow "readlink run path" "readlink: /run/current-system" readlink /run/current-system
+expect_deny "cat proc environ" "path outside allowlist" cat /proc/1/environ
+expect_deny "cat run secrets" "path is protected/secret" cat /run/secrets/x
+expect_deny "ls /run" "path outside allowlist" ls /run
 
 printf 'ai-gate: all matrix cases passed\n'

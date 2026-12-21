@@ -38,6 +38,10 @@
   - [Forgejo Primary & Push Mirror](services/forgejo-github-sync.md)
   - [Auto-Maintenance Bot](services/auto-maintenance.md)
 
+# Users & Home Manager
+
+- [Users and Home Manager](users-home-manager.md)
+
 # Hardware & Workstation
 
 - [Hardware & Provisioning](<>)

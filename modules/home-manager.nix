@@ -32,8 +32,16 @@
         };
 
         desktop = {
-          inherit monitors;
-          keyboard = keyboardProfile;
+          monitors =
+            if osConfig != null && osConfig ? desktop && osConfig.desktop ? monitors then
+              osConfig.desktop.monitors
+            else
+              monitors;
+          keyboard =
+            if osConfig != null && osConfig ? desktop && osConfig.desktop ? keyboard then
+              osConfig.desktop.keyboard
+            else
+              keyboardProfile;
         }
         // lib.optionalAttrs (osConfig != null && osConfig ? desktop && osConfig.desktop ? mouse) {
           inherit (osConfig.desktop) mouse;

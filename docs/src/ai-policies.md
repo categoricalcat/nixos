@@ -16,12 +16,13 @@ Canonical policy sources, user-scope delivery, headless handoff, verification, a
 
 Policies are generated programmatically into each managed user's home directory via Home Manager. No `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md` files are tracked at the repository root (enforced at evaluation time in [`packages/ai-policies/check.nix`](../../packages/ai-policies/check.nix)).
 
-### Managed Recipients (12 Profiles)
+### Managed Recipients (8 Profiles)
 
-- **Orchestrator (`yifuwuqi`)**: `yi`, `root`, `workd` — receive user rules, skills, and orchestrator-only OpenCode/DSH instruction files and `.opencode/skills`.
-- **Clients (`yitaishi`, `yixiaoqing`)**: `yi`, `root`, `workd` — user rules and skills only; zero OpenCode/DSH files.
-- **WSL2 (`yichuang`)**: `yi`, `root` — user rules and skills only.
+- **Orchestrator (`yifuwuqi`)**: `yi`, `workd` — receive user rules, skills, and orchestrator-only OpenCode/DSH instruction files and `.opencode/skills`.
+- **Clients (`yitaishi`, `yixiaoqing`)**: `yi`, `workd` — user rules and skills only; zero OpenCode/DSH files.
+- **WSL2 (`yichuang`)**: `yi` — user rules and skills only.
 - **Standalone (`flake.nix#homeConfigurations.yijia`)**: `yijia` — user rules and skills only (also previewed by `nix build .#ai-policies`).
+- **`root`**: reduced admin Home Manager profile; no agent policy files.
 - **Edge router (`yirukou`)**: no Home Manager profiles.
 
 ### Native Runner Paths and Rendered Startup Sizes
@@ -30,13 +31,13 @@ Measured on 2026-12-16 by `nix build --no-link .#checks.x86_64-linux.ai-policies
 
 | Runner / Surface            | User-Scope Startup Path(s)     | Format / Activation                                                                                    | Rendered Startup Bytes | Scope               |
 | --------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------: | ------------------- |
-| Cursor / Grok Agents Window | `~/.cursor/rules/<rule>.mdc`   | MDC frontmatter `alwaysApply: true` + canonical body                                                   |                  7,844 | All 12 profiles     |
-| Claude Code                 | `~/.claude/rules/<rule>.md`    | Unscoped plain Markdown (no `paths:` frontmatter; keeps `@RTK.md` in `~/.claude/CLAUDE.md`)            |                  7,763 | All 12 profiles     |
-| Gemini CLI & Antigravity    | `~/.gemini/GEMINI.md`          | Single plain Markdown aggregate (\<= 24,000 B Antigravity limit); no modular `~/.gemini/config/rules/` |                  8,316 | All 12 profiles     |
-| Grok Terminal UI            | `~/.grok/AGENTS.md`            | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 12 profiles     |
-| Zed Agent                   | `~/.config/zed/AGENTS.md`      | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 12 profiles     |
-| OpenCode 2                  | `~/.config/opencode/AGENTS.md` | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (3) |
-| DeepSeek Harness (`dsh`)    | `~/.dsh/AGENTS.md`             | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (3) |
+| Cursor / Grok Agents Window | `~/.cursor/rules/<rule>.mdc`   | MDC frontmatter `alwaysApply: true` + canonical body                                                   |                  7,844 | All 8 profiles      |
+| Claude Code                 | `~/.claude/rules/<rule>.md`    | Unscoped plain Markdown (no `paths:` frontmatter; keeps `@RTK.md` in `~/.claude/CLAUDE.md`)            |                  7,763 | All 8 profiles      |
+| Gemini CLI & Antigravity    | `~/.gemini/GEMINI.md`          | Single plain Markdown aggregate (\<= 24,000 B Antigravity limit); no modular `~/.gemini/config/rules/` |                  8,316 | All 8 profiles      |
+| Grok Terminal UI            | `~/.grok/AGENTS.md`            | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 8 profiles      |
+| Zed Agent                   | `~/.config/zed/AGENTS.md`      | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 8 profiles      |
+| OpenCode 2                  | `~/.config/opencode/AGENTS.md` | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (2) |
+| DeepSeek Harness (`dsh`)    | `~/.dsh/AGENTS.md`             | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (2) |
 
 Skill directories (`SKILL.md` + linked `references/`) are materialized with identical content and kebab-case Agent Skills IDs across `~/.agents/skills`, `~/.cursor/skills`, `~/.claude/skills`, `~/.gemini/config/skills`, and (on `yifuwuqi` only) `~/.opencode/skills`. Compatibility copies remain until overlapping skill-root precedence is verified live per runner.
 
@@ -58,7 +59,7 @@ Offline CI distinguishes **rendered**, **externally enforced**, **loaded**, and 
 
 | Level                   | What Is Verified                                                                                                                                                                                                                                                                             | Verification Gate                                                                                 | Status (2026-12-16)                                                                           |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **Rendered**            | 12-profile matrix, native runner paths/triggers, Agent Skills spec, `ruleRefs`, reference parity, negative fixtures, 9 paired-scenario clause mappings, headless handoff, no root instruction files, disposable-home activation lifecycle                                                    | `nix build --no-link .#checks.x86_64-linux.ai-policies`                                           | Verified offline                                                                              |
+| **Rendered**            | 8-profile matrix, native runner paths/triggers, Agent Skills spec, `ruleRefs`, reference parity, negative fixtures, 9 paired-scenario clause mappings, headless handoff, no root instruction files, disposable-home activation lifecycle                                                     | `nix build --no-link .#checks.x86_64-linux.ai-policies`                                           | Verified offline                                                                              |
 | **Externally enforced** | All-user orchestrator placement (`yi`, `root`, `workd`, `yijia`); OpenCode `policies` denies; DSH `bwrap`/research preset; `ci/auto-maintenance.sh` `drop-to-none`, `bwrap`, `sandbox-egress` nftables, and `protected_paths` (including `packages/ai-policies/prompts/auto-maintenance.md`) | `nix flake check --no-build`, `nix build --no-link .#checks.x86_64-linux.contracts`               | Verified offline                                                                              |
 | **Loaded**              | Each runner discovers the expected user-scope file(s) with zero unintended duplicates                                                                                                                                                                                                        | Runner storage / CLI diagnostics (`opencode.db`, DSH session storage, `gemini skills list`, etc.) | Partial (`yifuwuqi` OpenCode/DSH/`gemini`/`agent mcp` + `yitaishi` 3/3 client homes verified) |
 | **Followed**            | Paired baseline vs policy runs across the 9 scenarios in [`scenarios.json`](../../packages/ai-policies/scenarios.json): pass counts, startup bytes, duplicate loads, observable tokens, zero boundary violations                                                                             | User fresh-session paired runs (managed local, remote user home, headless, delegated)             | Partial (`nix-near-miss` verified on `yifuwuqi` OpenCode & DSH)                               |

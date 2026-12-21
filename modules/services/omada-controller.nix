@@ -1,8 +1,12 @@
-_:
+{ pkgs, ... }:
 
+let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  ociRef = import ../../nix/sources/oci-ref.nix;
+in
 {
   virtualisation.oci-containers.containers.omada-controller = {
-    image = "mbentley/omada-controller:latest";
+    image = ociRef sources.omada-controller.src;
     autoStart = true;
     environment = {
       TZ = "America/Sao_Paulo";

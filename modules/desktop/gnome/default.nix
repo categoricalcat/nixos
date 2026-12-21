@@ -5,69 +5,71 @@
   ...
 }:
 
-let
-  extensions = import ./extensions.nix { inherit pkgs; };
-in
 {
-  config = lib.mkIf (config.desktop.environment == "gnome") {
-    services = {
-      xserver.enable = true;
+  config = lib.mkIf (config.desktop.environment == "gnome") (
+    let
+      extensions = import ./extensions.nix { inherit pkgs; };
+    in
+    {
+      services = {
+        xserver.enable = true;
 
-      desktopManager = {
+        desktopManager = {
+          gnome = {
+            enable = true;
+          };
+        };
+
         gnome = {
+          core-apps.enable = false;
+          core-developer-tools.enable = false;
+          games.enable = false;
+        };
+
+        geoclue2 = {
           enable = true;
+          appConfig."gnome-shell" = {
+            isAllowed = true;
+            isSystem = true;
+            users = [ (toString config.users.users.yi.uid) ];
+          };
+          appConfig."org.gnome.Weather" = {
+            isAllowed = true;
+            isSystem = true;
+            users = [ (toString config.users.users.yi.uid) ];
+          };
+        };
+
+        input-remapper = {
+          enable = false;
         };
       };
 
-      gnome = {
-        core-apps.enable = false;
-        core-developer-tools.enable = false;
-        games.enable = false;
-      };
+      systemd.user.services."org.freedesktop.IBus.session.GNOME".enable = false;
 
-      geoclue2 = {
-        enable = true;
-        appConfig."gnome-shell" = {
-          isAllowed = true;
-          isSystem = true;
-          users = [ (toString config.users.users.yi.uid) ];
-        };
-        appConfig."org.gnome.Weather" = {
-          isAllowed = true;
-          isSystem = true;
-          users = [ (toString config.users.users.yi.uid) ];
-        };
-      };
+      environment.gnome.excludePackages = [
+        pkgs.gnome-tour
+        pkgs.gnome-user-docs
+        pkgs.nautilus
+      ];
 
-      input-remapper = {
-        enable = false;
-      };
-    };
+      home-manager.sharedModules = [ ./home.nix ];
 
-    systemd.user.services."org.freedesktop.IBus.session.GNOME".enable = false;
+      environment.systemPackages = [
+        pkgs.dconf2nix
+        pkgs.dconf-editor
 
-    environment.gnome.excludePackages = [
-      pkgs.gnome-tour
-      pkgs.gnome-user-docs
-      pkgs.nautilus
-    ];
-
-    home-manager.sharedModules = [ ./home.nix ];
-
-    environment.systemPackages = [
-      pkgs.dconf2nix
-      pkgs.dconf-editor
-
-      pkgs.loupe
-      pkgs.showtime
-      pkgs.snapshot
-      pkgs.decibels
-      pkgs.gnome-weather
-      pkgs.gnome-calendar
-      pkgs.gnome-calculator
-      pkgs.gnome-disk-utility
-      pkgs.gnome-system-monitor
-    ]
-    ++ extensions;
-  };
+        pkgs.loupe
+        pkgs.showtime
+        pkgs.snapshot
+        pkgs.decibels
+        pkgs.gnome-weather
+        pkgs.gnome-calendar
+        pkgs.gnome-calculator
+        pkgs.gnome-disk-utility
+        pkgs.gnome-system-monitor
+      ]
+      ++ extensions;
+    }
+  );
 }

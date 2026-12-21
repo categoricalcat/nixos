@@ -11,8 +11,10 @@ let
   inherit (addrs.services.pinepods) domain port;
   podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
   patchedImage = "localhost/pinepods:patched";
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  ociRef = import ../../nix/sources/oci-ref.nix;
   containerfile = pkgs.writeText "pinepods.Containerfile" ''
-    FROM docker.io/madeofpendletonwool/pinepods:latest
+    FROM ${ociRef sources.pinepods.src}
     RUN apk upgrade --no-cache
   '';
 in
@@ -92,7 +94,7 @@ in
       # alpine variant of the same official major: drops the debian trixie
       # base that carried ~150 C+H (Trivy 2026-11). The existing PGDATA was
       # initdb'd under glibc — one-time dump/restore, not in-place reuse.
-      image = "docker.io/library/postgres:18-alpine";
+      image = ociRef sources.pinepods-postgres.src;
       user = "${toString config.users.users.pinepods-db.uid}:${toString config.users.groups.pinepods-db.gid}";
       extraOptions = [ "--network=pinepods_internal" ];
       environment = {
@@ -106,7 +108,7 @@ in
     };
 
     pinepods-valkey = {
-      image = "docker.io/valkey/valkey:8-alpine";
+      image = ociRef sources.pinepods-valkey.src;
       user = "${toString config.users.users.pinepods-valkey.uid}:${toString config.users.groups.pinepods-valkey.gid}";
       # Cache with no host volume; the image's /data stays owned by the
       # in-image valkey user, so persistence is off entirely.

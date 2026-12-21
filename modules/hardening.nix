@@ -16,7 +16,7 @@ let
       "SystemCallFilter"
       "ProcSubset"
     ];
-    why = "writes /persist/media, JITs, needs @chown, and reads non-pid /proc; upstream lidarr/readarr/prowlarr modules set none of the baseline (packages/arr/services.nix)";
+    why = "writes /persist/media, JITs, needs @chown, and reads non-pid /proc; upstream lidarr/readarr/prowlarr modules set none of the baseline (modules/arr/services.nix)";
     confine = false;
     confineWhy = "writes large /persist/media trees via upstream .NET runtime; outside Phase 3b custom-exposed scope";
   };
@@ -26,7 +26,7 @@ let
       "SystemCallFilter"
       "ProcSubset"
     ];
-    why = "Node.js JIT needs writable executable mappings, its fs layer uses @chown, and it reads non-pid /proc (packages/arr/reconcile.nix, packages/arr/seerr.nix, modules/services/ai/sillytavern/default.nix)";
+    why = "Node.js JIT needs writable executable mappings, its fs layer uses @chown, and it reads non-pid /proc (modules/arr/reconcile.nix, modules/arr/seerr.nix, modules/services/ai/sillytavern/default.nix)";
     confine = false;
     confineWhy = "internal loopback Arr automation / upstream seerr; outside Phase 3b custom-exposed scope";
   };
@@ -70,7 +70,7 @@ let
       "RestrictAddressFamilies"
       "SystemCallFilter"
     ];
-    why = "manages default/probe routes, conntrack flushes, TCP socket destroys, and raw ICMP probes via AF_NETLINK + CAP_NET_ADMIN/CAP_NET_RAW (ambient as well as bounding), and iputils ping calls capset to drop capabilities (packages/gateway-failover/default.nix)";
+    why = "manages default/probe routes, conntrack flushes, TCP socket destroys, and raw ICMP probes via AF_NETLINK + CAP_NET_ADMIN/CAP_NET_RAW (ambient as well as bounding), and iputils ping calls capset to drop capabilities (modules/gateway-failover/default.nix)";
     confine = false;
     confineWhy = "mutates host netns routes, conntrack, and networkd lease state";
   };
@@ -212,6 +212,8 @@ in
         confineWhy = "one-shot HuggingFace weight downloader writing CacheDirectory; outside Phase 3b scope";
       };
     };
+
+    yixiaoqing = { };
   };
 
   # Long-running upstream units the completeness contract accepts without our
@@ -308,6 +310,29 @@ in
       tailscaled = reason.tailscale;
       tuned = "upstream tuned";
       tuned-ppd = "upstream tuned-ppd";
+      wpa_supplicant = "upstream wpa_supplicant";
+    };
+    yixiaoqing = {
+      NetworkManager = "upstream NetworkManager";
+      NetworkManager-dispatcher = "upstream NetworkManager dispatcher";
+      accounts-daemon = "upstream accountsservice";
+      bluetooth = "upstream bluez";
+      chronyd = reason.chrony;
+      docker = "upstream docker daemon; container namespaces and a real /dev";
+      inherit (reason) fstrim;
+      greetd = "upstream greetd";
+      lastlog2-import = reason.lastlog;
+      inherit (reason) nscd;
+      reload-systemd-vconsole-setup = reason.vconsole;
+      inherit (reason) sshd;
+      tailscaled = reason.tailscale;
+      thermald = "upstream thermald";
+      thinkfan = "upstream thinkfan";
+      thinkfan-sleep = "upstream thinkfan sleep helper";
+      thinkfan-wakeup = "upstream thinkfan wakeup helper";
+      tlp = "upstream TLP";
+      tlp-pd = "upstream tlp-pd";
+      tlp-sleep = "upstream tlp-sleep";
       wpa_supplicant = "upstream wpa_supplicant";
     };
   };

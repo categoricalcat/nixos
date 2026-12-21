@@ -93,9 +93,14 @@ no SSH host-key fallback.
 
 ## Install Encrypted Payloads
 
-The repo copy `secrets/secrets.yaml` is the source of truth. On each switch,
-`setup-sops` refreshes `/persist/keys/sops/secrets.yaml` when the content
-differs.
+Gang cipher hosts (`yifuwuqi`, `yirukou`, `yitaishi`) treat the repo copy
+`secrets/secrets.yaml` as the source of truth. On each switch, `setup-sops`
+refreshes `/persist/keys/sops/secrets.yaml` when the content differs.
+
+`yixiaoqing` decrypts a locally minted ciphertext. The repo file is never
+copied onto it (`secrets/keys.nix` `gangCipherHosts`; `secrets/scripts/sync-secrets.sh`).
+Copying the gang file onto `yixiaoqing` breaks the next activation.
+`yichuang` holds no sops secrets.
 
 Do not place private keys in the repo. The repo keeps examples, Nix wiring, and
 public key metadata only.

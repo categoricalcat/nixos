@@ -37,13 +37,15 @@ let
 
   # The machine paths ride each host's mTLS ingress; no exporter or Loki port
   # is ever dialled directly.
-  ingressAddress = host: "${host.network.lan.ipv4.host}:${toString host.services.ingress.port}";
+  ingressHost = host: host.network.lan.ipv4.host or host.network.tailscale.ipv4.host;
+  ingressAddress = host: "${ingressHost host}:${toString host.services.ingress.port}";
 in
 {
   inherit
     getCentralHost
     hostRelabelConfig
     ingressAddress
+    ingressHost
     mkCentralHostAssertion
     mkWantsAfter
     resolveHosts

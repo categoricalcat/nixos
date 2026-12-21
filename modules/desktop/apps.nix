@@ -70,10 +70,8 @@ in
     obs-studio-plugins.obs-vkcapture
     feishin
     jellyflix
-    # jellyfin-tui
     jellytui
     constrict
-    # nextcloud-client
   ];
 
   services.udev.packages = [

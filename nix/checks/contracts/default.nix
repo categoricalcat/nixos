@@ -56,7 +56,10 @@ let
       ingress.vhostNaming
       networking.edgeNoTcp
       gang.deploySshPort
-      networking.resolverPath
+      gang.cdRegistry
+    ]
+    ++ networking.resolverPath
+    ++ [
       networking.listenerExposure
     ];
 in

@@ -14,7 +14,7 @@ json=$(mktemp --suffix=-seenix.json)
 trap 'rm -f "$json"' EXIT
 nix path-info -r --json --json-format 1 "$target" >"$json"
 
-site=$(nix build --no-link --print-out-paths "github:fzakaria/seenix#site")
+site=$(nix build --no-link --print-out-paths "github:fzakaria/seenix/${SEENIX_REV:?runtimeEnv injection missing}#site")
 url="http://127.0.0.1:8138/?json=/closure.json"
 echo "Serving seenix for $host on $url"
 if command -v xdg-open >/dev/null 2>&1; then

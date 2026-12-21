@@ -1,7 +1,13 @@
 {
   config,
+  pkgs,
   ...
 }:
+
+let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  ociRef = import ../../nix/sources/oci-ref.nix;
+in
 
 {
 
@@ -16,7 +22,7 @@
 
   virtualisation.oci-containers.containers.playit-agent = {
     autoStart = true;
-    image = "ghcr.io/playit-cloud/playit-agent:latest";
+    image = ociRef sources.playit-agent.src;
     user = "${toString config.users.users.playit.uid}:${toString config.users.groups.playit.gid}";
     extraOptions = [
       "--pull=newer"

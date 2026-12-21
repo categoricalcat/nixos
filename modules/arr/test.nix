@@ -104,8 +104,8 @@ in
 
       yi.services.arr = {
         enable = true;
-        package = lib.mkIf (arrPackage != null) arrPackage;
-        systemdHardening = (import ../../modules/hardening.nix).baseline;
+        package = arrPackage;
+        systemdHardening = (import ../hardening.nix).baseline;
         services = {
           radarr.port = ports.radarr;
           sonarr.port = ports.sonarr;

@@ -52,53 +52,53 @@ in
       };
     };
 
-    users.users.adguardhome = {
-      extraGroups = [ "nginx" ];
-      isSystemUser = true;
-      group = "nginx";
-    };
+    systemd = {
+      tmpfiles.rules = [
+        "d /var/lib/goaccess 0755 nginx nginx -"
+      ]
+      ++ lib.optionals (config.security.acme.certs ? ${baseDomain}) [
+        "d /var/lib/acme/${baseDomain} 0750 acme nginx -"
+      ];
 
-    systemd.tmpfiles.rules = [
-      "d /var/lib/goaccess 0755 nginx nginx -"
-    ]
-    ++ lib.optionals (config.security.acme.certs ? ${baseDomain}) [
-      "d /var/lib/acme/${baseDomain} 0750 acme nginx -"
-    ];
-
-    systemd.services = {
-      nginx.serviceConfig = {
-        # identity would drop host-netns CAP_NET_BIND_SERVICE, and lowering
-        # ip_unprivileged_port_start to 80 would open those ports to every
-        # local user. false keeps the capability and the mtls group.
-        PrivateUsers = lib.mkForce false;
-        BindReadOnlyPaths = [
-          "/var/lib/acme/${baseDomain}"
-          "/var/lib/goaccess"
-        ];
-      };
-      "acme-${baseDomain}" = {
-        # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
-        # via Wants= on every boot, stalling boot for ~80s in serialized lego
-        # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
-        # Wants= while ExecStartPost still triggers initial issuance on a fresh
-        # host. Existing certs, including SAN changes, renew via the daily
-        # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
-        wants = lib.mkForce [ "acme-setup.service" ];
-        serviceConfig.ExecStartPost = lib.mkAfter [
-          "+${
-            lib.getExe (
-              pkgs.writeShellApplication {
-                name = "acme-bootstrap-${baseDomain}";
-                runtimeInputs = [ pkgs.systemd ];
-                text = ''
-                  if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${baseDomain}/acme-success"} ]; then
-                    systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${baseDomain}.service"}
-                  fi
-                '';
-              }
-            )
-          }"
-        ];
+      services = {
+        # Live yirukou 2026-12-21: adguardhome.service is DynamicUser=yes,
+        # User=adguardhome, SupplementaryGroups empty. ACME material is
+        # root:nginx 0750, so the runtime unit joins nginx here.
+        adguardhome.serviceConfig.SupplementaryGroups = [ "nginx" ];
+        nginx.serviceConfig = {
+          # identity would drop host-netns CAP_NET_BIND_SERVICE, and lowering
+          # ip_unprivileged_port_start to 80 would open those ports to every
+          # local user. false keeps the capability and the mtls group.
+          PrivateUsers = lib.mkForce false;
+          BindReadOnlyPaths = [
+            "/var/lib/acme/${baseDomain}"
+            "/var/lib/goaccess"
+          ];
+        };
+        "acme-${baseDomain}" = {
+          # Upstream security.acme unconditionally pulls acme-order-renew-<cert>
+          # via Wants= on every boot, stalling boot for ~80s in serialized lego
+          # retries if WAN DHCP is not ready yet. mkForce drops the boot-time
+          # Wants= while ExecStartPost still triggers initial issuance on a fresh
+          # host. Existing certs, including SAN changes, renew via the daily
+          # acme-renew-<cert>.timer or `systemctl start acme-order-renew-<cert>`.
+          wants = lib.mkForce [ "acme-setup.service" ];
+          serviceConfig.ExecStartPost = lib.mkAfter [
+            "+${
+              lib.getExe (
+                pkgs.writeShellApplication {
+                  name = "acme-bootstrap-${baseDomain}";
+                  runtimeInputs = [ pkgs.systemd ];
+                  text = ''
+                    if [ ! -e ${lib.escapeShellArg "/var/lib/acme/${baseDomain}/acme-success"} ]; then
+                      systemctl start --no-block ${lib.escapeShellArg "acme-order-renew-${baseDomain}.service"}
+                    fi
+                  '';
+                }
+              )
+            }"
+          ];
+        };
       };
     };
 

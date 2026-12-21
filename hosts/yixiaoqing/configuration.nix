@@ -3,7 +3,6 @@
   inputs,
   lib,
   global,
-  allAddresses,
   ...
 }:
 
@@ -24,30 +23,13 @@ let
 in
 {
   imports = [
+    ../../modules/profiles/laptop.nix
     ./boot.nix
     ./hardware.nix
     ./power.nix
     ./networking.nix
-    ../../secrets/sops.nix
-    ../../users/users.nix
-    ../../packages/dev-certs/module.nix
-    ../../modules/fonts.nix
-    ../../modules/common.nix
-    ../../modules/gaming.nix
-    ../../modules/locale.nix
-    ../../modules/desktop.nix
-    ../../modules/packages
-    ../../modules/boot-common.nix
-    ../../modules/nix-settings.nix
-    ../../modules/services/tlp.nix
-    ../../modules/networking/ipv6.nix
-    ../../modules/services/ssh
-    ../../modules/distributed-builds.nix
-    ../../modules/services/lan-mouse.nix
-    ../../modules/services/tailscale.nix
-    ../../modules/services/tpm-fido2.nix
-    ../../modules/services/nfs/client.nix
-    # ../../modules/services/power-profiles-daemon.nix
+    ./services.nix
+    ./storage.nix
   ];
 
   system.stateVersion = global.version;
@@ -78,12 +60,6 @@ in
     rocmSupport = false;
   };
 
-  # distributedBuilds = {
-  #   enable = true;
-  #   role = "client";
-  # };
-
-  services.fprintd.enable = true;
   environment.systemPackages = [ pkgs.gnome-control-center ];
   security = {
     # Disabled so Chrome defaults to QR-code (caBLE/hybrid) passkeys: tpm-fido
@@ -138,24 +114,4 @@ in
     "vm.page-cluster" = 0;
   };
 
-  services.lan-mouse.settings = {
-    left = {
-      hostname = "${allAddresses.hosts.yitaishi.hostName}.${allAddresses.hosts.yitaishi.network.vpn.domain}";
-      activate_on_startup = true;
-      ips = [ allAddresses.hosts.yitaishi.network.vpn.ipv4.host ];
-    };
-    authorized_fingerprints = {
-      # "yitaishi-fingerprint" = "yitaishi";
-    };
-  };
-
-  yi.tailscale = {
-    routingMode = "client";
-    exitNodeHost = allAddresses.hosts.yirukou.network.tailscale.ipv4.host;
-    ssh = true;
-  };
-
-  virtualisation.docker = {
-    enable = true;
-  };
 }

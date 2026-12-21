@@ -40,10 +40,15 @@ in
       nix-path = [ "/etc/nix/inputs" ];
       allowed-users = [ "root" ] ++ builtins.attrNames config.users.users;
       auto-optimise-store = true;
-      trusted-users = lib.mkAfter [
-        "root"
-        "nix-builder"
-      ];
+      trusted-users = lib.mkAfter (
+        [
+          "root"
+          "nix-builder"
+        ]
+        ++ lib.optional (
+          config.users.users ? github-runner && config.services.github-runners != { }
+        ) "github-runner"
+      );
       experimental-features = [
         "nix-command"
         "flakes"

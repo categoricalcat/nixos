@@ -72,7 +72,7 @@ ______________________________________________________________________
 Both WAN interfaces acquire IPv4 through DHCPv4 with `UseRoutes = false`.
 Each default route has exactly one owner: networkd installs the fallback's
 (`UseGateway = true`, metric 200) and restores it with every lease, while
-`wan-monitor` from `packages/gateway-failover/default.nix` owns the
+`wan-monitor` from `modules/gateway-failover/default.nix` owns the
 primary's (metric 100).
 Both set `DHCP = "ipv4"`, `IPv6AcceptRA = "no"`, and
 `LinkLocalAddressing = "no"`, so neither uplink carries IPv6 at all. Failover
@@ -83,7 +83,7 @@ depends on no uplink.
 - **Target Probing**: Pings internet targets (`216.239.35.0`, `200.160.0.8`) via explicit `/32` host routes through the primary gateway, which is read from the DHCP lease.
 - **Failover Action**: Four straight ticks without a reply, or the primary losing its address or lease, withdraw the primary default route and leave the fallback's in force. Two straight ticks with a reply restore it.
 - **Conntrack Flush**: `conntrack -F` executes only when the primary default route is installed or withdrawn.
-- **Regression Test**: `packages/gateway-failover/test.nix` (flake check `gateway-failover`) boots these uplink units against two fake upstreams and replays soft failures, carrier flaps, reboots and restarts.
+- **Regression Test**: `modules/gateway-failover/test.nix` (flake check `gateway-failover`) boots these uplink units against two fake upstreams and replays soft failures, carrier flaps, reboots and restarts.
 
 ______________________________________________________________________
 
@@ -149,7 +149,7 @@ ______________________________________________________________________
 - `hosts/yirukou/networking/wans.nix`
 - `hosts/yirukou/networking/firewall.nix`
 - `hosts/yirukou/networking/sysctl.nix`
-- `packages/gateway-failover/default.nix`
+- `modules/gateway-failover/default.nix`
 - `modules/networking/sinkhole.nix`
 - `modules/networking/ipv6.nix`
 - `modules/addresses.nix`

@@ -12,6 +12,8 @@ let
   nixosKeys = lib.attrNames self.nixosConfigurations;
   # ci/deploy.sh reads one shared SSH port, so assert uniformity here.
   deployPorts = lib.map (h: addresses.hosts.${h}.ssh.listenPort) registryDeployable;
+  cdWorkflow = builtins.readFile ../../../.forgejo/workflows/cd.yml;
+  cdHostInputs = lib.filter (h: lib.hasInfix "\n      ${h}:" cdWorkflow) registryDeployable;
 in
 {
   baseline = lib.mapAttrsToList (
@@ -124,4 +126,8 @@ in
   deploySshPort = contract "deploy-ssh-port" "flake" (
     deployPorts != [ ] && lib.all (p: p == builtins.head deployPorts) deployPorts
   ) "deployable hosts must share one ssh.listenPort: ${toString deployPorts}";
+
+  cdRegistry = contract "cd-registry" "flake" (
+    cdHostInputs == registryDeployable
+  ) "cd.yml host inputs ${toString cdHostInputs} != deployable hosts ${toString registryDeployable}";
 }

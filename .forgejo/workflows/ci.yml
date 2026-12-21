@@ -6,6 +6,8 @@ run-name: "CI: ${{ github.event.head_commit.message || github.ref_name }} (@${{ 
 on:
   push:
     branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 
 concurrency:

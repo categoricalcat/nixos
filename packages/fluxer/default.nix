@@ -1,18 +1,21 @@
 {
   lib,
   stdenv,
+  pkgs,
   makeDesktopItem,
   copyDesktopItems,
   bash,
-  coreutils,
-  curl,
-  jq,
   appimage-run,
 }:
 
+let
+  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  inherit (sources.fluxer) version;
+  appimage = sources.fluxer.src;
+in
 stdenv.mkDerivation {
   pname = "fluxer";
-  version = "latest";
+  inherit version;
 
   strictDeps = true;
 
@@ -75,14 +78,13 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out/bin $out/share/icons/hicolor/1024x1024/apps
+    mkdir -p $out/bin $out/share/icons/hicolor/1024x1024/apps $out/share/fluxer
+
+    install -m 0755 ${appimage} $out/share/fluxer/Fluxer.AppImage
 
     substitute ${./fluxer-launcher.sh} $out/bin/fluxer \
-      --subst-var-by system ${stdenv.hostPlatform.system} \
-      --subst-var-by curl ${lib.getExe curl} \
-      --subst-var-by coreutils ${coreutils}/bin \
-      --subst-var-by jq ${lib.getExe jq} \
-      --subst-var-by appimageRun ${lib.getExe appimage-run}
+      --subst-var-by appimageRun ${lib.getExe appimage-run} \
+      --subst-var-by pinnedAppImage $out/share/fluxer/Fluxer.AppImage
     chmod +x $out/bin/fluxer
 
     cp ${./fluxer.png} $out/share/icons/hicolor/1024x1024/apps/fluxer.png
@@ -103,9 +105,6 @@ stdenv.mkDerivation {
       lib.licenses.cc-by-sa-40
     ];
     mainProgram = "fluxer";
-    platforms = [
-      "x86_64-linux"
-      "aarch64-linux"
-    ];
+    platforms = [ "x86_64-linux" ];
   };
 }

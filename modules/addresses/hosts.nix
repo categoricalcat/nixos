@@ -63,7 +63,7 @@ let
   };
 
   # Off-net addresses each failover host pings to judge its primary uplink
-  # (packages/gateway-failover/default.nix).
+  # (modules/gateway-failover/default.nix).
   failoverPingTargets = [
     "216.239.35.0"
     "200.160.0.8"

@@ -11,7 +11,7 @@ drop_to_none="${AUTO_MAINTENANCE_DROP_TO_NONE:-/run/wrappers/bin/drop-to-none}"
 agent_cmd="${AUTO_MAINTENANCE_AGENT:-auto-maintenance-dsh}"
 # Forgejo CI and the GitHub push mirror's runner execute these as nix-builder,
 # outside the Nix sandbox, as soon as the bot branch is pushed.
-protected_paths='^(\.forgejo|\.gitea|\.github|ci|nix/scripts)/'
+protected_paths='^(\.forgejo|\.gitea|\.github|ci|nix)(/|$)|^flake\.nix$'
 
 forgejo_token="${AUTO_MAINTENANCE_TOKEN:?AUTO_MAINTENANCE_TOKEN is empty}"
 unset AUTO_MAINTENANCE_TOKEN
@@ -142,6 +142,10 @@ $(tail -n 200 <<<"$log")
     echo "auto-maintenance: agent repair failed; worktree changes before abort:" >&2
     git --work-tree="$work" status --short >&2 || true
     git --work-tree="$work" diff -- ':!flake.lock' >&2 || true
+    exit 1
+  fi
+  if ! log="$(verify 2>&1 | tee >(cat >&2))"; then
+    echo "auto-maintenance: verification still failed after agent repair" >&2
     exit 1
   fi
 fi

@@ -3,7 +3,7 @@
 # a dead uplink in production. Each has to converge without anyone touching a
 # cable.
 let
-  allAddresses = import ../../modules/addresses.nix;
+  allAddresses = import ../addresses.nix;
   inherit (allAddresses.hosts) yifuwuqi yirukou;
 
   prom = "${allAddresses.monitoring.nodeTextfileDir}/gateway_failover.prom";
@@ -45,7 +45,7 @@ in
   defaults =
     { pkgs, ... }:
     {
-      _module.args.systemdHardening = (import ../../modules/hardening.nix).baseline;
+      _module.args.systemdHardening = (import ../hardening.nix).baseline;
       networking = {
         useNetworkd = true;
         useDHCP = false;

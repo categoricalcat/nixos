@@ -21,8 +21,8 @@ in
 {
   services.github-runners."nixos" = {
     enable = true;
-    user = "nix-builder";
-    group = "nogroup";
+    user = "github-runner";
+    group = "github-runner";
     url = "https://github.com/${repo}";
     tokenFile = config.sops.secrets."tokens/github-runner-nixos".path;
     replace = true;
@@ -58,7 +58,7 @@ in
 
   sops.secrets."tokens/github-runner-nixos" = {
     mode = "0640";
-    owner = "nix-builder";
-    group = "nogroup";
+    owner = "github-runner";
+    group = "github-runner";
   };
 }

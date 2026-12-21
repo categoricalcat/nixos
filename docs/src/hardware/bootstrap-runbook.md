@@ -151,27 +151,20 @@ ______________________________________________________________________
 
 ## 4. Step 3: Registering Keys & Addresses
 
-Open `secrets/keys.nix` on your workstation, paste the generated machine block,
-and add the hostname to the `keyed` list:
+Public keys live in the committed store `secrets/keys/<host>/`. `secrets/keys.nix`
+reads those files through `pub`; do not paste key strings into `keys.nix`.
 
-```nix
-# secrets/keys.nix
-<hostname> = {
-  host = {
-    ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...";
-    age = "age1...";
-  };
-  yi.ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...";
-  ai.ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...";
-  allow = {
-    root = rootAdmins;
-    yi = [ ];
-    ai = aiAgent;
-  };
-};
-```
+1. Run `nix run .#secrets -- <hostname>` as root so the minted pubs land in
+   `secrets/keys/`.
+1. Add the hostname to `keyed` in `secrets/keys.nix` and set `allow` policy.
+   Host identity uses the PQ pubs (`sshPq`, `agePq`) plus the classical `age`
+   recipient the tree still reads.
+1. Open `modules/addresses/hosts.nix` and add the host's networking parameters
+   (IPs, `mkSsh` listen addresses, `mkNixBuild` specs). `yichuang` stays out of
+   that registry.
 
-Open `modules/addresses/hosts.nix` and add the host's networking parameters (IPs, `mkSsh` listen addresses, `mkNixBuild` specs).
+Ciphertext: gang hosts receive `secrets/secrets.yaml`. `yixiaoqing` keeps a
+locally minted file under `/persist/keys/sops/secrets.yaml`.
 
 ______________________________________________________________________
 

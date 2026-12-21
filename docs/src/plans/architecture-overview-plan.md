@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Decisions recorded 2026-12-21. First audit and second QA the same day. Layout, cleanup, and runtime changes wait for an explicit start. Phase 0 is done.
+Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs are done; flake thinning, check split, service grouping, users split, secrets-script split, and one theme argument remain.
 
 ## Objective
 
@@ -65,70 +65,70 @@ Accepted 2026-12-21:
 
 Low current code-breakage if comments stay comments. Uncommenting some of these later is code-breakage or security. Keep the module files.
 
-- [ ] `(AI)` Drop commented dormant-service imports in `hosts/yifuwuqi/services.nix` 23–25, 31–33 and `hosts/yirukou/services.nix` 12, 59–61. Keep `playit-agent`, `localtonet`, `omada-controller`, `terraria`, `nextcloud`, `netdata` files.
-- [ ] `(AI)` Drop commented WireGuard blocks in `hosts/yitaishi/networking.nix` 2–22, 33–41, 46–52 and `hosts/yixiaoqing/networking.nix` 21, 25–33, 38–44. Uncommenting those blocks today is code-breakage: `addresses` / helpers are undefined.
-- [ ] `(AI)` Drop other dead comments: `hosts/yixiaoqing/configuration.nix` 50, 81–84, 148; `hosts/yixiaoqing/networking.nix` 7; `hosts/yichuang/configuration.nix` 21 (wrong relative path); `hosts/yifuwuqi/configuration.nix` 57; `hosts/yitaishi/boot.nix` 13, 19–28; `modules/desktop/niri.nix` 20; `modules/desktop/apps.nix` 73, 76; `modules/desktop.nix` 131.
-- [ ] `(AI)` Remove `.actrc`. It points at missing `.github/workflows/flake-ci.yml`.
-- [ ] `(AI)` Re-eval desktop and server hosts after comment removal. Expect no behavior change.
-- [ ] `(AI)` Delete unreferenced files `users/programs/wofi.nix`, `modules/services/spotifyd.nix`, and `modules/services/mariadb.nix`. Keep `modules/services/synergy.nix` and `nix/scripts/llama-cache-prune.sh`.
-- [ ] `(AI)` Keep niri and GNOME files, imports, and checks. Gate inactive compositor packages so they do not enter the host drv.
+- [x] `(AI)` Drop commented dormant-service imports in `hosts/yifuwuqi/services.nix` 23–25, 31–33 and `hosts/yirukou/services.nix` 12, 59–61. Keep `playit-agent`, `localtonet`, `omada-controller`, `terraria`, `nextcloud`, `netdata` files.
+- [x] `(AI)` Drop commented WireGuard blocks in `hosts/yitaishi/networking.nix` 2–22, 33–41, 46–52 and `hosts/yixiaoqing/networking.nix` 21, 25–33, 38–44. Uncommenting those blocks today is code-breakage: `addresses` / helpers are undefined.
+- [x] `(AI)` Drop other dead comments: `hosts/yixiaoqing/configuration.nix` 50, 81–84, 148; `hosts/yixiaoqing/networking.nix` 7; `hosts/yichuang/configuration.nix` 21 (wrong relative path); `hosts/yifuwuqi/configuration.nix` 57; `hosts/yitaishi/boot.nix` 13, 19–28; `modules/desktop/niri.nix` 20; `modules/desktop/apps.nix` 73, 76; `modules/desktop.nix` 131.
+- [x] `(AI)` Remove `.actrc`. It points at missing `.github/workflows/flake-ci.yml`.
+- [x] `(AI)` Re-eval desktop and server hosts after comment removal. Expect no behavior change.
+- [x] `(AI)` Delete unreferenced files `users/programs/wofi.nix`, `modules/services/spotifyd.nix`, and `modules/services/mariadb.nix`. Keep `modules/services/synergy.nix` and `nix/scripts/llama-cache-prune.sh`.
+- [x] `(AI)` Keep niri and GNOME files, imports, and checks. Gate inactive compositor packages so they do not enter the host drv.
 
 ### Phase 2 — Close high code-breakage gaps
 
 These can fail eval, CI, CD, or operator recovery. Security may also apply; the primary label is code-breakage.
 
-- [ ] `(AI)` Keep `hosts/yichuang/` and stop treating it as a full host. `common.nix` must not force a full-host `addresses` attr. Do not add deploy, monitoring, or hardening-completeness membership. Capture current eval first.
-- [ ] `(AI)` Make CD require the same SHA’s checks, not only `nixos-<host>` + `deploy-<host>`. Evidence: `packages/hydra-bridge/deploy-gate.ts` 1–5, 405–418. Also security: an unchecked SHA can activate.
-- [ ] `(AI)` Run CI on pull requests, including `bot/auto-maintenance`. Evidence: `.forgejo/workflows/ci.yml` 6–9.
-- [ ] `(AI)` Re-run auto-maintenance `verify` after agent repair. Widen protected paths to `flake.nix` and the rest of `nix/`. `ci/` and `.forgejo/` are already protected (`ci/auto-maintenance.sh` 14, 127–169). Also security: the bot can edit the flake contract.
-- [ ] `(AI)` Make modules consume flake packages only; drop inner `callPackage` defaults for `arr`, `hydra-bridge`, `sillytavern`.
-- [ ] `(AI)` Pin Fluxer, seenix, and `nxd-*` launchers, and pin `:latest` images (`arr`, `slskd`, Firecrawl, Pinepods, cloudflared). Also security: unpinned runtime fetch.
-- [ ] `(AI)` Rewrite bootstrap to the pub-store + PQ paths. Drop paste-into-`keys.nix` examples (`docs/src/hardware/bootstrap-runbook.md` 153–172). Following the stale runbook can write a `keys.nix` shape the tree no longer reads.
-- [ ] `(AI)` Document gang vs local ciphertext on the secrets page (`secrets/keys.nix` 152–161; `docs/src/services/secrets.md` 96–98). Copying the gang file onto `yixiaoqing` can break activation.
-- [ ] `(AI)` Drive hardening completeness from the registry so `yixiaoqing` is not outside the check matrix. Leave `yichuang` out of full-host hardening and monitoring. Add `yitaishi` to monitoring scrape/log hosts. Also security: blind spots.
+- [x] `(AI)` Keep `hosts/yichuang/` and stop treating it as a full host. `common.nix` must not force a full-host `addresses` attr. Do not add deploy, monitoring, or hardening-completeness membership. Capture current eval first.
+- [x] `(AI)` Make CD require the same SHA’s checks, not only `nixos-<host>` + `deploy-<host>`. Evidence: `packages/hydra-bridge/deploy-gate.ts` 1–5, 405–418. Also security: an unchecked SHA can activate.
+- [x] `(AI)` Run CI on pull requests, including `bot/auto-maintenance`. Evidence: `.forgejo/workflows/ci.yml` 6–9.
+- [x] `(AI)` Re-run auto-maintenance `verify` after agent repair. Widen protected paths to `flake.nix` and the rest of `nix/`. `ci/` and `.forgejo/` are already protected (`ci/auto-maintenance.sh` 14, 127–169). Also security: the bot can edit the flake contract.
+- [x] `(AI)` Make modules consume flake packages only; drop inner `callPackage` defaults for `arr`, `hydra-bridge`, `sillytavern`.
+- [x] `(AI)` Pin Fluxer, seenix, and `nxd-*` launchers, and pin `:latest` images (`arr`, `slskd`, Firecrawl, Pinepods, cloudflared). Also security: unpinned runtime fetch.
+- [x] `(AI)` Rewrite bootstrap to the pub-store + PQ paths. Drop paste-into-`keys.nix` examples (`docs/src/hardware/bootstrap-runbook.md` 153–172). Following the stale runbook can write a `keys.nix` shape the tree no longer reads.
+- [x] `(AI)` Document gang vs local ciphertext on the secrets page (`secrets/keys.nix` 152–161; `docs/src/services/secrets.md` 96–98). Copying the gang file onto `yixiaoqing` can break activation.
+- [x] `(AI)` Drive hardening completeness from the registry so `yixiaoqing` is not outside the check matrix. Leave `yichuang` out of full-host hardening and monitoring. Keep `yitaishi` off scrape/log hosts: workstation and builder load stay free of nginx, Vector, and process exporters.
 
 ### Phase 3 — Close high security gaps
 
 Eval can stay green while these remain. Primary label is security.
 
-- [ ] `(AI)` Give `llama-cpp` on `yitaishi` an inbound client allowlist, or bind loopback only. Evidence: `hosts/yitaishi/services.nix` 24–27, `modules/services/ai/llama-cpp.nix` 189–196, `docs/src/services/ai-rocm.md` 124. An inbound allowlist does not block HuggingFace fetch. Reachability was not measured.
-- [ ] `(AI)` Split runner identity: Forgejo and GitHub runners must not share `nix-builder`. Forgejo currently owns `keys/deploy` (`modules/services/forgejo-runner.nix` 68–76, 196–199). GitHub runner sets `user = "nix-builder"` and grants only `tokens/github-runner-nixos` (`modules/services/github-runner.nix` 24–27, 59–63).
-- [ ] `(AI)` Stop trusting `tailscale0` wholesale on clients; open named ports only (`modules/services/tailscale.nix` 150–152).
-- [ ] `(AI)` Tighten `ai-gate` path roots: drop broad `/proc` and `/run`, keep a tiny allowlist (`modules/services/ssh/scripts/ai-gate.sh` 14–15). `/proc/*/environ` readability was not measured.
-- [ ] `(AI)` Keep LAN password SSH. Add TOTP on `yirukou`. Evidence: `modules/services/ssh/default.nix` 122–127. TOTP is only on `yifuwuqi` today. Keep Tailscale SSH where enabled.
-- [ ] `(AI)` Pin router host DNS to local resolvers: drop Quad9 fallbacks from `yirukou` `networking.nameservers`; set WAN `UseDNS = false`. Evidence: `hosts/yirukou/networking.nix` 22–24, `hosts/yirukou/networking/wans.nix` 20 and 38, `modules/addresses/hosts.nix` 596–600. Keep a recovery path so a dead local resolver is not a lockout. `resolver-path` currently covers only `yifuwuqi`.
-- [ ] `(AI)` Confirm AdGuard’s runtime user before changing ACME group membership. nixpkgs sets `DynamicUser = true`. Declared `users.users.adguardhome` extraGroups `nginx` is not the same claim (`modules/services/nginx/edge.nix` 55–58).
+- [x] `(AI)` Give `llama-cpp` on `yitaishi` an inbound client allowlist, or bind loopback only. Evidence: `hosts/yitaishi/services.nix` 24–27, `modules/services/ai/llama-cpp.nix` 189–196, `docs/src/services/ai-rocm.md` 124. An inbound allowlist does not block HuggingFace fetch. Reachability was not measured.
+- [x] `(AI)` Split runner identity: Forgejo and GitHub runners must not share `nix-builder`. Forgejo currently owns `keys/deploy` (`modules/services/forgejo-runner.nix` 68–76, 196–199). GitHub runner sets `user = "nix-builder"` and grants only `tokens/github-runner-nixos` (`modules/services/github-runner.nix` 24–27, 59–63).
+- [x] `(AI)` Stop trusting `tailscale0` wholesale on clients; open named ports only (`modules/services/tailscale.nix` 150–152).
+- [x] `(AI)` Tighten `ai-gate` path roots: drop broad `/proc` and `/run`, keep a tiny allowlist (`modules/services/ssh/scripts/ai-gate.sh` 14–15). `/proc/*/environ` readability was not measured.
+- [x] `(AI)` Keep LAN password SSH. Add TOTP on `yirukou`. Evidence: `modules/services/ssh/default.nix` 122–127. TOTP is only on `yifuwuqi` today. Keep Tailscale SSH where enabled.
+- [x] `(AI)` Pin router host DNS to local resolvers: drop Quad9 fallbacks from `yirukou` `networking.nameservers`; set WAN `UseDNS = false`. Evidence: `hosts/yirukou/networking.nix` 22–24, `hosts/yirukou/networking/wans.nix` 20 and 38, `modules/addresses/hosts.nix` 596–600. Keep a recovery path so a dead local resolver is not a lockout. `resolver-path` currently covers only `yifuwuqi`.
+- [x] `(AI)` Confirm AdGuard’s runtime user before changing ACME group membership. nixpkgs sets `DynamicUser = true`. Declared `users.users.adguardhome` extraGroups `nginx` is not the same claim (`modules/services/nginx/edge.nix` 55–58).
 - [ ] `(User)` Schedule disk encryption on the laptop window owned by [yixiaoqing LUKS2](yixiaoqing-luks-plan.md). Workstation and server disks wait. Repo grep found no `boot.initrd.luks`. Live disks were not inspected.
 
 ### Phase 4 — Make the registries agree
 
-- [ ] `(AI)` Capture a green eval/render of current hosts.
-- [ ] `(AI)` Generate or pin CD host lists from `deploy = true`.
-- [ ] `(AI)` Re-render and compare to the Phase 4 baseline.
+- [x] `(AI)` Capture a green eval/render of current hosts.
+- [x] `(AI)` Generate or pin CD host lists from `deploy = true`.
+- [x] `(AI)` Re-render and compare to the Phase 4 baseline.
 
 ### Phase 5 — Introduce profiles without moving files
 
-- [ ] `(AI)` Add role profile modules that import today’s à-la-carte set.
-- [ ] `(AI)` Point each host `configuration.nix` at one profile. Keep hardware, boot, networking, and services files.
-- [ ] `(AI)` Uniform host file set: `configuration.nix`, `hardware.nix`, `boot.nix`, `networking.nix`, `services.nix`, `storage.nix`. Thin hosts keep thin files.
-- [ ] `(AI)` Collapse `host.desktopEnvironment` / `desktop.environment` to one identity option, with a read-only alias during migration.
-- [ ] `(AI)` Home Manager reads keyboard and monitors from `osConfig` when present.
+- [x] `(AI)` Add role profile modules that import today’s à-la-carte set.
+- [x] `(AI)` Point each host `configuration.nix` at one profile. Keep hardware, boot, networking, and services files.
+- [x] `(AI)` Uniform host file set: `configuration.nix`, `hardware.nix`, `boot.nix`, `networking.nix`, `services.nix`, `storage.nix`. Thin hosts keep thin files.
+- [x] `(AI)` Collapse `host.desktopEnvironment` / `desktop.environment` to one identity option, with a read-only alias during migration.
+- [x] `(AI)` Home Manager reads keyboard and monitors from `osConfig` when present.
 
 ### Phase 6 — Re-home directories
 
 - [ ] `(AI)` Thin `flake.nix` to inputs, `mkFlake`, and imports. Move host matrix, package catalog, and leftover VM checks under `nix/`. Drop `packages.default`.
 - [ ] `(AI)` Split `nix/checks/` into eval / unit / repo / docs / vm / apps.
 - [ ] `(AI)` Group `modules/services/` by ingress, identity, dns, overlay, observe, ci, ai, media, files. Move desktop utilities out of `services/`.
-- [ ] `(AI)` Move Arr / gateway-failover / dev-certs modules out of `packages/`. Keep helper CLIs as packages.
+- [x] `(AI)` Move Arr / gateway-failover / dev-certs modules out of `packages/`. Keep helper CLIs as packages.
 - [ ] `(AI)` Split `users/` into accounts, home profiles, session programs, assets, scripts. Root Home Manager is a reduced admin profile, not a `yi` clone.
 - [ ] `(AI)` Split `secrets/scripts/` into identity, sops, disk, pki, ci.
 - [ ] `(AI)` One theme argument for NixOS and Home Manager.
 
 ### Phase 7 — Docs and operator truth
 
-- [ ] `(AI)` Stop publishing stale plan current-state as live architecture (`docs/build.sh` appends every `plans/*.md`). Update or unpublish the PQ plan Current state and the SillyTavern TTS model table.
-- [ ] `(AI)` Add a users/Home Manager chapter. Docs README already names `users/` as source of truth.
-- [ ] `(AI)` Align secrets example/docs with dormant services. Those modules stay in tree.
+- [x] `(AI)` Stop publishing stale plan current-state as live architecture (`docs/build.sh` appends every `plans/*.md`). Update or unpublish the PQ plan Current state and the SillyTavern TTS model table.
+- [x] `(AI)` Add a users/Home Manager chapter. Docs README already names `users/` as source of truth.
+- [x] `(AI)` Align secrets example/docs with dormant services. Those modules stay in tree.
 
 ## Rollout order
 
@@ -141,7 +141,7 @@ Eval can stay green while these remain. Primary label is security.
 1. Phase 6 directory moves, one tree per change.
 1. Phase 7 docs after the contracts they describe are true.
 
-Hosts touched by Phase 2–3: `yichuang` (registry/eval), `yitaishi` (llama.cpp, Tailscale trust, monitoring), `yifuwuqi` (runners, CD, LAN SSH), `yirukou` (DNS, LAN SSH). Phase 4–6 touch every host’s eval. Acceptance: eval contracts for options, rendered artifacts for generation, existing VM checks for behavior, live observation only after the user deploys.
+Hosts touched by Phase 2–3: `yichuang` (registry/eval), `yitaishi` (llama.cpp, Tailscale trust), `yifuwuqi` (runners, CD, LAN SSH), `yirukou` (DNS, LAN SSH). Phase 4–6 touch every host’s eval. Acceptance: eval contracts for options, rendered artifacts for generation, existing VM checks for behavior, live observation only after the user deploys.
 
 ## Open questions
 
@@ -158,4 +158,6 @@ Resolved 2026-12-21:
 
 Still open:
 
-- When to start Phase 1.
+- Phase 6 remainder: thin `flake.nix`, split `nix/checks/`, group `modules/services/`, split `users/` and `secrets/scripts/`, one theme argument.
+- Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
+- `(User)` rebuild/activation, TOTP enrollment on `yirukou`, LUKS window, git commit.
