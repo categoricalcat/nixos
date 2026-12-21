@@ -593,10 +593,11 @@ in
           yirukouLanIpv4
           yifuwuqiLanIpv4
         ];
+        # dns-recovery's lockout fallback. IPv4 only: yirukou-edge drops WAN
+        # IPv6 output.
         fallbackServers = [
-          "${builtins.elemAt sharedDnsUpstreams.quad9 5}:53"
-          "${builtins.elemAt sharedDnsUpstreams.quad9 6}:53"
-          "[${builtins.elemAt sharedDnsUpstreams.quad9 7}]:53"
+          (builtins.elemAt sharedDnsUpstreams.quad9 5)
+          (builtins.elemAt sharedDnsUpstreams.quad9 6)
         ];
       }
       // sharedDnsUpstreams;

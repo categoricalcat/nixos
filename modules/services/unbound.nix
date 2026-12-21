@@ -23,6 +23,11 @@
   services.unbound = {
     enable = true;
 
+    # Upstream's default lists 127.0.0.1/::1 as system nameservers, assuming
+    # Unbound owns :53. It listens on 5335 behind AdGuard, and resolv.conf
+    # cannot name a port.
+    resolveLocalQueries = false;
+
     # nixpkgs builds the cachedb/redis module only when withRedis is set.
     package = pkgs.unbound-with-systemd.override { withRedis = true; };
 

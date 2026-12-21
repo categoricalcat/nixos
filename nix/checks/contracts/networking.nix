@@ -101,22 +101,22 @@
         let
           edge = self.nixosConfigurations.yirukou.config;
           badLeaseLinks = leaseDnsLinks edge;
-          recoveryScript = (edge.systemd.services.dns-recovery or { }).script or "";
+          recovery = edge.systemd.services.dns-recovery or { };
         in
         contractIssues "resolver-path" "yirukou" (
-          lib.optional (
-            edge.networking.nameservers == [ ]
-            || lib.any (
-              ns: !(lib.elem ns addresses.hosts.yirukou.dns.systemNameservers)
-            ) edge.networking.nameservers
-          ) "yirukou nameservers must be the local stub only: ${toString edge.networking.nameservers}"
+          lib.optional (!edge.services.resolved.enable) "yirukou must keep systemd-resolved enabled"
+          ++ lib.optional (
+            edge.networking.nameservers != addresses.hosts.yirukou.dns.systemNameservers
+          ) "yirukou nameservers must match local stub list exactly: ${toString edge.networking.nameservers}"
           ++ lib.optional (badLeaseLinks != [ ]) "DHCP links accept the lease DNS: ${toString badLeaseLinks}"
+          # The yirukou-dns-recovery VM check exercises the unit; these pin that it
+          # is scheduled and that it can write nothing beyond resolved's drop-ins.
           ++ lib.optional (
-            !(edge.systemd.services ? dns-recovery) || !(edge.systemd.timers ? dns-recovery)
-          ) "dns-recovery service and timer must both exist so a dead local resolver self-heals"
+            !lib.elem "timers.target" (edge.systemd.timers.dns-recovery.wantedBy or [ ])
+          ) "dns-recovery.timer must be wanted by timers.target so a dead local resolver self-heals"
           ++ lib.optional (
-            !lib.hasInfix "resolvconf" recoveryScript || lib.hasInfix ">> /etc/resolv.conf" recoveryScript
-          ) "dns-recovery must manage fallbacks through openresolv, never raw append to /etc/resolv.conf"
+            (recovery.serviceConfig.ReadWritePaths or null) != [ "/run/systemd/resolved.conf.d" ]
+          ) "dns-recovery.service must exist and write only /run/systemd/resolved.conf.d"
         )
       )
     ];

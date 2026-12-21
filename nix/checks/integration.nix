@@ -45,6 +45,92 @@
           }
         );
 
+        # Runs hosts/yirukou/networking/dns-recovery.nix against systemd-resolved
+        # configured as on yirukou, with a stub standing in for AdGuard (:53) and
+        # Unbound (its loopback listener).
+        yirukou-dns-recovery =
+          let
+            allAddresses = import ../../modules/addresses.nix;
+            edge = self.nixosConfigurations.yirukou.config;
+            unboundPort = toString edge.services.unbound.settings.server.port;
+          in
+          pkgs.testers.runNixOSTest {
+            name = "yirukou-dns-recovery";
+            nodes.router = {
+              imports = [ ../../hosts/yirukou/networking/dns-recovery.nix ];
+              _module.args = {
+                inherit allAddresses;
+                addresses = allAddresses.hosts.yirukou;
+                systemdHardening = (import ../../modules/hardening.nix).baseline;
+              };
+              services = {
+                resolved = { inherit (edge.services.resolved) enable settings; };
+                unbound.settings.server.port = edge.services.unbound.settings.server.port;
+              };
+            };
+            testScript = ''
+              LOCAL = ["::1", "127.0.0.1"]
+              FALLBACK = ["9.9.9.9", "149.112.112.112"]
+              DROPIN = "/run/systemd/resolved.conf.d/99-dns-recovery.conf"
+
+              def nameservers():
+                  return [
+                      line.split()[1]
+                      for line in router.succeed("cat /etc/resolv.conf").splitlines()
+                      if line.startswith("nameserver ")
+                  ]
+
+              def check(expected):
+                  # reset-failed also clears the start-rate counter; the timer
+                  # runs once a minute, this test starts the unit seven times.
+                  router.succeed("systemctl reset-failed dns-recovery.service")
+                  router.succeed("systemctl start dns-recovery.service")
+                  router.succeed(f"test {'-e' if expected == FALLBACK else '! -e'} {DROPIN}")
+                  assert nameservers() == expected, nameservers()
+
+              router.wait_for_unit("systemd-resolved.service")
+              router.wait_for_unit("dns-recovery.timer")
+              # Manual runs below must not race a timer-triggered one.
+              router.succeed("systemctl stop dns-recovery.timer")
+              assert nameservers() == LOCAL, nameservers()
+
+              # Nothing answers locally; a second run is a no-op.
+              check(FALLBACK)
+              check(FALLBACK)
+
+              # /tmp/servfail-<port> makes that listener answer SERVFAIL, which dig
+              # still reports with exit status 0.
+              router.succeed(
+                  """${lib.getExe pkgs.python3} - <<'PY' >/tmp/stub.log 2>&1 &
+              import os, select, socket, struct
+              listeners = {}
+              for port in (53, ${unboundPort}):
+                  s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                  s.bind(("127.0.0.1", port))
+                  listeners[s] = port
+              open("/tmp/stub-ready", "w").close()
+              while True:
+                  for s in select.select(list(listeners), [], [])[0]:
+                      query, peer = s.recvfrom(512)
+                      rcode = 2 if os.path.exists(f"/tmp/servfail-{listeners[s]}") else 0
+                      s.sendto(query[:2] + struct.pack("!H", 0x8400 | rcode) + query[4:], peer)
+              PY"""
+              )
+              router.wait_for_file("/tmp/stub-ready")
+              check(LOCAL)
+              check(LOCAL)
+
+              # Unbound failing while AdGuard still answers from its rewrite table.
+              router.succeed("touch /tmp/servfail-${unboundPort}")
+              check(FALLBACK)
+              router.succeed("rm /tmp/servfail-${unboundPort}")
+              check(LOCAL)
+
+              router.succeed("touch /tmp/servfail-53")
+              check(FALLBACK)
+            '';
+          };
+
         # VM test (impermanence plan, Decision 8): boots the yirukou
         # tmpfs-root + /persist layout with its initrd-critical binds and
         # reboots twice, proving mount ordering, canary persistence, modes

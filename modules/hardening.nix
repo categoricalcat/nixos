@@ -198,7 +198,7 @@ in
     yirukou = {
       dns-recovery = {
         confine = false;
-        confineWhy = "updates /etc/resolv.conf and /run/resolvconf via openresolv during local resolver outages";
+        confineWhy = "manages /run/systemd/resolved.conf.d/99-dns-recovery.conf and reloads systemd-resolved during local resolver outages";
       };
       goaccess.confine = true;
       prometheus-adguard-exporter.confine = true;
