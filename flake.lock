@@ -152,11 +152,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797847906,
-        "narHash": "sha256-lXlkimy3wix4CHwO+NG9C1/pDxWfxr7/VW0T2MJH0Ho=",
+        "lastModified": 1797865311,
+        "narHash": "sha256-qSrIU3QffKhU1CXhHFBKtSTxpWbjlF8AT/bbu2CZ3bo=",
         "owner": "AvengeMedia",
         "repo": "DankMaterialShell",
-        "rev": "a798854751d6d6bafed08d9170773e8cabfdb220",
+        "rev": "561c6e2dad273f7ff378e990e0388d8dfca955a7",
         "type": "github"
       },
       "original": {
@@ -486,11 +486,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1797774781,
-        "narHash": "sha256-NVM0Q9lDpRPsT+XrKWGMcDbxLaxtixefMrGPk6xVndc=",
+        "lastModified": 1797865948,
+        "narHash": "sha256-X0CzC8sftnF5pwgLH990YYrIULrinNxq8RsQp4njluc=",
         "owner": "nix-community",
         "repo": "lanzaboote",
-        "rev": "0600f629bf7ab7443b78f9bef39060cc8de61ce5",
+        "rev": "179fc89d11a1b794bab9f73f183a8d0587b6bf56",
         "type": "github"
       },
       "original": {
@@ -626,11 +626,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797853115,
-        "narHash": "sha256-lnYCNbGAosiLcIzOlqUe7AhwVJ6KYQQ/3qG5rFw1jeI=",
+        "lastModified": 1797865145,
+        "narHash": "sha256-BilYVImDwKlDN0AtHnHbVMkyqgbW2Zzz45amhriWzV8=",
         "owner": "niri-wm",
         "repo": "niri",
-        "rev": "f40fc5c9a478ef152de3000d48d84c47c807452d",
+        "rev": "e94de1414e75f4940aa8b2faf99573c44081efd7",
         "type": "github"
       },
       "original": {
