@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs are done; flake thinning, check split, service grouping, users split, secrets-script split, and one theme argument remain.
+Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs and the `flake.nix` thinning are done; the `core.fileMode` fix, check split, service grouping, users split, secrets-script split, and one theme argument remain.
 
 ## Objective
 
@@ -116,7 +116,8 @@ Eval can stay green while these remain. Primary label is security.
 
 ### Phase 6 — Re-home directories
 
-- [ ] `(AI)` Thin `flake.nix` to inputs, `mkFlake`, and imports. Move host matrix, package catalog, and leftover VM checks under `nix/`. Drop `packages.default`.
+- [ ] `(User)` Track file modes before any script moves: `git config core.fileMode true`, then commit the 16 modes that drifted while it was off. With it off, git records every moved or new path as `100644`, and local evals of `.` differ from CI's (`ci/auto-maintenance.sh` and four other scripts are `100644` in Git; `LICENSE` and ten `.nix` files are `100755`).
+- [x] `(AI)` Thin `flake.nix` to inputs, `mkFlake`, and imports. Move host matrix, package catalog, and leftover VM checks under `nix/`. Drop `packages.default`. Hosts and `yijia` live in `nix/hosts.nix`, the package catalog and module exports in `nix/packages.nix`, the VM checks in `nix/checks/integration.nix`. `packages.default` was already gone. Every host toplevel is identical with the `self` registry pin neutralized.
 - [ ] `(AI)` Split `nix/checks/` into eval / unit / repo / docs / vm / apps.
 - [ ] `(AI)` Group `modules/services/` by ingress, identity, dns, overlay, observe, ci, ai, media, files. Move desktop utilities out of `services/`.
 - [x] `(AI)` Move Arr / gateway-failover / dev-certs modules out of `packages/`. Keep helper CLIs as packages.
@@ -158,6 +159,6 @@ Resolved 2026-12-21:
 
 Still open:
 
-- Phase 6 remainder: thin `flake.nix`, split `nix/checks/`, group `modules/services/`, split `users/` and `secrets/scripts/`, one theme argument.
+- Phase 6 remainder: `core.fileMode` fix, split `nix/checks/`, group `modules/services/`, split `users/` and `secrets/scripts/`, one theme argument.
 - Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
 - `(User)` rebuild/activation, TOTP enrollment on `yirukou`, LUKS window, git commit.

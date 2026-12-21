@@ -45,6 +45,18 @@
           }
         );
 
+        gateway-failover = pkgs.testers.runNixOSTest ../../modules/gateway-failover/test.nix;
+        dr-recovery = pkgs.testers.runNixOSTest (
+          import ../../secrets/test.nix { sopsNix = inputs.sops-nix; }
+        );
+        arr-vm = pkgs.testers.runNixOSTest (
+          import ../../modules/arr/test.nix {
+            sopsNix = inputs.sops-nix;
+            arrPackage = config.packages.arr;
+            torrentIndexerPackage = config.packages.torrent-indexer;
+          }
+        );
+
         # Runs hosts/yirukou/networking/dns-recovery.nix against systemd-resolved
         # configured as on yirukou, with a stub standing in for AdGuard (:53) and
         # Unbound (its loopback listener).

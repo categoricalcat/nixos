@@ -16,7 +16,7 @@ programs, assets, and helper scripts.
 | `yi`               | `users/home/yijia.nix` | Interactive user on hosts that import Home Manager |
 | `root`             | `users/home/root.nix`  | Reduced admin profile, not a `yi` clone            |
 | `workd`            | `users/home/workd.nix` | Isolated work user when `host.workd` is true       |
-| standalone `yijia` | `users/home/yijia.nix` | Darwin/homeConfigurations entry from `flake.nix`   |
+| standalone `yijia` | `users/home/yijia.nix` | Darwin/homeConfigurations entry in `nix/hosts.nix` |
 
 `modules/home-manager.nix` wires those profiles. Keyboard and monitors come
 from `osConfig.desktop` when the NixOS host declares them.
