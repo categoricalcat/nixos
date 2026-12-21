@@ -137,6 +137,19 @@ let
               builder = "/bin/sh";
               args = [ "-c" "echo ok > $out" ];
             };
+            hydraBridgePkg = derivation {
+              name = "hydra-bridge-${tag}";
+              system = "x86_64-linux";
+              PATH = "/sandbox-bin";
+              builder = "/bin/sh";
+              args = [
+                "-c"
+                (lines [
+                  "mkdir -p $out/bin"
+                  "ln -s /run/booted-system/sw/bin/hydra-bridge $out/bin/hydra-bridge"
+                ])
+              ];
+            };
             sysYifuwuqi = mkSystem "yifuwuqi";
             sysYitaishi = mkSystem "yitaishi";
             sysYixiaoqing = mkSystem "yixiaoqing";
@@ -168,8 +181,10 @@ let
                 yixiaoqing = mkNode "192.168.1.3" brokenWrapper;
               };
             };
+            packages.x86_64-linux.hydra-bridge = hydraBridgePkg;
             hydraJobs = {
               contracts = contractsCheck;
+              package-hydra-bridge = hydraBridgePkg;
               nixos-yifuwuqi = sysYifuwuqi;
               nixos-yitaishi = sysYitaishi;
               nixos-yixiaoqing = sysYixiaoqing;
@@ -437,6 +452,7 @@ in
         ).strip()
         for job, want in (
             ("contracts", 0),
+            ("package-hydra-bridge", 0),
             ("nixos-yifuwuqi", 0),
             ("nixos-yitaishi", 0),
             ("nixos-yixiaoqing", 0),

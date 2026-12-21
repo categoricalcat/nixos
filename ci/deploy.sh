@@ -151,7 +151,7 @@ hydra_nix_opts() {
 }
 
 # Resolve one per-run result keyed by repository, revision, and host via
-# hydra-bridge resolve-cd (separating fetching from the pure decision).
+# the signed, CI-built hydra-bridge package for HEAD (builds disabled).
 resolve_targets() {
   local sha status
   sha=$(git rev-parse HEAD 2>/dev/null || true)
@@ -182,7 +182,7 @@ resolve_targets() {
     exit 1
   fi
 
-  local list_nix="" t expected_file checks_file hosts_csv sys_json wrp_json
+  local list_nix="" t expected_file checks_file hosts_csv sys_json wrp_json hydra_bridge_out
   for t in "${targets[@]}"; do
     list_nix+="\"$t\" "
   done
@@ -196,7 +196,9 @@ resolve_targets() {
     IFS=,
     printf '%s' "${targets[*]}"
   )
-  hydra-bridge resolve-cd \
+  hydra_nix_opts
+  hydra_bridge_out=$(nix build --no-link --print-out-paths "${HYDRA_NIX_OPTS[@]}" .#hydra-bridge)
+  "$hydra_bridge_out/bin/hydra-bridge" resolve-cd \
     --hydra-url "$HYDRA_INTERNAL_URL" \
     --cache-url "$NIX_CACHE_INTERNAL_URL" \
     "${key_args[@]}" \
