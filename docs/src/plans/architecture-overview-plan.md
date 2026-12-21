@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Implementation in progress 2026-12-21. Phase 6 service grouping is in the worktree, not deployed. `6c1b021` is live on `yifuwuqi`, `yirukou`, and `yitaishi`. LUKS window still open.
+Status: Implementation in progress 2026-12-21. Phase 6 service grouping (`f079cbf`) is pushed. Hydra eval 34 of that rev finished at 19:27:33 −03 with 61 succeeded jobs, including `nix-unit-tests`. Activated after that: `yitaishi` system-987 at 19:32:35, `yirukou` system-291 at 19:32:46, `yifuwuqi` system-1585 at 19:33:11. `yixiaoqing` SSH timed out. Staged `nix/sources/generated.{nix,json}` edits from 19:29:29 are not in `f079cbf`; live toplevels were not compared to a clean eval. LUKS window still open.
 
 ## Objective
 
@@ -161,6 +161,5 @@ Resolved 2026-12-21:
 
 Still open:
 
-- Phase 6 remainder: group `modules/services/`.
 - Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
-- `(User)` LUKS window. Commit `6c1b021` is pushed. Deploy of that SHA is live on `yifuwuqi`, `yirukou`, and `yitaishi` (system derivers match this checkout). `yirukou` PAM loads `pam_google_authenticator`; the user secret file was not inspected. `yixiaoqing` SSH timed out.
+- `(User)` LUKS window. `f079cbf` is the pushed Phase 6 SHA. `yirukou` PAM loads `pam_google_authenticator`; the user secret file was not inspected. `yixiaoqing` SSH timed out.

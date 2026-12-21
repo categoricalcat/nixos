@@ -54,8 +54,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e";
-      sha256 = "sha256-Ht3JmdpI2d/RLQYVYRnCyZQMlfxGyje4UWCAxr4q8h0=";
+      imageDigest = "sha256:5e47d1a719148fca8e4f4d81e54e8833ebf08fb6ceca078e8c8f1c6ec125f1f3";
+      sha256 = "sha256-bD7xrdxj80wL1WmvW0XH+/ghLHed3Xdq8N9XtMawtYg=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -106,10 +106,10 @@
   };
   fluxer = {
     pname = "fluxer";
-    version = "2026.1219.40327";
+    version = "2026.1221.210856";
     src = fetchurl {
-      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1219.40327/appimage";
-      sha256 = "sha256-/0U+t5iR0j08KxW6Aw9uZ1LoHj13bxxK16EZ1Z2xFSo=";
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1221.210856/appimage";
+      sha256 = "sha256-VfaZ9Urv5z5HC4zkFD7vcu0D6Vc2jbFfbfhrYrh2YG0=";
     };
   };
   free-midi-chords = {
@@ -309,13 +309,13 @@
   };
   soularr = {
     pname = "soularr";
-    version = "v1.2.3";
+    version = "v1.2.4";
     src = fetchFromGitHub {
       owner = "mrusse";
       repo = "soularr";
-      rev = "v1.2.3";
+      rev = "v1.2.4";
       fetchSubmodules = false;
-      sha256 = "sha256-2ipDV1oOlO06ZSjhhzyMRVdoGtdDtSo8ND3ijJqJTKg=";
+      sha256 = "sha256-jqM+6IbPIEg3ieMONSdrqm8wBb9c5yRKLxlQ2yrUpqs=";
     };
   };
   tpk_ar = {
