@@ -1,18 +1,19 @@
 { self, lib, ... }:
 let
-  addresses = import ../../modules/addresses.nix;
-  parseIdentity = import ../../modules/virtualisation/container-identity.nix { inherit lib; };
-  aiModels = import ../../modules/services/ai/models.nix { inherit lib; };
+  addresses = import ../../../modules/addresses.nix;
+  parseIdentity =
+    (import ../../../modules/virtualisation/container-identity.nix { inherit lib; }).parse;
+  aiModels = import ../../../modules/services/ai/models.nix { inherit lib; };
   inherit
     (
-      (import ../../nix/sources.nix {
+      (import ../../../nix/sources.nix {
         callPackage = _: _: { };
         inherit lib;
       })
     )
     ociRef
     ;
-  generatedSources = builtins.fromJSON (builtins.readFile ../../nix/sources/generated.json);
+  generatedSources = builtins.fromJSON (builtins.readFile ../../../nix/sources/generated.json);
   opencodeYifuwuqi = aiModels.opencodeModelsForHost "yifuwuqi";
   opencodeYitaishi = aiModels.opencodeModelsForHost "yitaishi";
   opencode =
@@ -171,12 +172,12 @@ let
         };
 
       testGeneratedNoFetchTarball = {
-        expr = !(lib.hasInfix "fetchTarball" (builtins.readFile ../../nix/sources/generated.nix));
+        expr = !(lib.hasInfix "fetchTarball" (builtins.readFile ../../../nix/sources/generated.nix));
         expected = true;
       };
       testGeneratedMatchesNvfetcherToml = {
         expr =
-          lib.attrNames (fromTOML (builtins.readFile ../../nix/nvfetcher.toml))
+          lib.attrNames (fromTOML (builtins.readFile ../../../nix/nvfetcher.toml))
           == lib.attrNames generatedSources;
         expected = true;
       };
@@ -187,7 +188,7 @@ let
       testUnmanagedHashesIgnoresManaged =
         let
           ruleLines = lib.splitString "\n" (
-            builtins.readFile ../../nix/ast-grep/rules/no-unmanaged-hashes.yml
+            builtins.readFile ../../../nix/ast-grep/rules/no-unmanaged-hashes.yml
           );
           ignoredPaths =
             (lib.foldl'
@@ -225,14 +226,14 @@ let
                 in
                 if lib.hasSuffix ".nix" rel then rel else "${rel}/default.nix";
             }
-          ) (lib.splitString "\n" (builtins.readFile ../../nix/update-pkgs.nix));
+          ) (lib.splitString "\n" (builtins.readFile ../../../nix/update-pkgs.nix));
           scriptTargetLines = lib.concatMap (
             line:
             let
               m = builtins.match "nix_update_targets=\\(([^)]+)\\)" line;
             in
             lib.optional (m != null) (builtins.head m)
-          ) (lib.splitString "\n" (builtins.readFile ../../packages/update-hashes/update-hashes.sh));
+          ) (lib.splitString "\n" (builtins.readFile ../../../packages/update-hashes/update-hashes.sh));
           scriptTargets =
             if lib.length scriptTargetLines == 1 then
               lib.splitString " " (builtins.head scriptTargetLines)
@@ -243,7 +244,7 @@ let
           expr =
             ignoredPaths != [ ]
             && lib.elem "nix/sources/generated.nix" ignoredPaths
-            && lib.all (p: builtins.pathExists (../.. + "/${p}")) ignoredPaths
+            && lib.all (p: builtins.pathExists (../../.. + "/${p}")) ignoredPaths
             &&
               lib.sort lib.lessThan (lib.remove "nix/sources/generated.nix" ignoredPaths)
               == lib.sort lib.lessThan (map (e: e.file) updatePkgsEntries)
@@ -252,7 +253,7 @@ let
         };
       testImageModelHfLfsHashes =
         let
-          hfLfs = builtins.fromJSON (builtins.readFile ../../nix/hf-lfs.json);
+          hfLfs = builtins.fromJSON (builtins.readFile ../../../nix/hf-lfs.json);
           modelKeys = lib.sort lib.lessThan (
             lib.concatMap (m: lib.mapAttrsToList (_: f: "${f.hfRepo}/${f.file}") m.files) (
               lib.attrValues aiModels.imageModels
@@ -273,7 +274,7 @@ let
             lib.filter (lib.hasPrefix "deploy-") (lib.attrNames self.hydraJobs)
           );
           syntheticJobs =
-            (import ../../nix/ci.nix {
+            (import ../../../nix/ci.nix {
               self = {
                 checks.x86_64-linux = { };
                 nixosConfigurations.yichuang.config.system.build.toplevel = "sys-yichuang";
@@ -311,7 +312,7 @@ let
           };
           evalResult =
             builtins.tryEval
-              (import ../../nix/ci.nix {
+              (import ../../../nix/ci.nix {
                 self = collidingSelf;
                 inherit lib;
               }).flake.hydraJobs;

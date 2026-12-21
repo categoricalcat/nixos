@@ -1,6 +1,5 @@
 # Shared docs builder: one definition consumed by the docs service
-# (docs/service.nix, live bind mount) and the CI check (nix/checks/docs.nix,
-# flake source).
+# (live bind mount) and the `docs` check (flake source).
 { pkgs }:
 pkgs.writeShellApplication {
   name = "build-gang-docs";

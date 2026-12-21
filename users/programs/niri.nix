@@ -5,6 +5,7 @@
   osConfig,
   options,
   inputs,
+  theme,
   ...
 }:
 
@@ -13,7 +14,7 @@ let
   monitors = config.desktop.monitors;
   hdr = config.desktop.hdr;
   kdl = inputs.niri.lib.kdl;
-  colors = import ../../modules/theme.nix;
+  colors = theme;
   themeAssets = import ../../modules/theme-assets.nix { inherit pkgs; };
   common = import ../../modules/desktop/scrolling.nix { inherit themeAssets; };
   mouse = config.desktop.mouse;

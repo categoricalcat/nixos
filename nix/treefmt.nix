@@ -149,7 +149,7 @@
               '';
             }
           );
-          # Same rules as nix/checks/repo.nix `ast-grep`; check-only, after the Nix fixers.
+          # Same rules as the `ast-grep` check; check-only, after the Nix fixers.
           ast-grep = {
             command = lib.getExe pkgs.ast-grep;
             options = [

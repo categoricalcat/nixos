@@ -61,7 +61,7 @@ resolves anything on its own behalf either: `eno1` carries `Domains = ~.` and
 the two DoT upstreams, while `enp4s0` runs `UseDNS = false`, `tailscale0` runs
 with `acceptDns = false`, and `FallbackDNS` is empty. Losing `eno1` therefore
 leaves that host with no resolver at all rather than a silent plaintext one;
-the `resolver-path` contract in `nix/checks/contracts/networking.nix` pins all three.
+the `resolver-path` contract pins all three.
 
 ### 1.1 AdGuard Home (The Edge Filter)
 
@@ -133,7 +133,7 @@ ______________________________________________________________________
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
-Every service hostname is its registry key (`<key>.aset.love`); the `vhost-naming` contract in `nix/checks/contracts/ingress.nix` rejects nicknames.
+Every service hostname is its registry key (`<key>.aset.love`); the [`vhost-naming`](../../../modules/services/nginx/contract.nix) contract rejects nicknames.
 
 A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 redirect listener) answers unmatched `Host` headers with `404 unknown host`. Without it, nginx falls back to the alphabetically-first vhost (`adguardhome.aset.love`) and unknown subdomains render the AdGuard UI.
 
@@ -159,7 +159,7 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 - Each gated location carries `auth_request /authelia-check;`. That internal location sends a body-less subrequest over the same mTLS hop to the `yifuwuqi` ingress with `Host: authelia.aset.love`, `X-Original-URL` and `X-Original-Method`, and Authelia's `/api/authz/auth-request` endpoint judges the session cookie. Client `Authorization` headers are dropped from the subrequest: they belong to the backend's protocol.
 - `2xx` proxies the request with `Remote-User` set to the Authelia user. `401` becomes a `302` to the `Location` Authelia returns: the portal, with the original URL encoded in `rd`. `403` stays `403`; unexpected auth responses and upstream failures fail closed with `500`.
 - One session cookie covers `aset.love`, so one login (password + TOTP; `access_control.default_policy = two_factor`) opens every gated host.
-- Exemptions and their reasons live on the registry records: `services.<name>.proxy.authExempt` holds the reason a browser login redirect cannot work for that service. The two DoH listeners (`:443` `/dns-query` and the DDR listener's exact `/dns-query`) are hand-written edge vhosts outside app registration, so the `auth-gate` contract in `nix/checks/contracts/ingress.nix` pins those two cases by hand. The contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
+- Exemptions and their reasons live on the registry records: `services.<name>.proxy.authExempt` holds the reason a browser login redirect cannot work for that service. The two DoH listeners (`:443` `/dns-query` and the DDR listener's exact `/dns-query`) are hand-written edge vhosts outside app registration, so the [`auth-gate`](../../../modules/services/nginx/contract.nix) contract pins those two cases by hand. The contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
 - The `yifuwuqi` ingress is not gated a second time: it admits only the `yirukou-client` certificate, so every browser request already crossed the gate.
 - Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate.
 - OpenCode cannot run without a password, so the ingress presents it: `opencode-ingress-credential.service` renders `proxy_set_header Authorization "Basic …"` from `passwords/opencode` into `/run/opencode-ingress-credential/`, which the opencode location includes by glob.

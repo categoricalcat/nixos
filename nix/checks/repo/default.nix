@@ -33,17 +33,17 @@
             nativeBuildInputs = [ pkgs.stylelint ];
           }
           ''
-            stylelint --config ${config} ${../../packages/zero-parades/src/web/style.css}
+            stylelint --config ${config} ${../../../packages/zero-parades/src/web/style.css}
             touch "$out"
           '';
 
       ast-grep =
         let
           src = lib.fileset.toSource {
-            root = ../../.;
+            root = ../../../.;
             fileset = lib.fileset.unions [
-              ../ast-grep
-              (lib.fileset.fileFilter (file: file.hasExt "nix") ../../.)
+              ../../ast-grep
+              (lib.fileset.fileFilter (file: file.hasExt "nix") ../../../.)
             ];
           };
         in

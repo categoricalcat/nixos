@@ -3,7 +3,7 @@ let
   keysFolder = "/persist/keys";
 
   # The committed key store: registration is installing .pub files under
-  # secrets/keys (secrets/scripts/register-keys.sh); Nix reads them as the
+  # secrets/keys (secrets/scripts/identity/register-keys.sh); Nix reads them as the
   # single source of truth. No literal key strings in this file. The
   # trailing newline is dropped so every value stays byte-identical to the
   # literals this replaced (authorized_keys, known_hosts and sops

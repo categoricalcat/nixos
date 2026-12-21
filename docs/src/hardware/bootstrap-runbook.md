@@ -46,7 +46,7 @@ ______________________________________________________________________
 
 ### 2.1 Standard Server / Laptop Layout (Ext4)
 
-`bootstrap-disk` (from the `secrets` package, `secrets/scripts/bootstrap-disk.sh`)
+`bootstrap-disk` (from the `secrets` package, `secrets/scripts/disk/bootstrap-disk.sh`)
 applies the standard layout: GPT with a 1 GiB ESP (`BOOT`), 32 GiB swap
 (`SWAP`), and an ext4 root (`ROOT`) carrying `boot/` and `persist/` inside it.
 It refuses any disk with a mounted filesystem in its topology — partitions and
@@ -60,7 +60,7 @@ nix shell .#secrets -c bootstrap-disk /dev/nvme0n1 /mnt   # explicit mountpoint
 
 The live ISO does not enable flakes: add
 `--extra-experimental-features 'nix-command flakes'` after `nix`. Offline,
-`bash secrets/scripts/bootstrap-disk.sh /dev/nvme0n1` runs the same script with
+`bash secrets/scripts/disk/bootstrap-disk.sh /dev/nvme0n1` runs the same script with
 the ISO's own tools.
 
 The disaster-recovery drill (`secrets/test.nix`, flake check `dr-recovery`)
@@ -226,7 +226,7 @@ ______________________________________________________________________
 
 ```bash
 # 1. Mint & ingest Hydra/Harmonia credentials (as root from repo root)
-bash secrets/scripts/ensure-hydra-keys.sh
+bash secrets/scripts/ci/ensure-hydra-keys.sh
 
 # 2. Verify coordinator, local builder, and Harmonia units
 systemctl status hydra-server hydra-evaluator hydra-queue-runner hydra-builder harmonia hydra-cache-sync.timer

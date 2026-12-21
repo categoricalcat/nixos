@@ -22,11 +22,26 @@
   util-linux,
 }:
 let
+  script = {
+    "ensure-host-key" = ./scripts/identity/ensure-host-key.sh;
+    "ensure-user-key" = ./scripts/identity/ensure-user-key.sh;
+    "derive-age-key" = ./scripts/identity/derive-age-key.sh;
+    "ensure-age-pq-key" = ./scripts/identity/ensure-age-pq-key.sh;
+    "ssh-pub-to-age" = ./scripts/identity/ssh-pub-to-age.sh;
+    "register-keys" = ./scripts/identity/register-keys.sh;
+    "ensure-ci-key" = ./scripts/ci/ensure-ci-key.sh;
+    "ensure-hydra-keys" = ./scripts/ci/ensure-hydra-keys.sh;
+    "sync-secrets" = ./scripts/sops/sync-secrets.sh;
+    "setup-sops" = ./scripts/sops/setup-sops.sh;
+    "bootstrap-disk" = ./scripts/disk/bootstrap-disk.sh;
+    "mtls-pki-generate" = ./scripts/pki/mtls-pki-generate.sh;
+    "mtls-pki-rotate" = ./scripts/pki/mtls-pki-rotate.sh;
+  };
   app =
     name: runtimeInputs:
     writeShellApplication {
       inherit name runtimeInputs;
-      text = builtins.readFile (./scripts + "/${name}.sh");
+      text = builtins.readFile script.${name};
     };
   # setup-sops chains these; test.nix runs the identity steps directly.
   baseInputs = [
@@ -56,7 +71,7 @@ let
     name: constants: runtimeInputs:
     writeShellApplication {
       inherit name runtimeInputs;
-      text = constants + builtins.readFile (./scripts + "/${name}.sh");
+      text = constants + builtins.readFile script.${name};
     };
   # CI deploy key: mint/rotate only on the forgejo-runner host — sops set
   # there must decrypt the gang ciphertext.
@@ -149,8 +164,8 @@ let
         MTLS_SSH_PORT="${mtlsSshPort}"
       ''
       + builtins.readFile ../packages/dev-certs/lib.sh
-      + builtins.readFile ./scripts/mtls-lib.sh
-      + builtins.readFile (./scripts + "/mtls-pki-${cmd}.sh");
+      + builtins.readFile ./scripts/pki/mtls-lib.sh
+      + builtins.readFile script.${"mtls-pki-${cmd}"};
     };
   # groupadd on the peer, openssh for the transport, gnutar for the stream.
   mtlsExtra = [

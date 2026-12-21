@@ -1,6 +1,6 @@
-{ lib, ... }:
+{ lib, theme, ... }:
 let
-  c = import ../../modules/colors.nix { };
+  c = import ../../modules/colors.nix { inherit theme; };
   keyModules = [
     # ── System ──
     {

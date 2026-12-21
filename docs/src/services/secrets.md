@@ -98,7 +98,7 @@ Gang cipher hosts (`yifuwuqi`, `yirukou`, `yitaishi`) treat the repo copy
 refreshes `/persist/keys/sops/secrets.yaml` when the content differs.
 
 `yixiaoqing` decrypts a locally minted ciphertext. The repo file is never
-copied onto it (`secrets/keys.nix` `gangCipherHosts`; `secrets/scripts/sync-secrets.sh`).
+copied onto it (`secrets/keys.nix` `gangCipherHosts`; `secrets/scripts/sops/sync-secrets.sh`).
 Copying the gang file onto `yixiaoqing` breaks the next activation.
 `yichuang` holds no sops secrets.
 
@@ -185,28 +185,28 @@ sops secrets/secrets.yaml
 Recipes (`openssl` is not on the default PATH; enter `nix shell nixpkgs#openssl`
 first):
 
-| SOPS key                                                         | Value format      | How to get it                                                                                                 |
-| ---------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `keys/nix-cache-signing`                                         | Nix signing key   | Generated via `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi` (writes `secrets/keys/nix-cache.pub`) |
-| `tokens/hydra-{builder,webhook,admin-password,trigger-password}` | raw token         | Generated via `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`                                       |
-| `tokens/forgejo-runner`                                          | raw token         | Forgejo UI: Site Administration -> Actions -> Runners -> Create new runner                                    |
-| `tokens/github-runner-nixos`                                     | raw token         | GitHub repo: Settings -> Actions -> Runners -> New self-hosted runner                                         |
-| `keys/deploy`                                                    | PEM string        | Generated via `nix run .#secrets` (or `-- --rotate`) on any configured host                                   |
-| `services/grafana/secret-key`                                    | random string     | Generate locally: `openssl rand -hex 32`. Keep stable; it encrypts Grafana DB secrets                         |
-| `cloudflare_api_token`                                           | env file          | Cloudflare API token with DNS edit for the ACME zone, stored as `CLOUDFLARE_DNS_API_TOKEN=<token>`            |
-| `tokens/cloudflared`                                             | raw token         | Cloudflare Zero Trust -> Networks -> Tunnels -> create/select tunnel -> copy tunnel token                     |
-| `tokens/playit-agent`                                            | env file          | playit.gg agent setup token, stored as the full env line expected by the container, e.g. `SECRET_KEY=...`     |
-| `tokens/localtonet-authtoken`                                    | raw token         | Localtonet dashboard auth token                                                                               |
-| `tokens/deepseek`                                                | raw API key       | DeepSeek console API key. OpenCode reads the file; `dsh.service` receives it as `DEEPSEEK_API_KEY`            |
-| `nix/access-tokens`                                              | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                 |
-| `passwords/nextcloud`                                            | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                       |
-| `passwords/opencode`                                             | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                |
-| `passwords/yi`                                                   | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`             |
-| `services/authelia/storage-encryption-key`                       | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP     |
-| `services/authelia/session-secret`                               | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                       |
-| `services/authelia/users/yi`                                     | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)      |
-| `services/proton/wireguard_private_key`                          | raw token         | ProtonVPN Dashboard -> Downloads -> WireGuard -> generate & copy `PrivateKey` from `.conf`                    |
-| `samba/credentials/yi`                                           | credentials file  | WebDAV (`dufs`) credentials (legacy key name): `username=...` and `password=...`                              |
+| SOPS key                                                         | Value format      | How to get it                                                                                                    |
+| ---------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `keys/nix-cache-signing`                                         | Nix signing key   | Generated via `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` (writes `secrets/keys/nix-cache.pub`) |
+| `tokens/hydra-{builder,webhook,admin-password,trigger-password}` | raw token         | Generated via `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`                                       |
+| `tokens/forgejo-runner`                                          | raw token         | Forgejo UI: Site Administration -> Actions -> Runners -> Create new runner                                       |
+| `tokens/github-runner-nixos`                                     | raw token         | GitHub repo: Settings -> Actions -> Runners -> New self-hosted runner                                            |
+| `keys/deploy`                                                    | PEM string        | Generated via `nix run .#secrets` (or `-- --rotate`) on any configured host                                      |
+| `services/grafana/secret-key`                                    | random string     | Generate locally: `openssl rand -hex 32`. Keep stable; it encrypts Grafana DB secrets                            |
+| `cloudflare_api_token`                                           | env file          | Cloudflare API token with DNS edit for the ACME zone, stored as `CLOUDFLARE_DNS_API_TOKEN=<token>`               |
+| `tokens/cloudflared`                                             | raw token         | Cloudflare Zero Trust -> Networks -> Tunnels -> create/select tunnel -> copy tunnel token                        |
+| `tokens/playit-agent`                                            | env file          | playit.gg agent setup token, stored as the full env line expected by the container, e.g. `SECRET_KEY=...`        |
+| `tokens/localtonet-authtoken`                                    | raw token         | Localtonet dashboard auth token                                                                                  |
+| `tokens/deepseek`                                                | raw API key       | DeepSeek console API key. OpenCode reads the file; `dsh.service` receives it as `DEEPSEEK_API_KEY`               |
+| `nix/access-tokens`                                              | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                    |
+| `passwords/nextcloud`                                            | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                          |
+| `passwords/opencode`                                             | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                   |
+| `passwords/yi`                                                   | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`                |
+| `services/authelia/storage-encryption-key`                       | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP        |
+| `services/authelia/session-secret`                               | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                          |
+| `services/authelia/users/yi`                                     | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)         |
+| `services/proton/wireguard_private_key`                          | raw token         | ProtonVPN Dashboard -> Downloads -> WireGuard -> generate & copy `PrivateKey` from `.conf`                       |
+| `samba/credentials/yi`                                           | credentials file  | WebDAV (`dufs`) credentials (legacy key name): `username=...` and `password=...`                                 |
 
 Tokens generated by external UIs may expire if unused. If first deploy was long
 after generation and a runner/tunnel fails registration, generate a fresh token
@@ -254,7 +254,7 @@ Hydra & Harmonia cache credentials (idempotent; preserves existing keys unless `
 
 ```bash
 # as root (su -) on yifuwuqi from /home/yi/the.files/nixos
-bash secrets/scripts/ensure-hydra-keys.sh
+bash secrets/scripts/ci/ensure-hydra-keys.sh
 ```
 
 Then sync `secrets/secrets.yaml` to `/persist/keys/sops/secrets.yaml` on `yitaishi` so remote `hydra-builder` receives `tokens/hydra-builder`.

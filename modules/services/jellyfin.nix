@@ -8,9 +8,10 @@
 
 let
   port = toString allAddresses.hosts.${config.networking.hostName}.services.jellyfin.port;
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 {
-  users.groups.media.gid = lib.mkDefault 330;
+  users.groups.media.gid = lib.mkDefault (pin 330);
 
   systemd.tmpfiles.rules = [
     "d /persist/media 2775 root media - -"

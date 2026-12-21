@@ -4,7 +4,7 @@
   ...
 }:
 let
-  addresses = import ../../modules/addresses.nix;
+  addresses = import ../modules/addresses.nix;
 
   # Exporter matrix for the generated monitoring fragment: which registry
   # exporter is enabled on which scrape host, with the evaluated port
@@ -38,7 +38,7 @@ let
   # Registry-derived mdbook fragments (docs/src/generated/), rendered by
   # docs/generate.nix. Committed fragments must match this derivation; the
   # docs-registry-sync check fails on drift.
-  docsFragments = import ../../docs/generate.nix {
+  docsFragments = import ./generate.nix {
     inherit lib addresses exporterMatrix;
   };
 in
@@ -58,12 +58,12 @@ in
         # A1: SUMMARY.md chapters (including plans) build cleanly via mdbook;
         # internal file/doc links are verified offline by `docs-links` below.
         docs = pkgs.runCommand "check-docs-build" { } ''
-          ${lib.getExe (import ../../docs/builder.nix { inherit pkgs; })} ${
+          ${lib.getExe (import ./builder.nix { inherit pkgs; })} ${
             lib.fileset.toSource {
-              root = ../../docs;
+              root = ./.;
               fileset = lib.fileset.unions [
-                ../../docs/book.toml
-                ../../docs/src
+                ./book.toml
+                ./src
               ];
             }
           } "$out"
@@ -89,7 +89,7 @@ in
         # Registry-derived doc fragments must match the committed tree:
         # render, then fail on any diff (fail-on-change, like treefmt).
         docs-registry-sync = pkgs.runCommand "check-docs-registry-sync" { } ''
-          diff -r ${docsFragmentsDrv} ${../../docs/src/generated}
+          diff -r ${docsFragmentsDrv} ${./src/generated}
           touch "$out"
         '';
       };

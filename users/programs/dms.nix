@@ -3,12 +3,13 @@
   pkgs,
   lib,
   config,
+  theme,
   ...
 }:
 
 let
   themeAssets = import ../../modules/theme-assets.nix { inherit inputs pkgs; };
-  yimokaTheme = import ./dms/theme.nix;
+  yimokaTheme = import ./dms/theme.nix { inherit theme; };
   dmsSettings = builtins.fromJSON (builtins.readFile ./dms/settings.json);
   inherit (fromTOML (builtins.readFile ./noctalia/config.toml)) nightlight;
   dmsNightMode = {

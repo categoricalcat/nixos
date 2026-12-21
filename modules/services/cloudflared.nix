@@ -9,12 +9,13 @@
 let
   network = addresses.containers.cloudflared.network;
   sources = pkgs.callPackage ../../nix/sources.nix { };
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 {
-  users.groups.cloudflared.gid = 332;
+  users.groups.cloudflared.gid = pin 332;
   users.users.cloudflared = {
     isSystemUser = true;
-    uid = 332;
+    uid = pin 332;
     group = "cloudflared";
   };
 

@@ -1,8 +1,8 @@
 # Colour helpers built on top of the base16 SSOT (theme.nix).
 # theme.nix stays pure so stylix can consume it raw as base16Scheme.
-_:
+{ theme }:
 let
-  base = import ./theme.nix;
+  base = theme;
 
   d = {
     "0" = 0;

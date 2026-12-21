@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the gang docs book: copy <src> to a tmpdir, append src/plans/*.md to
 # SUMMARY.md, run mdbook-mermaid + mdbook, rsync the book into <out>.
-# One script serves the docs service (live bind mount, docs/service.nix) and
-# the CI check (flake source, nix/checks/docs.nix), so every commit proves the
+# One script serves the docs service (live bind mount) and
+# the `docs` check (flake source), so every commit proves the
 # production build path.
 # usage: build.sh <src-dir> <out-dir>
 set -euo pipefail

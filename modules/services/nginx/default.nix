@@ -17,6 +17,7 @@
     ../mtls
     ./edge.nix
     ./local-ingress.nix
+    ./contract.nix
   ];
 
   options.yi.ingress.role = lib.mkOption {

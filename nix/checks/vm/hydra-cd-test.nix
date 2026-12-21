@@ -208,10 +208,10 @@ let
   cdFlakeRev2 = mkCdFlakeNix "rev2";
 
   ciScripts = lib.fileset.toSource {
-    root = ../../ci;
+    root = ../../../ci;
     fileset = lib.fileset.unions [
-      ../../ci/deploy.sh
-      ../../ci/lib.sh
+      ../../../ci/deploy.sh
+      ../../../ci/lib.sh
     ];
   };
 

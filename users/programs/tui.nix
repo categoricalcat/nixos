@@ -2,10 +2,11 @@
   pkgs,
   config,
   lib,
+  theme,
   ...
 }:
 let
-  colors = import ../../modules/theme.nix;
+  colors = theme;
   starshipToml =
     builtins.replaceStrings
       [

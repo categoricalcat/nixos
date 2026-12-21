@@ -34,11 +34,11 @@ SOPS secrets in `secrets/secrets.yaml`:
 
 | Secret                          | Purpose                                                                   | How to obtain                                                     |
 | ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `tokens/hydra-builder`          | Bearer token authenticating `hydra-builder` gRPC over Tailscale           | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
-| `tokens/hydra-webhook`          | Optional signed Gitea webhook secret in `hydra-webhook.conf`              | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
-| `tokens/hydra-admin-password`   | Password for Hydra `admin` user (`hydra-bootstrap-admin` / jobset sync)   | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
-| `tokens/hydra-trigger-password` | Password for least-privilege `forgejo-trigger` (`eval-jobset` only)       | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
-| `keys/nix-cache-signing`        | Ed25519 private signing key for `harmonia` (`secrets/keys/nix-cache.pub`) | `bash secrets/scripts/ensure-hydra-keys.sh` on `yifuwuqi`         |
+| `tokens/hydra-builder`          | Bearer token authenticating `hydra-builder` gRPC over Tailscale           | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
+| `tokens/hydra-webhook`          | Optional signed Gitea webhook secret in `hydra-webhook.conf`              | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
+| `tokens/hydra-admin-password`   | Password for Hydra `admin` user (`hydra-bootstrap-admin` / jobset sync)   | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
+| `tokens/hydra-trigger-password` | Password for least-privilege `forgejo-trigger` (`eval-jobset` only)       | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
+| `keys/nix-cache-signing`        | Ed25519 private signing key for `harmonia` (`secrets/keys/nix-cache.pub`) | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
 | `tokens/forgejo-runner`         | Forgejo runner registration token                                         | Forgejo Admin → Actions → Runners                                 |
 | `tokens/github-runner-nixos`    | Registers the self-hosted GitHub runner                                   | GitHub Repo Settings → Actions → Runners → New self-hosted runner |
 
@@ -53,7 +53,7 @@ GitHub Actions repository secrets:
 As `root` (`su -`) on `yifuwuqi` from `/home/yi/the.files/nixos`:
 
 ```bash
-bash secrets/scripts/ensure-hydra-keys.sh
+bash secrets/scripts/ci/ensure-hydra-keys.sh
 ```
 
 The script is idempotent (preserves existing keys unless `--rotate` is passed), writes only the public key to `secrets/keys/nix-cache.pub`, and syncs `/persist/keys/sops/secrets.yaml`. Copy `secrets/secrets.yaml` to `/persist/keys/sops/secrets.yaml` on `yitaishi` before enabling `yi.services.hydra.builder.enable = true`.

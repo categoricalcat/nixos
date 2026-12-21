@@ -17,6 +17,7 @@ in
     ./networking.nix
     ./services.nix
     ./storage.nix
+    ./oom.nix
   ];
 
   security.fido2.enable = true;

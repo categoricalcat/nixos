@@ -45,7 +45,7 @@ in
   defaults =
     { pkgs, ... }:
     {
-      _module.args.systemdHardening = (import ../hardening.nix).baseline;
+      _module.args.systemdHardening = (import ../hardening).baseline;
       networking = {
         useNetworkd = true;
         useDHCP = false;

@@ -12,6 +12,7 @@ let
     mediaGid
     containerVolumesDir
     ;
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
   inherit (cfg.services)
     gluetun
     qbittorrent
@@ -119,13 +120,13 @@ lib.mkIf cfg.enable {
     # downloads); the pinned number renders into the unit at evaluation time.
     users.qbittorrent = {
       isSystemUser = true;
-      inherit (qbittorrent) uid;
+      uid = pin qbittorrent.uid;
       group = "media";
     };
-    groups.flaresolverr.gid = flaresolverr.gid;
+    groups.flaresolverr.gid = pin flaresolverr.gid;
     users.flaresolverr = {
       isSystemUser = true;
-      inherit (flaresolverr) uid;
+      uid = pin flaresolverr.uid;
       group = "flaresolverr";
     };
   };

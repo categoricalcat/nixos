@@ -66,7 +66,7 @@ in
     autoRollback = true;
     confirmTimeout = 30;
     # Derived from the registry's per-host deploy flag; pinned by
-    # deploy-registry in nix/checks/contracts/gang.nix.
+    # the `deploy-registry` contract.
     nodes = lib.genAttrs (lib.attrNames (
       lib.filterAttrs (_: host: host.deploy) addresses.hosts
     )) mkNode;

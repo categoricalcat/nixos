@@ -1,5 +1,5 @@
 # Systemd hardening and confinement contracts:
-# - hardening-baseline: inventoried custom units satisfy modules/hardening.nix
+# - hardening-baseline: inventoried custom units satisfy the hardening
 #   baseline (or record exact non-stale minus/exempt exceptions).
 # - hardening-completeness: every enabled, non-template, non-oneshot/dbus unit
 #   (outside systemd-/podman-/docker-/nix-/acme-) pulled in by target deps or
@@ -16,10 +16,10 @@
   addresses,
   contract,
   contractIssues,
+  hardening,
   ...
 }:
 let
-  hardening = import ../../../modules/hardening.nix;
   inherit (hardening) baseline;
   baselineKeys = lib.attrNames baseline;
   registryHosts = lib.attrNames addresses.hosts;

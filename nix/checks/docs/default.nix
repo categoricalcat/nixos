@@ -1,0 +1,5 @@
+{
+  imports = [
+    ../../../docs/check.nix
+  ];
+}

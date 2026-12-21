@@ -23,8 +23,7 @@ let
   # the route settings: websockets defaults to true; upstreamLan fronts a
   # backend that cannot bind loopback (container-facing, or the app has no
   # bind option), everything else is loopback; authExempt holds the reason
-  # a browser login redirect cannot work for that service (the auth-gate
-  # contract in nix/checks/contracts/ingress.nix pins the two DoH cases by hand).
+  # a browser login redirect cannot work for that service.
 
   extraFor = spec: ''
     ${optionalString (spec ? bodySize) "client_max_body_size ${spec.bodySize};"}
@@ -49,9 +48,8 @@ let
   # the client's 302. The subrequest crosses the same mTLS hop as proxied
   # traffic, and its Host selects the Authelia vhost on the ingress: under any
   # other Host the ingress would ask the backend itself, and a single-page
-  # app's catch-all 200 would admit every request (the auth-gate contract in
-  # nix/checks/contracts/ingress.nix pins both). Client Authorization headers belong to the
-  # backend's protocol, so the gate judges the cookie alone.
+  # app's catch-all 200 would admit every request. Client Authorization headers
+  # belong to the backend's protocol, so the gate judges the cookie alone.
   mkAuthGate =
     { allAddresses }:
     let

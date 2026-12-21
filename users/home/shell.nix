@@ -2,6 +2,7 @@
   pkgs,
   lib,
   config,
+  theme,
   ...
 }:
 {
@@ -50,7 +51,7 @@
 
       autosuggestion = {
         enable = true;
-        highlight = "fg=#${(import ../../modules/theme.nix).base03}";
+        highlight = "fg=#${theme.base03}";
         strategy = [
           "history"
           "completion"

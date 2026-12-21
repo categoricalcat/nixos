@@ -6,7 +6,7 @@
 }:
 
 let
-  keys = import ../secrets/keys.nix;
+  keys = import ../../secrets/keys.nix;
   hostName = config.networking.hostName;
   hasForgejoRunner = config.services.forgejo-runner.instances != { };
 
@@ -174,7 +174,7 @@ in
         text = ''
           AI_SSH_KEY="${keys.paths.aiSshKey}"
         ''
-        + builtins.readFile ./scripts/ai-ssh.sh;
+        + builtins.readFile ../scripts/ai-ssh.sh;
       }
     );
 

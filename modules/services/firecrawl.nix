@@ -10,16 +10,16 @@ let
   firecrawlPort = allAddresses.hosts.${config.networking.hostName}.services.firecrawl.port;
   searxngPort = allAddresses.hosts.${config.networking.hostName}.services.searxng.port;
   sources = pkgs.callPackage ../../nix/sources.nix { };
+  inherit (import ../../modules/virtualisation/container-identity.nix { inherit lib; }) pin;
 
   # One account per container: each number is shared by the account and its
-  # own group, so podman renders `user` at eval time (policy: container
-  # accounts pin 330-399, one principal per ID; see nix/checks/contracts/gang.nix).
+  # own group, so podman renders `user` at eval time.
   containerAccounts = {
-    firecrawl-postgres = 334;
-    firecrawl-rabbitmq = 335;
-    firecrawl-redis = 336;
-    firecrawl-playwright = 337;
-    firecrawl = 343;
+    firecrawl-postgres = pin 334;
+    firecrawl-rabbitmq = pin 335;
+    firecrawl-redis = pin 336;
+    firecrawl-playwright = pin 337;
+    firecrawl = pin 343;
   };
 
   # Retry a probe command until it succeeds (~120s cap). A podman unit is

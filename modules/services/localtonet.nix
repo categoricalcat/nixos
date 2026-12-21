@@ -1,20 +1,22 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }:
 
 let
   sources = pkgs.callPackage ../../nix/sources.nix { };
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 
 {
   # Pinned so the container `user` renders at eval time (unpinned accounts
   # render "null:null" and the container silently runs as root).
-  users.groups.localtonet.gid = 346;
+  users.groups.localtonet.gid = pin 346;
   users.users.localtonet = {
     isSystemUser = true;
-    uid = 346;
+    uid = pin 346;
     group = "localtonet";
     description = "Localtonet service user";
     home = "/var/lib/localtonet";

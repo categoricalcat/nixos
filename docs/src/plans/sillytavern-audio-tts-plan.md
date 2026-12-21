@@ -41,7 +41,7 @@ Add local, uncensored, realistic Text-to-Speech (TTS) character voices to SillyT
 - Package `snac` (`buildPythonPackage` from PyPI) and the decoder shim (Orpheus-FastAPI or a minimal own server; see Open questions).
 - `modules/services/ai/models.nix`: the Orpheus GGUF with a pinned SHA256.
 - `modules/addresses/hosts.nix`: ports for the Orpheus `llama-server` (loopback) and the decoder (tailnet).
-- `modules/services/ai/orpheus-tts.nix`: a weights-fetch unit with no address filter; the `llama-server` unit bound to loopback; the decoder unit bound to the tailnet address with `IPAddressAllow` = `localhost` + `allowedClients`; both spreading `systemdHardening` with recorded exceptions (DRM render node for the GPU unit), registered in the `modules/hardening.nix` inventory.
+- `modules/services/ai/orpheus-tts.nix`: a weights-fetch unit with no address filter; the `llama-server` unit bound to loopback; the decoder unit bound to the tailnet address with `IPAddressAllow` = `localhost` + `allowedClients`; both spreading `systemdHardening` with recorded exceptions (DRM render node for the GPU unit), registered in the `modules/hardening` inventory.
 
 ### Phase 3 — Verification, documentation, retirement
 

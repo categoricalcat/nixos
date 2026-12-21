@@ -10,6 +10,7 @@ let
     version = "27.05";
     homeVersion = "27.05";
   };
+  theme = import ../modules/theme.nix;
 
   # Temporary 27.05 transition override: nixpkgs unstable, home-manager, and
   # nixvim are on 27.05, while stylix is still on 26.11 (`stylix/release.nix`
@@ -25,7 +26,7 @@ let
   mkNixosHost =
     name: extraModules:
     inputs.nixpkgs.lib.nixosSystem {
-      specialArgs = { inherit inputs global; };
+      specialArgs = { inherit inputs global theme; };
       modules = [
         { networking.hostName = name; }
         inputs.sops-nix.nixosModules.sops
@@ -83,7 +84,7 @@ in
         overlays = import ./overlays.nix;
       };
       extraSpecialArgs = {
-        inherit inputs global;
+        inherit inputs global theme;
       };
       modules = [
         ../users/home/yijia.nix

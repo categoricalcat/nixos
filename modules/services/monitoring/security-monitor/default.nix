@@ -22,7 +22,7 @@ let
     ProtectHome = true;
   };
 
-  parseIdentity = import ../../../virtualisation/container-identity.nix { inherit lib; };
+  parseIdentity = (import ../../../virtualisation/container-identity.nix { inherit lib; }).parse;
 
   # Declared container identities for the fast audit: the numeric uid/gid each
   # container is declared to run as (user split on ":", else PUID/PGID from

@@ -24,6 +24,13 @@ ______________________________________________________________________
 - Under combined CPU + GPU load the SMU arbitrates the single SoC envelope: 100%-busy cores get clamped to ~400 MHz for seconds while the iGPU draws its share (verified live: all-core stress concurrent with token generation). Platform power arbitration, not a cpufreq misconfiguration; no OS knob raises the envelope.
 - `power_dpm_force_performance_level=high` was live A/B-tested and rejected: decode is UMA-bandwidth-bound (7.2 → 7.7 tok/s, within run noise) and cold prefill gains only ~1.5x (72-74 → 107 tok/s) while driving Tctl to 98 C with SMU throttle cycling — GPU bursts to 65 W exceed what the chassis cooler sustains. The SMU `auto` policy (sclk ~1.3 GHz, ~25 W, Tctl \<= 71 C, cold prefill ~73 tok/s) is the correct design point; no NixOS-side dpm forcing is warranted.
 
+### 1.2 Memory protection
+
+- Visible RAM is 19.3 GiB with zram-only swap. On 2026-12-21 an uncapped nix eval (RSS 9294 MiB) plus Hydra `nix-eval-jobs` drove MemAvailable and SwapFree to 0 and the host unclean-rebooted. `systemd-oomd` was running with empty `/etc/systemd/oomd.conf` and `ManagedOOMMemoryPressure=auto`, so it did not kill.
+- `hosts/yifuwuqi/oom.nix` holds the whole policy. It enables oomd kill on `-.slice`, `system.slice`, and `user.slice` at a 60% memory-pressure limit. Swap kill stays off because zram with `swappiness=180` occupies swap during normal reclaim.
+- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G, `github-runner-nixos` 3G/4G. `hydra-evaluator` keeps 10G/12G in `modules/services/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
+- `MemoryMax` bounds RAM only: with `MemorySwapMax` unset a capped unit swaps into zram before its cgroup OOM-kills, so oomd is what stops a runaway. Client-side `nix eval` runs in its caller's cgroup, not under `nix-daemon`. Interactive Cursor/Grok sessions have no dedicated unit; `user.slice` oomd is their cover.
+
 ______________________________________________________________________
 
 ## 2. Network Topology & Interfaces
@@ -203,8 +210,8 @@ ______________________________________________________________________
 - **Secondary DNS Stub (`systemd-resolved`)**: Listens on explicit host addresses (`::1`, `fd75:c55f:6d19:1::2`, `127.0.0.1`, `10.42.0.2`, `100.69.0.6` via `DNSStubListenerExtra`, leaving container bridge gateways to `aardvark-dns`) with `Cache = "no"`, forwarding every query over DoT to `yirukou` on `eno1` only.
 - **Service Sandboxing**: Loki, Vector, opencode, dsh, SillyTavern, Seerr,
   `llama-cpp`, and `llama-cpp-idle-unload` adopt the `systemdHardening`
-  baseline from `modules/hardening.nix`, whose per-unit exception inventory
-  the `hardening-baseline` contract (`nix/checks/contracts/gang.nix`) enforces; Cockpit is
+  baseline from [`modules/hardening`](../../../modules/hardening/default.nix), whose per-unit exception inventory
+  the [`hardening-baseline`](../../../modules/hardening/contract.nix) contract enforces; Cockpit is
   exempt and carries a partial set. PostgreSQL, Loki, and
   `llama-cpp-idle-unload` add loopback `IPAddressAllow`. Documented
   exceptions: Loki keeps `AF_NETLINK`

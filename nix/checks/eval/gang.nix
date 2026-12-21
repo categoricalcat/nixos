@@ -76,7 +76,8 @@ in
   # the block sits below the dynamic allocator (400-999) and cannot collide.
   containerIdentity =
     let
-      parseIdentity = import ../../../modules/virtualisation/container-identity.nix { inherit lib; };
+      identity = import ../../../modules/virtualisation/container-identity.nix { inherit lib; };
+      inherit (identity) parse;
     in
     lib.map (
       host:
@@ -84,14 +85,14 @@ in
         cfg = self.nixosConfigurations.${host}.config;
         containers = cfg.virtualisation.oci-containers.containers;
         pinnedUids = lib.pipe cfg.users.users [
-          (lib.filterAttrs (_: u: u.uid != null && u.uid >= 330 && u.uid <= 399))
+          (lib.filterAttrs (_: u: u.uid != null && u.uid >= identity.min && u.uid <= identity.max))
           (lib.mapAttrsToList (_: u: u.uid))
         ];
         pinnedGids = lib.pipe cfg.users.groups [
-          (lib.filterAttrs (_: g: g.gid != null && g.gid >= 330 && g.gid <= 399))
+          (lib.filterAttrs (_: g: g.gid != null && g.gid >= identity.min && g.gid <= identity.max))
           (lib.mapAttrsToList (_: g: g.gid))
         ];
-        identities = lib.mapAttrs (_: parseIdentity) containers;
+        identities = lib.mapAttrs (_: parse) containers;
         perContainerIssues =
           name: id:
           let
@@ -103,12 +104,11 @@ in
             !partialId && !hasId && id.rootReason == null
           ) "${name}: no numeric user/PUID/PGID and no rootReason"
           ++ lib.optionals hasId (
-            lib.optional (
-              !lib.elem id.uid pinnedUids
-            ) "${name}: uid ${toString id.uid} is not a pinned account uid in 330-399"
-            ++ lib.optional (
-              !lib.elem id.gid pinnedGids
-            ) "${name}: gid ${toString id.gid} is not a pinned group gid in 330-399"
+            lib.optional (!lib.elem id.uid pinnedUids)
+              "${name}: uid ${toString id.uid} is not a pinned account uid in ${toString identity.min}-${toString identity.max}"
+            ++
+              lib.optional (!lib.elem id.gid pinnedGids)
+                "${name}: gid ${toString id.gid} is not a pinned group gid in ${toString identity.min}-${toString identity.max}"
           );
         duplicateUids = lib.filterAttrs (_: names: lib.length names > 1) (
           lib.groupBy (name: toString identities.${name}.uid) (

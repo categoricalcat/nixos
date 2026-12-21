@@ -16,6 +16,7 @@
       inputs
       stateVersion
       ;
+    theme = import ./theme.nix;
   };
 
   sharedModules = [

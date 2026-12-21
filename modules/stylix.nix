@@ -1,6 +1,7 @@
 {
   pkgs,
   inputs,
+  theme,
   ...
 }:
 
@@ -30,7 +31,7 @@ in
         ;
     };
 
-    base16Scheme = import ./theme.nix;
+    base16Scheme = theme;
 
     opacity.terminal = themeAssets.terminalOpacity;
 

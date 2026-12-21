@@ -20,6 +20,7 @@ let
     ;
   envFile = config.sops.templates."arr-secrets.env".path;
   podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 
   torrentIndexerImage = pkgs.dockerTools.streamLayeredImage {
     name = "localhost/torrent-indexer-nix";
@@ -142,12 +143,12 @@ lib.mkIf cfg.enable {
 
   users = {
     groups = {
-      media.gid = mediaGid;
-      torrent-indexer.gid = torrentIndexer.gid;
+      media.gid = pin mediaGid;
+      torrent-indexer.gid = pin torrentIndexer.gid;
     };
     users.torrent-indexer = {
       isSystemUser = true;
-      inherit (torrentIndexer) uid;
+      uid = pin torrentIndexer.uid;
       group = "torrent-indexer";
     };
   };

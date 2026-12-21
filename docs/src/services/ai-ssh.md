@@ -46,7 +46,7 @@ Everything else — shell escapes, `id`, `systemctl reboot`, writes, arbitrary
 binaries — is denied. Options like `-o ProxyCommand=…` as the host argument are
 refused by the wrapper before ssh runs.
 
-The `ai` user is a locked system account (`users/users.nix`): no shell, no TTY,
+The `ai` user is a locked system account (`users/accounts/default.nix`): no shell, no TTY,
 no forwarding, `AuthenticationMethods publickey`, `ForceCommand` the gate.
 Host keys and the mesh-key/sops material under `/persist/keys` are outside the
 path allowlist and additionally unreadable to the `ai` user.

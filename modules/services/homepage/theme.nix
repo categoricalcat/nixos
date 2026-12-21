@@ -2,13 +2,14 @@
   config,
   lib,
   pkgs,
+  theme,
   ...
 }:
 
 let
   rgb =
     let
-      colors = import ../../colors.nix { };
+      colors = import ../../colors.nix { inherit theme; };
     in
     key:
     let

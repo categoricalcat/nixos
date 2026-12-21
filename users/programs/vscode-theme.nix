@@ -3,11 +3,12 @@
   pkgs,
   lib,
   inputs,
+  theme,
   ...
 }:
 
 let
-  rawColors = import ../../modules/theme.nix;
+  rawColors = theme;
 
   # Evaluate stylix colors if available, otherwise use yimoka theme
   colors =

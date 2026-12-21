@@ -8,7 +8,7 @@
 }:
 
 let
-  # Shared with the CI docs check (nix/checks/docs.nix): the service builds from
+  # Shared with the `docs` check: the service builds from
   # the live bind mount, the check from the flake source — same script.
   buildDocs = lib.getExe (import ./builder.nix { inherit pkgs; });
 

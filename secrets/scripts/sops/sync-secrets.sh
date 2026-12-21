@@ -5,8 +5,8 @@ set -euo pipefail
 
 # /persist/keys permission layout for install-time use, before a system
 # exists to run the declarative rules. On booted hosts the same layout is
-# enforced by systemd.tmpfiles.rules in secrets/sops.nix; the DR drill
-# (secrets/test.nix) relies on those rules alone.
+# enforced by systemd.tmpfiles.rules in secrets/sops.nix; the `dr-recovery`
+# check relies on those rules alone.
 echo "-> setup /persist/keys/sops permissions"
 install -d -m 0755 -o root -g root /persist/keys
 install -d -m 0700 -o root -g root /persist/keys/sops

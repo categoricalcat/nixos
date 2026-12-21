@@ -5,7 +5,7 @@
 # secrets/keys/nix-cache.pub and syncs /persist/keys/sops/secrets.yaml.
 #
 # Usage (as root on yifuwuqi from repo root):
-#   bash secrets/scripts/ensure-hydra-keys.sh [--rotate]
+#   bash secrets/scripts/ci/ensure-hydra-keys.sh [--rotate]
 set -euo pipefail
 
 HYDRA_HOST="${HYDRA_HOST:-yifuwuqi}"

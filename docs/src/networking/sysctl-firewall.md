@@ -184,7 +184,7 @@ opens on a real interface is a recorded exception with the reason it is not an
 nginx vhost, and everything nginx can front binds loopback or a host address
 behind the local ingress instead — its interface rule is deleted, not
 narrowed. The closed list is the `listenerExceptions` table in
-`nix/checks/contracts/networking.nix`, guarded by the `listener-exposure` eval contract, and it is
+the `listener-exposure` eval contract, and it is
 deliberately hand-written rather than derived: a derived table would restate
 the firewall and notice nothing, while a closed list fails evaluation in both
 directions — a new interface port with no recorded disposition, and a row

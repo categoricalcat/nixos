@@ -3,6 +3,7 @@
   lib,
   config,
   osConfig,
+  theme,
   ...
 }:
 
@@ -11,7 +12,7 @@ let
 
   inherit (keybinds) toGnomeKey;
 
-  colors = import ../../theme.nix;
+  colors = theme;
   themeAssets = import ../../theme-assets.nix { inherit pkgs; };
   inherit (config.desktop) animation;
   panelElements = [

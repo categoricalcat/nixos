@@ -1,6 +1,7 @@
 # Yimoka color roles for DMS; Noctalia derives its palette from these.
+{ theme }:
 let
-  c = name: "#${(import ../../../modules/theme.nix).${name}}";
+  c = name: "#${theme.${name}}";
 in
 {
   dark = {

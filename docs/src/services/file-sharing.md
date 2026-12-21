@@ -36,7 +36,7 @@ ______________________________________________________________________
 Hosted on `yifuwuqi` using the Linux kernel NFSv4 server (`services.nfs.server`):
 
 - **Transport & Access Control**: `nfsd` binds exclusively to `100.69.0.6` (`tailscale0`) on TCP `2049`, with UDP, NFSv3, NFSv4.0, `rpcbind` (`:111`), and `rpc-statd` disabled (`vers4.1` and `vers4.2` enabled). `yifuwuqi`'s firewall opens TCP `2049` on `tailscale0` only (never `eno1`), so all LAN and roaming traffic rides Tailscale's post-quantum WireGuard (`wg-v1-ts-pqh-v1`).
-- **Configured Exports** (scoped to `100.64.0.0/10`, enforced by `crypto-lan` in `nix/checks/contracts/crypto.nix`):
+- **Configured Exports** (scoped to `100.64.0.0/10`, enforced by the `crypto-lan` contract):
   - **`/srv/shares`** (`fsid=0,crossmnt,ro,root_squash,no_subtree_check,insecure`): NFSv4 pseudo-root.
   - **`/srv/shares/share`** (`fsid=1`): General-purpose storage (`0775 yi:yi`, self-bind-mounted so `nfsd` crosses out of the `ro` pseudo-root), exported `rw,sync,no_subtree_check,all_squash,anonuid=1000,anongid=1000,insecure`.
   - **`/srv/shares/the.files`** (`fsid=2`): Bind-mount of `/home/yi/the.files` (primary dotfiles and NixOS repo root), same `all_squash` options.

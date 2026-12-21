@@ -27,7 +27,7 @@ declare -A HOST_IP=()
 SSH_PORT=""
 
 # Pure-builtins read of modules/addresses.nix (~50ms, zero flake/nixpkgs eval).
-# nix/checks/contracts/gang.nix contracts `deploy-registry` and `deploy-ssh-port` pin parity
+# The `deploy-registry` and `deploy-ssh-port` contracts pin parity
 # with flake.deploy.nodes and the shared SSH port across deployable hosts.
 ensure_registry() {
   if [ "${#KNOWN_HOSTS[@]}" -gt 0 ]; then

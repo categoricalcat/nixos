@@ -92,6 +92,12 @@ in
     })
 
     (lib.mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = (config.systemd.services.hydra-evaluator.serviceConfig.MemoryMax or null) == "12G";
+          message = "hydra-evaluator must set MemoryMax";
+        }
+      ];
       sops = {
         secrets = {
           "tokens/hydra-builder" = {

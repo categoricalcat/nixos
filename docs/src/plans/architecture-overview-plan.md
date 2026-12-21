@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs and the `flake.nix` thinning are done; the `core.fileMode` fix, check split, service grouping, users split, secrets-script split, and one theme argument remain.
+Status: Implementation in progress 2026-12-21. Phases 1–5 and 7 are done except live user gates. Phase 6 module moves for Arr, gateway-failover, and dev-certs, the `flake.nix` thinning, the `core.fileMode` fix, the `nix/checks/` split, the `users/` split, the `secrets/scripts/` split, the theme argument, and check colocation are done; service grouping remains.
 
 ## Objective
 
@@ -31,7 +31,7 @@ Second QA corrections to the first ranking:
 - No finding is Critical on source inspection alone. Reachability and live process identity were not measured.
 - GitHub runner shares `nix-builder`. It does not declare `keys/deploy`. Same-UID read of the deploy key is inference.
 - Hardening inventory includes `yitaishi`. Completeness skips `yixiaoqing` and `yichuang`. Monitoring scrape/log hosts are only `yifuwuqi` and `yirukou`.
-- `docs/src/services/secrets.md` 96–98 says the repo ciphertext is the source of truth. The `yixiaoqing` local-ciphertext rule lives in `secrets/keys.nix` 152–161 and `secrets/scripts/sync-secrets.sh`.
+- `docs/src/services/secrets.md` 96–98 says the repo ciphertext is the source of truth. The `yixiaoqing` local-ciphertext rule lives in `secrets/keys.nix` 152–161 and `secrets/scripts/sops/sync-secrets.sh`.
 - AdGuard’s nixpkgs unit sets `DynamicUser = true`. The static `users.users.adguardhome` in the `nginx` group is not proof of the runtime user.
 - `host.vr` is live (`users/home/common.nix` 9, 29–39). The first core-modules pass called it unread.
 
@@ -53,6 +53,7 @@ Accepted 2026-12-21:
 1. **Idle desktops stay, inactive stacks stay out of the drv.** Keep niri and GNOME in the tree and check matrix. When a compositor or shell is not active, its packages and patches must not enter the host derivation. Today `modules/desktop/niri.nix` builds `niriSpicy` outside `mkIf`.
 1. **SSH planes.** Keep Tailscale SSH where it is enabled. Keep LAN password SSH. Add TOTP on `yirukou`.
 1. **LUKS.** Laptop stays owned by [yixiaoqing LUKS2](yixiaoqing-luks-plan.md). Workstation and server disks wait.
+1. **Checks live next to the code they cover.** `nix/checks/<kind>/` only lists them. A module imports its own check; cross-host rules with no single owner stay in `nix/checks/eval/` and remaining comments name the contract, never a file path.
 
 ## Phases
 
@@ -116,14 +117,15 @@ Eval can stay green while these remain. Primary label is security.
 
 ### Phase 6 — Re-home directories
 
-- [ ] `(User)` Track file modes before any script moves: `git config core.fileMode true`, then commit the 16 modes that drifted while it was off. With it off, git records every moved or new path as `100644`, and local evals of `.` differ from CI's (`ci/auto-maintenance.sh` and four other scripts are `100644` in Git; `LICENSE` and ten `.nix` files are `100755`).
+- [x] `(User)` Track file modes before any script moves: `git config core.fileMode true`, then commit the 16 modes that drifted while it was off. With it off, git records every moved or new path as `100644`, and local evals of `.` differ from CI's (`ci/auto-maintenance.sh` and four other scripts are `100644` in Git; `LICENSE` and ten `.nix` files are `100755`). Done 2026-12-21 on `b1043b1`: `core.fileMode` is `true`; `.gitconfig` is gone; the 16 paths match (`git ls-files -s`: scripts `100755`, Nix/`LICENSE` `100644`). Hydra has no eval for `b1043b1` yet (latest `develop` eval is `c73d8df`, id 32). Local vs Hydra toplevel match skipped: all-host `toplevel.drvPath` eval OOMed in the prior session and was not re-run.
 - [x] `(AI)` Thin `flake.nix` to inputs, `mkFlake`, and imports. Move host matrix, package catalog, and leftover VM checks under `nix/`. Drop `packages.default`. Hosts and `yijia` live in `nix/hosts.nix`, the package catalog and module exports in `nix/packages.nix`, the VM checks in `nix/checks/integration.nix`. `packages.default` was already gone. Every host toplevel is identical with the `self` registry pin neutralized.
-- [ ] `(AI)` Split `nix/checks/` into eval / unit / repo / docs / vm / apps.
+- [x] `(AI)` Split `nix/checks/` into eval / unit / repo / docs / vm / apps. `contracts/` is `eval/`; `unit.nix` + `desktop.nix` are `unit/`; `repo.nix` is `repo/`; `docs.nix` is `docs/`; VM tests from `integration.nix` plus Hydra/confinement fixtures are `vm/`; runCommand app checks plus `packages/ai-policies/check.nix` are `apps/`. Check attrNames match the pre-split baseline. `nix-unit-tests`, `contracts`, `ast-grep`, and `docs-registry-sync` drvPaths evaluated.
+- [x] `(AI)` Colocate checks next to the code they cover. Policy contracts live beside their modules (`modules/hardening/contract.nix`, `modules/services/nginx/contract.nix`, `docs/check.nix`); container IDs go through `pin` in `modules/virtualisation/container-identity.nix`; `nix/checks/<kind>/` only lists them. Comments that pointed at check paths are gone. Check attrNames stay the pre-split 49. `nixfmt`/`statix`/`deadnix`/`nixf-diagnose` passed on touched Nix; `shellcheck`/`shfmt` passed on touched `.sh`. `yifuwuqi` and `yirukou` toplevel evals succeeded. Contracts build skipped: it evaluates every host.
 - [ ] `(AI)` Group `modules/services/` by ingress, identity, dns, overlay, observe, ci, ai, media, files. Move desktop utilities out of `services/`.
 - [x] `(AI)` Move Arr / gateway-failover / dev-certs modules out of `packages/`. Keep helper CLIs as packages.
-- [ ] `(AI)` Split `users/` into accounts, home profiles, session programs, assets, scripts. Root Home Manager is a reduced admin profile, not a `yi` clone.
-- [ ] `(AI)` Split `secrets/scripts/` into identity, sops, disk, pki, ci.
-- [ ] `(AI)` One theme argument for NixOS and Home Manager.
+- [x] `(AI)` Split `users/` into accounts, home profiles, session programs, assets, scripts. Root Home Manager is a reduced admin profile, not a `yi` clone. `users/users.nix` moved to `users/accounts/default.nix`; `home/`, `programs/`, `assets/`, and `scripts/` already matched those buckets. `users/home/root.nix` imports shell, git, and ssh only. `nixfmt`/`deadnix`/`statix` passed on the touched Nix files. `nix eval .#nixosConfigurations.yichuang.config.users.users.yi.uid` returned `1000`.
+- [x] `(AI)` Split `secrets/scripts/` into identity, sops, disk, pki, ci. Identity: host/user/age/register scripts. Sops: `setup-sops`, `sync-secrets`. Disk: `bootstrap-disk`. Pki: mTLS lib and commands. Ci: `ensure-ci-key`, `ensure-hydra-keys`. Command names unchanged. `nixfmt`/`deadnix`/`statix` passed; `nix build --no-link .#secrets` produced `/nix/store/gxwa7lf8pwjzq3yzp4ngkyqpw0xbbb5c-secrets`.
+- [x] `(AI)` One theme argument for NixOS and Home Manager. `nix/hosts.nix` passes `theme` (`modules/theme.nix`) in `specialArgs` and `homeConfigurations.yijia.extraSpecialArgs`; `modules/home-manager.nix` (NixOS-integrated Home Manager) and `nix/devshell.nix` pass the same import as `theme`. Modules read `theme` instead of importing `theme.nix`. `packages/typst` still imports the file as a package. Evals: yijia and yichuang zsh highlight `fg=#2f2b3b`; yixiaoqing `stylix.base16Scheme.base03` `2f2b3b`, scheme `yimoka`.
 
 ### Phase 7 — Docs and operator truth
 
@@ -159,6 +161,6 @@ Resolved 2026-12-21:
 
 Still open:
 
-- Phase 6 remainder: `core.fileMode` fix, split `nix/checks/`, group `modules/services/`, split `users/` and `secrets/scripts/`, one theme argument.
+- Phase 6 remainder: group `modules/services/`.
 - Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
 - `(User)` rebuild/activation, TOTP enrollment on `yirukou`, LUKS window, git commit.

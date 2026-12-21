@@ -4,12 +4,13 @@
   lib,
   config,
   osConfig,
+  theme,
   ...
 }:
 
 let
-  c = name: "#${(import ../../../modules/theme.nix).${name}}";
-  dmsTheme = (import ../dms/theme.nix).dark;
+  c = name: "#${theme.${name}}";
+  dmsTheme = (import ../dms/theme.nix { inherit theme; }).dark;
   dmsSettings = builtins.fromJSON (builtins.readFile ../dms/settings.json);
   dmsBar = lib.head dmsSettings.barConfigs;
   dmsShapeScale = (dmsSettings.radiusStrength or 50) / 50.0;

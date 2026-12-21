@@ -127,6 +127,7 @@
         inherit pkgs;
         extraSpecialArgs = {
           inherit inputs;
+          theme = import ../modules/theme.nix;
           osConfig = { };
         };
         modules = [

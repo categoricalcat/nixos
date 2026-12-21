@@ -4,13 +4,14 @@
   config,
   osConfig,
   inputs,
+  theme,
   ...
 }:
 
 let
   inherit (config.desktop) hdr mouse;
   animation = config.desktop.animation;
-  dmsTheme = (import ./dms/theme.nix).dark;
+  dmsTheme = (import ./dms/theme.nix { inherit theme; }).dark;
   withAlpha = alpha: hex: "${hex}${alpha}";
   opaque = withAlpha "ff";
   themeAssets = import ../../modules/theme-assets.nix { inherit pkgs; };

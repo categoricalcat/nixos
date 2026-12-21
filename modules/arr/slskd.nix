@@ -38,18 +38,18 @@ let
   ]);
 
   soularrSrc = sources.soularr.src;
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 lib.mkIf cfg.enable {
-  # One account per principal (policy: 330-399 pins, one principal per ID);
-  # both keep the shared media group for the downloads volume.
+  # Soularr and slskd keep the shared media group for the downloads volume.
   users.users.soularr = {
     isSystemUser = true;
-    inherit (soularr) uid;
+    uid = pin soularr.uid;
     group = "media";
   };
   users.users.slskd = {
     isSystemUser = true;
-    inherit (slskd) uid;
+    uid = pin slskd.uid;
     group = "media";
   };
 

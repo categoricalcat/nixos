@@ -4,7 +4,7 @@ This directory contains the maintained mdBook documentation (with Mermaid suppor
 
 ## Building and Refreshing Generated Fragments
 
-Both CI (`nix/checks/docs.nix`) and the live `docs.aset.love` service (`docs/service.nix`) build the book through the shared `docs/builder.nix` (`docs/build.sh`) wrapper:
+Both CI ([`docs/check.nix`](check.nix)) and the live `docs.aset.love` service ([`docs/service.nix`](service.nix)) build the book through the shared [`docs/builder.nix`](builder.nix) ([`docs/build.sh`](build.sh)) wrapper:
 
 ```sh
 nix build .#checks.x86_64-linux.docs --out-link docs/book

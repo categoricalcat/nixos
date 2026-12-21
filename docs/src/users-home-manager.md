@@ -5,7 +5,7 @@ programs, assets, and helper scripts.
 
 ## Accounts
 
-`users/users.nix` declares `yi`, `root`, `nix-builder`, `ai`, and optional
+`users/accounts/default.nix` declares `yi`, `root`, `nix-builder`, `ai`, and optional
 `workd` / `github-runner` / `none`. Desktop groups attach only when
 `host.desktopEnvironment` is set.
 

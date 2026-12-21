@@ -9,8 +9,8 @@
 { sopsNix }:
 { pkgs, ... }:
 let
-  allAddresses = import ../../modules/addresses.nix;
-  systemdHardening = (import ../../modules/hardening.nix).baseline;
+  allAddresses = import ../../../modules/addresses.nix;
+  systemdHardening = (import ../../../modules/hardening).baseline;
   docsPort = allAddresses.hosts.yifuwuqi.services.docs.port;
   adguardPort = allAddresses.hosts.yirukou.services.adguardhome.port;
   lokiPort = allAddresses.hosts.yifuwuqi.services.loki.port;
@@ -47,11 +47,11 @@ in
       {
         imports = [
           sopsNix.nixosModules.sops
-          ../../docs/service.nix
-          ../../modules/services/nginx
-          ../../modules/services/monitoring/loki.nix
-          ../../modules/services/monitoring/promtail.nix
-          ../../modules/services/ai/sillytavern
+          ../../../docs/service.nix
+          ../../../modules/services/nginx
+          ../../../modules/services/monitoring/loki.nix
+          ../../../modules/services/monitoring/promtail.nix
+          ../../../modules/services/ai/sillytavern
         ];
         # edge.nix assigns sops.secrets under mkIf, and mkIf still needs the
         # option declared. No secret is installed: the local role leaves that
@@ -87,7 +87,7 @@ in
           mtls.enable = false;
           services.sillytavern = {
             enable = true;
-            tools = pkgs.callPackage ../../packages/sillytavern { };
+            tools = pkgs.callPackage ../../../packages/sillytavern { };
           };
         };
 
@@ -166,8 +166,8 @@ in
       in
       {
         imports = [
-          ../../modules/services/monitoring/adguard-exporter
-          ../../hosts/yirukou/goaccess.nix
+          ../../../modules/services/monitoring/adguard-exporter
+          ../../../hosts/yirukou/goaccess.nix
         ];
         _module.args.addresses = allAddresses.hosts.yirukou;
         networking.hostName = "yirukou";

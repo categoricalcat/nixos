@@ -12,34 +12,33 @@ let
   podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
   patchedImage = "localhost/pinepods:patched";
   sources = pkgs.callPackage ../../nix/sources.nix { };
+  inherit (import ../../modules/virtualisation/container-identity.nix { inherit lib; }) pin;
   containerfile = pkgs.writeText "pinepods.Containerfile" ''
     FROM ${sources.oci.pinepods}
     RUN apk upgrade --no-cache
   '';
 in
 {
-  # One account per container (policy: 330-399 pins, one principal per ID; see
-  # nix/checks/contracts/gang.nix); pinepods itself keeps the shared media group for the
-  # downloads volume.
+  # pinepods itself keeps the shared media group for the downloads volume.
   users = {
     groups = {
-      pinepods-db.gid = 338;
-      pinepods-valkey.gid = 339;
+      pinepods-db.gid = pin 338;
+      pinepods-valkey.gid = pin 339;
     };
     users = {
       pinepods-db = {
         isSystemUser = true;
-        uid = 338;
+        uid = pin 338;
         group = "pinepods-db";
       };
       pinepods-valkey = {
         isSystemUser = true;
-        uid = 339;
+        uid = pin 339;
         group = "pinepods-valkey";
       };
       pinepods = {
         isSystemUser = true;
-        uid = 344;
+        uid = pin 344;
         group = "media";
       };
     };

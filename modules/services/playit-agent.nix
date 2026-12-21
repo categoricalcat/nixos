@@ -1,21 +1,23 @@
 {
   config,
+  lib,
   pkgs,
   ...
 }:
 
 let
   sources = pkgs.callPackage ../../nix/sources.nix { };
+  inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 
 {
 
   # Pinned so the container `user` renders at eval time (unpinned accounts
   # render "null:null" and the container silently runs as root).
-  users.groups.playit.gid = 347;
+  users.groups.playit.gid = pin 347;
   users.users.playit = {
     isSystemUser = true;
-    uid = 347;
+    uid = pin 347;
     group = "playit";
   };
 

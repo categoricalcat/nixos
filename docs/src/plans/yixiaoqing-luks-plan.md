@@ -10,7 +10,7 @@ Give `yixiaoqing` (the mobile laptop, the gang's highest physical-theft exposure
 
 - **Host**: alive, deployed, and unchanged in the gang — registry entry, deploy node, PQ ML-DSA-44 host key, SOPS `age1pq1` identity, and mesh membership all stay. Nothing in this plan touches the running system until its window runs.
 - **Disk today** (`hosts/yixiaoqing/hardware.nix`): plain ext4 root (`8e1677d4-bc8f-4aa0-ba94-4a52aeead21e`), VFAT ESP, and an unencrypted swap partition — zero encryption at rest.
-- **Template is ready** (landed with the PQ plan's Stage 6b AI half on 2026-12-06): `secrets/scripts/bootstrap-disk.sh --encrypt` mints LUKS2 (`aes-xts-plain64`, key-size 512, Argon2id, `m=1 GiB`, `p=4`) with encrypted swap (hibernation ruled out), and [bootstrap-runbook §2.1.1](../hardware/bootstrap-runbook.md) documents `systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes` / `--fido2-device=auto`.
+- **Template is ready** (landed with the PQ plan's Stage 6b AI half on 2026-12-06): `secrets/scripts/disk/bootstrap-disk.sh --encrypt` mints LUKS2 (`aes-xts-plain64`, key-size 512, Argon2id, `m=1 GiB`, `p=4`) with encrypted swap (hibernation ruled out), and [bootstrap-runbook §2.1.1](../hardware/bootstrap-runbook.md) documents `systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes` / `--fido2-device=auto`.
 - **PQ context**: LUKS2's at-rest strength is symmetric (AES-256-XTS keeps a ≥128-bit margin under Grover), so the quantum-relevant surfaces are the ones that must *survive* the reprovision: the PQ SSH host key and the SOPS identity under `/persist/keys`.
 
 ## Decisions

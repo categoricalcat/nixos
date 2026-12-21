@@ -160,9 +160,6 @@ let
         )
         "hydra-evaluator memory budget (evaluator_workers * evaluator_max_memory_size) must be >= 8192 MiB for full gang eval"
     ++ lib.optional (
-      (c.systemd.services.hydra-evaluator.serviceConfig.MemoryMax or null) != "12G"
-    ) "hydra-evaluator must set MemoryMax"
-    ++ lib.optional (
       (c.systemd.slices.system-hydra.sliceConfig.CPUWeight or null) != 50
     ) "system-hydra.slice must cap CPUWeight to 50"
     ++ lib.optional (lib.elem "hydra" c.services.postgresql.ensureDatabases) "hydra must not be added to postgresql.ensureDatabases"

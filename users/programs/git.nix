@@ -2,11 +2,12 @@
   config,
   lib,
   pkgs,
+  theme,
   ...
 }:
 let
   keys = import ../../secrets/keys.nix;
-  colors = import ../../modules/theme.nix;
+  colors = theme;
 
   # Root reads and builds flakes in yi-owned worktrees; the devshell sentinel
   # has no yi signing key. Neither signs as yi — and neither needs a signers

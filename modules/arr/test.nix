@@ -106,7 +106,7 @@ in
       yi.services.arr = {
         enable = true;
         package = arrPackage;
-        systemdHardening = (import ../hardening.nix).baseline;
+        systemdHardening = (import ../hardening).baseline;
         services = {
           radarr.port = ports.radarr;
           sonarr.port = ports.sonarr;
