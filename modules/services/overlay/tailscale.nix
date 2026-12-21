@@ -71,7 +71,7 @@ in
     };
   };
 
-  config =
+  config = lib.mkIf config.services.tailscale.enable (
     let
       # Flags valid for both `tailscale up` and `tailscale set`. Emitting all
       # seven unconditionally makes every rebuild overwrite these prefs in
@@ -104,7 +104,6 @@ in
       ];
 
       services.tailscale = {
-        enable = lib.mkDefault true;
         package = pkgs.tailscale;
         openFirewall = true;
         useRoutingFeatures = cfg.routingMode;
@@ -159,5 +158,6 @@ in
           '';
         })
       ];
-    };
+    }
+  );
 }

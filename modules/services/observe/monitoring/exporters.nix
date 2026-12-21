@@ -65,25 +65,30 @@ let
     // lib.optionalAttrs (name == "smokeping") { hosts = smokepingHosts; };
 in
 {
+  options.yi.services.prometheusExporters.enable =
+    lib.mkEnableOption "Prometheus exporters selected by the monitoring registry";
+
   imports = [ ./adguard-exporter ];
 
-  services = {
-    nginx.statusPage = lib.mkIf (enabledHere "nginx" exporterMetadata.nginx) true;
+  config = lib.mkIf config.yi.services.prometheusExporters.enable {
+    services = {
+      nginx.statusPage = lib.mkIf (enabledHere "nginx" exporterMetadata.nginx) true;
 
-    prometheus.exporters = lib.mapAttrs mkExporter enabledExporters;
-  };
+      prometheus.exporters = lib.mapAttrs mkExporter enabledExporters;
+    };
 
-  # pro-bing drops a target forever when its first sendmsg returns ENETUNREACH.
-  # network-online is LAN-only on the scrape hosts, so fail the start until an
-  # IPv4 default route exists and let Restart= try again. `+` runs the check
-  # outside RestrictAddressFamilies (ip uses netlink).
-  systemd.services = lib.mkIf (enabledHere "smokeping" exporterMetadata.smokeping) {
-    prometheus-smokeping-exporter = monitoringLib.mkWantsAfter [ "network-online.target" ] // {
-      serviceConfig = {
-        RestartSec = "5s";
-        ExecStartPre = "+${pkgs.writeShellScript "smokeping-require-default-route" ''
-          ${lib.getExe' pkgs.iproute2 "ip"} -4 route show default | ${lib.getExe' pkgs.gnugrep "grep"} -q '^default '
-        ''}";
+    # pro-bing drops a target forever when its first sendmsg returns ENETUNREACH.
+    # network-online is LAN-only on the scrape hosts, so fail the start until an
+    # IPv4 default route exists and let Restart= try again. `+` runs the check
+    # outside RestrictAddressFamilies (ip uses netlink).
+    systemd.services = lib.mkIf (enabledHere "smokeping" exporterMetadata.smokeping) {
+      prometheus-smokeping-exporter = monitoringLib.mkWantsAfter [ "network-online.target" ] // {
+        serviceConfig = {
+          RestartSec = "5s";
+          ExecStartPre = "+${pkgs.writeShellScript "smokeping-require-default-route" ''
+            ${lib.getExe' pkgs.iproute2 "ip"} -4 route show default | ${lib.getExe' pkgs.gnugrep "grep"} -q '^default '
+          ''}";
+        };
       };
     };
   };

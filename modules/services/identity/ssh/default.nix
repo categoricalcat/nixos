@@ -30,7 +30,7 @@ in
     };
   };
 
-  config = {
+  config = lib.mkIf config.services.openssh.enable {
     systemd.services.sshd = {
       wants = [ "network-online.target" ];
       after = [
@@ -56,7 +56,6 @@ in
     };
 
     services.openssh = {
-      enable = true;
       # Hosts open SSH explicitly per interface (yirukou br0/tailscale0,
       # yifuwuqi eno1/tailscale0/cloudflared) or bind tailscale0 (trusted).
       # Leaving openFirewall=true leaks TCP 24212 onto WAN, VLAN 42, and containers.

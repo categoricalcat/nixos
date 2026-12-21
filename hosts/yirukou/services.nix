@@ -22,7 +22,12 @@
 
   yi = {
     ingress.role = "edge";
-    cockpit.role = "bridge";
+    cockpit = {
+      enable = true;
+      role = "bridge";
+    };
+    services.prometheusExporters.enable = true;
+    services.valkey.enable = true;
 
     tailscale = {
       routingMode = "both";
@@ -52,6 +57,14 @@
   };
 
   services = {
+    chrony.enable = true;
+    openssh.enable = true;
+    tailscale.enable = true;
+    adguardhome.enable = true;
+    unbound.enable = true;
+    nginx.enable = true;
+    vector.enable = true;
+
     # tmpfs root: sweep the persistent disk, not RAM (impermanence plan, Decision 7).
     security-monitor = {
       enable = true;

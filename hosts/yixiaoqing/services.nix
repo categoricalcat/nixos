@@ -3,16 +3,23 @@
   ...
 }:
 {
-  services.fprintd.enable = true;
+  services = {
+    chrony.enable = true;
+    fprintd.enable = true;
+    openssh.enable = true;
+    tailscale.enable = true;
 
-  services.lan-mouse.settings = {
-    left = {
-      hostname = "${allAddresses.hosts.yitaishi.hostName}.${allAddresses.hosts.yitaishi.network.vpn.domain}";
-      activate_on_startup = true;
-      ips = [ allAddresses.hosts.yitaishi.network.vpn.ipv4.host ];
+    lan-mouse.settings = {
+      left = {
+        hostname = "${allAddresses.hosts.yitaishi.hostName}.${allAddresses.hosts.yitaishi.network.vpn.domain}";
+        activate_on_startup = true;
+        ips = [ allAddresses.hosts.yitaishi.network.vpn.ipv4.host ];
+      };
+      authorized_fingerprints = { };
     };
-    authorized_fingerprints = { };
   };
+
+  yi.services.nfsClient.enable = true;
 
   yi.tailscale = {
     routingMode = "client";

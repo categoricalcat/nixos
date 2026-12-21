@@ -28,9 +28,8 @@
     description = "Ingress profile this host assembles.";
   };
 
-  config = {
+  config = lib.mkIf config.services.nginx.enable {
     services.nginx = {
-      enable = true;
       serverTokens = false;
       sslProtocols = "TLSv1.3";
       # Both roles emit Groups/Ciphersuites/session via yi.mtls.tls.*HttpConfig;

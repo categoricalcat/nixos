@@ -81,6 +81,7 @@ in
         };
       };
       systemd.services.sops-install-secrets.enable = false;
+      services.nginx.enable = true;
     };
 
   nodes = {

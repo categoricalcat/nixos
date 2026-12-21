@@ -38,9 +38,8 @@ in
     };
   };
 
-  config = {
+  config = lib.mkIf config.services.netdata.enable {
     services.netdata = {
-      enable = true;
       package = pkgs.netdata.override { withCloudUi = true; };
       config = {
         global = {

@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   pkgs,
   allAddresses,
   ...
@@ -19,46 +20,50 @@ let
   '';
 in
 {
-  services.github-runners."nixos" = {
-    enable = true;
-    user = "github-runner";
-    group = "github-runner";
-    url = "https://github.com/${repo}";
-    tokenFile = config.sops.secrets."tokens/github-runner-nixos".path;
-    replace = true;
-    extraLabels = [
-      "self-hosted"
-    ];
-    extraPackages = with pkgs; [
-      bash
-      coreutils
-      curl
-      git
-      gnugrep
-      gnused
-      findutils
-      gawk
-      gzip
-      jq
-      nix
-      setupCiEnv
-    ];
-  };
+  options.yi.services.githubRunner.enable = lib.mkEnableOption "GitHub Actions runner";
 
-  systemd.services."github-runner-nixos" = {
-    wants = [
-      "network-online.target"
-      "sops-nix.service"
-    ];
-    after = [
-      "network-online.target"
-      "sops-nix.service"
-    ];
-  };
+  config = lib.mkIf config.yi.services.githubRunner.enable {
+    services.github-runners.nixos = {
+      enable = true;
+      user = "github-runner";
+      group = "github-runner";
+      url = "https://github.com/${repo}";
+      tokenFile = config.sops.secrets."tokens/github-runner-nixos".path;
+      replace = true;
+      extraLabels = [
+        "self-hosted"
+      ];
+      extraPackages = with pkgs; [
+        bash
+        coreutils
+        curl
+        git
+        gnugrep
+        gnused
+        findutils
+        gawk
+        gzip
+        jq
+        nix
+        setupCiEnv
+      ];
+    };
 
-  sops.secrets."tokens/github-runner-nixos" = {
-    mode = "0640";
-    owner = "github-runner";
-    group = "github-runner";
+    systemd.services."github-runner-nixos" = {
+      wants = [
+        "network-online.target"
+        "sops-nix.service"
+      ];
+      after = [
+        "network-online.target"
+        "sops-nix.service"
+      ];
+    };
+
+    sops.secrets."tokens/github-runner-nixos" = {
+      mode = "0640";
+      owner = "github-runner";
+      group = "github-runner";
+    };
   };
 }

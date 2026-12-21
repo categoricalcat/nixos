@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   allAddresses,
   ...
@@ -46,5 +47,7 @@ let
     }) (lib.filterAttrs (_: host: host.${key} != null) keys.hosts);
 in
 {
-  programs.ssh.knownHosts = pinEntries "sshPqPublicKey";
+  config = lib.mkIf config.services.openssh.enable {
+    programs.ssh.knownHosts = pinEntries "sshPqPublicKey";
+  };
 }

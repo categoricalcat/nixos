@@ -124,53 +124,57 @@ in
 {
   imports = [ ../../ingress/mtls ];
 
-  assertions = [
-    (monitoringLib.mkCentralHostAssertion {
-      modulePath = "modules/services/observe/monitoring/prometheus.nix";
-      inherit monitoring;
-      hostName = config.networking.hostName;
+  config = lib.mkMerge [
+    {
+      assertions = [
+        (monitoringLib.mkCentralHostAssertion {
+          modulePath = "modules/services/observe/monitoring/prometheus.nix";
+          inherit monitoring;
+          hostName = config.networking.hostName;
+        })
+      ];
+    }
+    (lib.mkIf config.services.prometheus.enable {
+      services.prometheus = {
+        listenAddress = "127.0.0.1";
+        inherit (prometheus) port;
+        retentionTime = "30d";
+        enableReload = true;
+        # The scrape TLS blocks point at the client key under /persist/keys/mtls,
+        # which cannot exist inside the build sandbox; syntax-only keeps promtool
+        # checking the config shape without demanding the runtime files.
+        checkConfig = "syntax-only";
+
+        globalConfig = {
+          scrape_interval = "15s";
+          evaluation_interval = "15s";
+        };
+
+        ruleFiles = [
+          ./rules/crypto.yml
+          ./rules/hydra.yml
+        ];
+
+        scrapeConfigs = [
+          (mkCentralScrapeJob "prometheus" "127.0.0.1:${toString prometheus.port}" { })
+          (mkCentralIngressJob "loki" "/loki/metrics")
+          (mkCentralIngressJob "grafana" "/grafana/metrics")
+          probeScrapeConfig
+        ]
+        ++ lib.optionals (config.yi.services.hydra.enable or false) [
+          (mkCentralScrapeJob "hydra-queue-runner" "127.0.0.1:${toString centralHost.services.hydra.restPort}"
+            { }
+          )
+          (mkCentralScrapeJob "hydra-notify"
+            "127.0.0.1:${toString centralHost.services.hydra.notifyMetricsPort}"
+            { }
+          )
+        ]
+        ++ lib.optionals (config.yi.services.nixCache.enable or false) [
+          (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })
+        ]
+        ++ lib.mapAttrsToList mkScrapeConfig exporterMetadata;
+      };
     })
   ];
-
-  services.prometheus = {
-    enable = true;
-    listenAddress = "127.0.0.1";
-    inherit (prometheus) port;
-    retentionTime = "30d";
-    enableReload = true;
-    # The scrape TLS blocks point at the client key under /persist/keys/mtls,
-    # which cannot exist inside the build sandbox; syntax-only keeps promtool
-    # checking the config shape without demanding the runtime files.
-    checkConfig = "syntax-only";
-
-    globalConfig = {
-      scrape_interval = "15s";
-      evaluation_interval = "15s";
-    };
-
-    ruleFiles = [
-      ./rules/crypto.yml
-      ./rules/hydra.yml
-    ];
-
-    scrapeConfigs = [
-      (mkCentralScrapeJob "prometheus" "127.0.0.1:${toString prometheus.port}" { })
-      (mkCentralIngressJob "loki" "/loki/metrics")
-      (mkCentralIngressJob "grafana" "/grafana/metrics")
-      probeScrapeConfig
-    ]
-    ++ lib.optionals (config.yi.services.hydra.enable or false) [
-      (mkCentralScrapeJob "hydra-queue-runner" "127.0.0.1:${toString centralHost.services.hydra.restPort}"
-        { }
-      )
-      (mkCentralScrapeJob "hydra-notify"
-        "127.0.0.1:${toString centralHost.services.hydra.notifyMetricsPort}"
-        { }
-      )
-    ]
-    ++ lib.optionals (config.yi.services.nixCache.enable or false) [
-      (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })
-    ]
-    ++ lib.mapAttrsToList mkScrapeConfig exporterMetadata;
-  };
 }

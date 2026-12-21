@@ -80,6 +80,11 @@ in
         };
         virtualisation.memorySize = 3072;
         docs.enable = true;
+        services = {
+          nginx.enable = true;
+          loki.enable = true;
+          vector.enable = true;
+        };
         # The ingress rides plain HTTP here: the drill proves confinement, not
         # TLS (nginx-confinement covers the mTLS variant).
         yi = {

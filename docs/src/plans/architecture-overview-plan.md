@@ -1,6 +1,6 @@
 # Architecture and foundation overview
 
-Status: Implementation in progress 2026-12-21. Phase 6 service grouping (`f079cbf`) is pushed. Hydra eval 34 of that rev finished at 19:27:33 −03 with 61 succeeded jobs, including `nix-unit-tests`. Activated after that: `yitaishi` system-987 at 19:32:35, `yirukou` system-291 at 19:32:46, `yifuwuqi` system-1585 at 19:33:11. `yixiaoqing` SSH timed out. Staged `nix/sources/generated.{nix,json}` edits from 19:29:29 are not in `f079cbf`; live toplevels were not compared to a clean eval. LUKS window still open.
+Status: Implementation in progress 2026-12-21. Phases 0–7 are in `a1752bd`. Phase 8 enable flags are in the worktree, not deployed. Touched Nix parses, and `nixfmt` 1.5.0 formatted it. Toplevel drvPaths evaluated before that format: `yichuang`, `yixiaoqing`, `yitaishi`, `yirukou`, `yifuwuqi`. LUKS window still open.
 
 ## Objective
 
@@ -133,6 +133,10 @@ Eval can stay green while these remain. Primary label is security.
 - [x] `(AI)` Add a users/Home Manager chapter. Docs README already names `users/` as source of truth.
 - [x] `(AI)` Align secrets example/docs with dormant services. Those modules stay in tree.
 
+### Phase 8 — Enable flags
+
+- [x] `(AI)` Stop hosted service modules from enabling on import. Host `services.nix` sets the flag; the module body is `mkIf` that flag. `valkey`, Authelia, the GitHub runner, and the Forgejo runner use `yi.services.*.enable` because a submodule cannot be gated on its own `enable`. Dormant modules stay off until their flag is set. VM fixtures that import NFS, nginx, Loki, or Vector set the new flags. `secrets/test.nix` sets `services.postgresql.enable`.
+
 ## Rollout order
 
 1. Phase 0 decisions. Done.
@@ -143,6 +147,7 @@ Eval can stay green while these remain. Primary label is security.
 1. Phase 5 profiles, still behavior-preserving.
 1. Phase 6 directory moves, one tree per change.
 1. Phase 7 docs after the contracts they describe are true.
+1. Phase 8 enable flags, then the user deploys.
 
 Hosts touched by Phase 2–3: `yichuang` (registry/eval), `yitaishi` (llama.cpp, Tailscale trust), `yifuwuqi` (runners, CD, LAN SSH), `yirukou` (DNS, LAN SSH). Phase 4–6 touch every host’s eval. Acceptance: eval contracts for options, rendered artifacts for generation, existing VM checks for behavior, live observation only after the user deploys.
 
@@ -161,5 +166,4 @@ Resolved 2026-12-21:
 
 Still open:
 
-- Decision 3 enable-flag contract is only partly applied: several modules still enable on import.
-- `(User)` LUKS window. `f079cbf` is the pushed Phase 6 SHA. `yirukou` PAM loads `pam_google_authenticator`; the user secret file was not inspected. `yixiaoqing` SSH timed out.
+- `(User)` LUKS window, owned by [yixiaoqing LUKS2](yixiaoqing-luks-plan.md). Workstation and server disks wait. `yixiaoqing` SSH timed out on the Phase 6 activation check.

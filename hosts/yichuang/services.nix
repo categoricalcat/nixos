@@ -1,4 +1,8 @@
 {
-  services.resolved.enable = false;
-  services.openssh.enable = false;
+  services = {
+    chrony.enable = true;
+    resolved.enable = false;
+    openssh.enable = false;
+  };
+  yi.services.nfsClient.enable = true;
 }

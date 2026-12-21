@@ -13,7 +13,7 @@ let
   hasDsh = (options.services ? dsh) && config.services.dsh.enable;
 in
 {
-  config = lib.mkIf (config.yi.ingress.role == "local") {
+  config = lib.mkIf (config.yi.ingress.role == "local" && config.services.nginx.enable) {
     systemd.services.nginx.serviceConfig = {
       # 24120 is unprivileged. identity keeps SupplementaryGroups = [ "mtls" ]
       # and the grafana socket's nginx gid mapped; "self" would remap both to nobody.

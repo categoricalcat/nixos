@@ -31,7 +31,7 @@ let
   centralLan = allAddresses.hosts.${allAddresses.monitoring.centralHost}.network.lan.ipv4.host;
 in
 {
-  config = lib.mkIf (config.yi.ingress.role == "edge") {
+  config = lib.mkIf (config.yi.ingress.role == "edge" && config.services.nginx.enable) {
     sops.secrets = {
       cloudflare_api_token = { };
     };

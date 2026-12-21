@@ -172,8 +172,17 @@
                 args:
                 let
                   res = mod args;
+                  # `config` is the module's `mkIf`; its body sits under `content`.
+                  inherit (res.config) content;
                 in
-                removeAttrs res [ "fileSystems" ] // { virtualisation.fileSystems = res.fileSystems; }
+                res
+                // {
+                  config = res.config // {
+                    content = removeAttrs content [ "fileSystems" ] // {
+                      virtualisation.fileSystems = content.fileSystems;
+                    };
+                  };
+                }
               );
           in
           pkgs.testers.runNixOSTest {
@@ -183,6 +192,7 @@
                 { lib, ... }:
                 {
                   imports = [ (withVmFs ../../../modules/services/files/nfs/server.nix) ];
+                  services.nfs.server.enable = true;
                   _module.args.addresses.network.tailscale = {
                     interface = "eth1";
                     ipv4 = {
@@ -222,6 +232,7 @@
                 { lib, ... }:
                 {
                   imports = [ (withVmFs ../../../modules/services/files/nfs/client.nix) ];
+                  yi.services.nfsClient.enable = true;
                   _module.args.allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.host = "100.69.0.6";
                   virtualisation.vlans = [ 1 ];
                   # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.

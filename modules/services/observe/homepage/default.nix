@@ -112,61 +112,62 @@ in
 {
   imports = [ ./theme.nix ];
 
-  services.homepage-dashboard = {
-    enable = true;
-    listenPort = addrs.services.homepage.port;
-    allowedHosts = addrs.services.homepage.domain;
+  config = lib.mkIf config.services.homepage-dashboard.enable {
+    services.homepage-dashboard = {
+      listenPort = addrs.services.homepage.port;
+      allowedHosts = addrs.services.homepage.domain;
 
-    settings = {
-      title = "The Dashboard";
-      # List form preserves exact section order instead of Nix attrset sorting.
-      layout = map (g: {
-        ${g.name} = removeAttrs g [ "name" ];
+      settings = {
+        title = "The Dashboard";
+        # List form preserves exact section order instead of Nix attrset sorting.
+        layout = map (g: {
+          ${g.name} = removeAttrs g [ "name" ];
+        }) layoutGroups;
+      };
+
+      widgets = [
+        {
+          resources = {
+            cpu = true;
+            memory = true;
+            disk = "/";
+            uptime = true;
+          };
+        }
+        {
+          search = {
+            provider = "custom";
+            url = "https://${addrs.services.searxng.domain}/search?q=";
+            target = "_blank";
+          };
+        }
+        {
+          datetime = {
+            text_size = "sm";
+            format = {
+              dateStyle = "medium";
+              timeStyle = "short";
+            };
+          };
+        }
+      ];
+
+      services = map (g: {
+        ${g.name} = lib.mapAttrsToList (
+          id: s:
+          let
+            meta = serviceMeta.${id} or { };
+          in
+          {
+            ${s.name} = {
+              icon = meta.icon or s.icon or "${id}.png";
+              href = "https://${s.domain}";
+              siteMonitor = monitorUrl id s;
+            }
+            // lib.optionalAttrs (meta ? description) { inherit (meta) description; };
+          }
+        ) (lib.filterAttrs (_: s: (s.group or null) == g.name) dashboardServices);
       }) layoutGroups;
     };
-
-    widgets = [
-      {
-        resources = {
-          cpu = true;
-          memory = true;
-          disk = "/";
-          uptime = true;
-        };
-      }
-      {
-        search = {
-          provider = "custom";
-          url = "https://${addrs.services.searxng.domain}/search?q=";
-          target = "_blank";
-        };
-      }
-      {
-        datetime = {
-          text_size = "sm";
-          format = {
-            dateStyle = "medium";
-            timeStyle = "short";
-          };
-        };
-      }
-    ];
-
-    services = map (g: {
-      ${g.name} = lib.mapAttrsToList (
-        id: s:
-        let
-          meta = serviceMeta.${id} or { };
-        in
-        {
-          ${s.name} = {
-            icon = meta.icon or s.icon or "${id}.png";
-            href = "https://${s.domain}";
-            siteMonitor = monitorUrl id s;
-          }
-          // lib.optionalAttrs (meta ? description) { inherit (meta) description; };
-        }
-      ) (lib.filterAttrs (_: s: (s.group or null) == g.name) dashboardServices);
-    }) layoutGroups;
   };
 }

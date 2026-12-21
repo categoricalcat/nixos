@@ -14,8 +14,14 @@
   ];
 
   yi.services.hydra.builder.enable = true;
+  yi.services.nfsClient.enable = true;
 
   services = {
+    chrony.enable = true;
+    openssh.enable = true;
+    tailscale.enable = true;
+    nordvpn.enable = true;
+
     llama-cpp-node = {
       enable = true;
       backend = "vulkan";

@@ -56,10 +56,6 @@ in
         # Registry lookups in the imported modules key on the host name.
         hostName = "yifuwuqi";
       };
-      # nixos-install generates host keys during install; the openssh module
-      # does the same here, so ensure-host-key migrates a real first-boot key.
-      services.openssh.enable = true;
-
       users.users.yi = {
         isNormalUser = true;
         group = "yi";
@@ -93,14 +89,21 @@ in
         restartUnits = [ "harmonia.service" ];
       };
 
-      services.harmonia.cache = {
-        enable = true;
-        signKeyPaths = [ config.sops.secrets."keys/nix-cache-signing".path ];
-        settings = {
-          bind = "127.0.0.1:${toString nix-cache.port}";
-          priority = 35;
-          real_nix_store = "/nix/store";
-          nix_db_path = "/var/lib/nix-cache/db.sqlite";
+      services = {
+        # nixos-install generates host keys during install; the openssh module
+        # does the same here, so ensure-host-key migrates a real first-boot key.
+        openssh.enable = true;
+        postgresql.enable = true;
+
+        harmonia.cache = {
+          enable = true;
+          signKeyPaths = [ config.sops.secrets."keys/nix-cache-signing".path ];
+          settings = {
+            bind = "127.0.0.1:${toString nix-cache.port}";
+            priority = 35;
+            real_nix_store = "/nix/store";
+            nix_db_path = "/var/lib/nix-cache/db.sqlite";
+          };
         };
       };
 
@@ -141,6 +144,7 @@ in
 
     rebuilt = {
       imports = [ ../modules/services/ingress/nginx ];
+      services.nginx.enable = true;
       yi.ingress.role = "local";
       # The ingress is mTLS in production; the drill has no service CA or sops
       # keys, and what it verifies is recovery, so it keeps plain HTTP.

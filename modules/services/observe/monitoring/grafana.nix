@@ -1,6 +1,7 @@
 {
   allAddresses,
   config,
+  lib,
   pkgs,
   ...
 }:
@@ -88,126 +89,127 @@ let
       '';
 in
 {
-  sops.secrets."services/grafana/secret-key" = {
-    owner = "grafana";
-    group = "grafana";
-    mode = "0400";
-  };
-
-  users.users.grafana.extraGroups = [ config.services.nginx.group ];
-
-  services.grafana = {
-    enable = true;
-    dataDir = monitoring.dataDirs.grafana;
-
-    declarativePlugins = [
-      pkgs.grafanaPlugins.prometheus
-      pkgs.grafanaPlugins.loki
-      pkgs.grafanaPlugins.grafana-lokiexplore-app
-      pkgs.grafanaPlugins.grafana-metricsdrilldown-app
-      pkgs.grafanaPlugins.grafana-pyroscope-app
-      pkgs.grafanaPlugins.yesoreyeram-infinity-datasource
-      pkgs.grafanaPlugins.marcusolsson-dynamictext-panel
-      pkgs.grafanaPlugins.grafana-polystat-panel
-      pkgs.grafanaPlugins.volkovlabs-variable-panel
-      pkgs.grafanaPlugins.volkovlabs-echarts-panel
-      pkgs.grafanaPlugins.marcusolsson-calendar-panel
-      pkgs.grafanaPlugins.grafana-clock-panel
-    ];
-
-    settings = {
-      analytics.reporting_enabled = false;
-      log = {
-        mode = "console";
-        level = "debug";
-      };
-
-      server = {
-        protocol = "socket";
-        inherit (grafana) socket domain;
-        socket_gid = config.users.groups.${config.services.nginx.group}.gid;
-        socket_mode = "0660";
-        root_url = "https://${grafana.domain}/";
-      };
-
-      # The Authelia gate on yirukou is the only login; Unix socket permissions
-      # (0660 grafana:nginx) prevent local loopback processes from spoofing
-      # Remote-User, admitting only the mTLS-verified local ingress.
-      auth.disable_login_form = true;
-      "auth.proxy" = {
-        enabled = true;
-        header_name = "Remote-User";
-      };
-      users.auto_assign_org_role = "Admin";
-
-      security = {
-        disable_initial_admin_creation = true;
-        secret_key = "$__file{${config.sops.secrets."services/grafana/secret-key".path}}";
-        cookie_secure = true;
-        disable_gravatar = true;
-      };
-
-      database = {
-        type = "postgres";
-        host = postgres.socketDir;
-        name = postgres.databases.grafana;
-        user = postgres.databases.grafana;
-      };
+  config = lib.mkIf config.services.grafana.enable {
+    sops.secrets."services/grafana/secret-key" = {
+      owner = "grafana";
+      group = "grafana";
+      mode = "0400";
     };
 
-    provision = {
-      enable = true;
-      dashboards.settings.providers = [
-        {
-          name = "declarative";
-          options.path = dashboardDir;
-          disableDeletion = false;
-          foldersFromFilesStructure = false;
-        }
+    users.users.grafana.extraGroups = [ config.services.nginx.group ];
+
+    services.grafana = {
+      dataDir = monitoring.dataDirs.grafana;
+
+      declarativePlugins = [
+        pkgs.grafanaPlugins.prometheus
+        pkgs.grafanaPlugins.loki
+        pkgs.grafanaPlugins.grafana-lokiexplore-app
+        pkgs.grafanaPlugins.grafana-metricsdrilldown-app
+        pkgs.grafanaPlugins.grafana-pyroscope-app
+        pkgs.grafanaPlugins.yesoreyeram-infinity-datasource
+        pkgs.grafanaPlugins.marcusolsson-dynamictext-panel
+        pkgs.grafanaPlugins.grafana-polystat-panel
+        pkgs.grafanaPlugins.volkovlabs-variable-panel
+        pkgs.grafanaPlugins.volkovlabs-echarts-panel
+        pkgs.grafanaPlugins.marcusolsson-calendar-panel
+        pkgs.grafanaPlugins.grafana-clock-panel
       ];
-      datasources.settings = {
-        apiVersion = 1;
-        prune = false;
-        datasources = [
+
+      settings = {
+        analytics.reporting_enabled = false;
+        log = {
+          mode = "console";
+          level = "debug";
+        };
+
+        server = {
+          protocol = "socket";
+          inherit (grafana) socket domain;
+          socket_gid = config.users.groups.${config.services.nginx.group}.gid;
+          socket_mode = "0660";
+          root_url = "https://${grafana.domain}/";
+        };
+
+        # The Authelia gate on yirukou is the only login; Unix socket permissions
+        # (0660 grafana:nginx) prevent local loopback processes from spoofing
+        # Remote-User, admitting only the mTLS-verified local ingress.
+        auth.disable_login_form = true;
+        "auth.proxy" = {
+          enabled = true;
+          header_name = "Remote-User";
+        };
+        users.auto_assign_org_role = "Admin";
+
+        security = {
+          disable_initial_admin_creation = true;
+          secret_key = "$__file{${config.sops.secrets."services/grafana/secret-key".path}}";
+          cookie_secure = true;
+          disable_gravatar = true;
+        };
+
+        database = {
+          type = "postgres";
+          host = postgres.socketDir;
+          name = postgres.databases.grafana;
+          user = postgres.databases.grafana;
+        };
+      };
+
+      provision = {
+        enable = true;
+        dashboards.settings.providers = [
           {
-            name = "Prometheus";
-            orgId = 1;
-            uid = "prometheus";
-            type = "prometheus";
-            access = "proxy";
-            url = "http://127.0.0.1:${toString prometheus.port}";
-            isDefault = true;
-          }
-          {
-            name = "Loki";
-            orgId = 1;
-            uid = "loki";
-            type = "loki";
-            access = "proxy";
-            url = "http://127.0.0.1:${toString loki.port}";
-          }
-          {
-            name = "Infinity";
-            orgId = 1;
-            uid = "infinity";
-            type = "yesoreyeram-infinity-datasource";
-            access = "proxy";
-            jsonData = { };
+            name = "declarative";
+            options.path = dashboardDir;
+            disableDeletion = false;
+            foldersFromFilesStructure = false;
           }
         ];
+        datasources.settings = {
+          apiVersion = 1;
+          prune = false;
+          datasources = [
+            {
+              name = "Prometheus";
+              orgId = 1;
+              uid = "prometheus";
+              type = "prometheus";
+              access = "proxy";
+              url = "http://127.0.0.1:${toString prometheus.port}";
+              isDefault = true;
+            }
+            {
+              name = "Loki";
+              orgId = 1;
+              uid = "loki";
+              type = "loki";
+              access = "proxy";
+              url = "http://127.0.0.1:${toString loki.port}";
+            }
+            {
+              name = "Infinity";
+              orgId = 1;
+              uid = "infinity";
+              type = "yesoreyeram-infinity-datasource";
+              access = "proxy";
+              jsonData = { };
+            }
+          ];
+        };
       };
     };
-  };
 
-  systemd.services.grafana =
-    monitoringLib.mkWantsAfter [
-      "sops-install-secrets.service"
-      "prometheus.service"
-      "loki.service"
-    ]
-    // {
-      # Keep the /run/grafana inode across restarts so confined nginx's bind
-      # mount keeps seeing grafana.sock without restarting nginx.
-      serviceConfig.RuntimeDirectoryPreserve = true;
-    };
+    systemd.services.grafana =
+      monitoringLib.mkWantsAfter [
+        "sops-install-secrets.service"
+        "prometheus.service"
+        "loki.service"
+      ]
+      // {
+        # Keep the /run/grafana inode across restarts so confined nginx's bind
+        # mount keeps seeing grafana.sock without restarting nginx.
+        serviceConfig.RuntimeDirectoryPreserve = true;
+      };
+  };
 }

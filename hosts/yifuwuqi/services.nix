@@ -53,6 +53,7 @@ in
 
   yi = {
     ingress.role = "local";
+    cockpit.enable = true;
 
     tailscale = {
       # Subnet router for the fallback uplink's router only: enp4s0 is the sole
@@ -76,6 +77,15 @@ in
     };
 
     services = {
+      cloudflared.enable = true;
+      firecrawl.enable = true;
+      pinepods.enable = true;
+      prometheusExporters.enable = true;
+      valkey.enable = true;
+      authelia.enable = true;
+      githubRunner.enable = true;
+      forgejoRunner.enable = true;
+
       hydra = {
         enable = true;
         ciTrigger.enable = true;
@@ -134,6 +144,24 @@ in
   };
 
   services = {
+    chrony.enable = true;
+    openssh.enable = true;
+    tailscale.enable = true;
+    avahi.enable = true;
+    nfs.server.enable = true;
+    postgresql.enable = true;
+    nginx.enable = true;
+    forgejo.enable = true;
+    prometheus.enable = true;
+    cadvisor.enable = true;
+    loki.enable = true;
+    vector.enable = true;
+    grafana.enable = true;
+    dufs.enable = true;
+    searx.enable = true;
+    jellyfin.enable = true;
+    homepage-dashboard.enable = true;
+
     logrotate = {
       enable = true;
       checkConfig = true;

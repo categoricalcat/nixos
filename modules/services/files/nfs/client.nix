@@ -51,48 +51,52 @@ let
   };
 in
 {
-  boot.supportedFilesystems = [ "nfs" ];
+  options.yi.services.nfsClient.enable = lib.mkEnableOption "NFSv4.2 mounts of the yifuwuqi shares";
 
-  # nixpkgs tasks/filesystems/nfs.nix unconditionally enables rpcbind
-  # (0.0.0.0:111 / [::]:111 TCP+UDP); NFSv4.2 clients use TCP 2049 only.
-  services.rpcbind.enable = lib.mkForce false;
+  config = lib.mkIf config.yi.services.nfsClient.enable {
+    boot.supportedFilesystems = [ "nfs" ];
 
-  fileSystems = lib.mergeAttrsList (
-    map (name: {
-      "/mnt/nfs/${name}" = {
-        device = "${serverIp}:/${name}";
-        fsType = "nfs";
-        options = mountCommonOptions;
-      };
-    }) shares
-  );
+    # nixpkgs tasks/filesystems/nfs.nix unconditionally enables rpcbind
+    # (0.0.0.0:111 / [::]:111 TCP+UDP); NFSv4.2 clients use TCP 2049 only.
+    services.rpcbind.enable = lib.mkForce false;
 
-  systemd = {
-    services = {
-      "user@" = {
-        after = mountUnitNames ++ automountUnitNames;
-      };
+    fileSystems = lib.mergeAttrsList (
+      map (name: {
+        "/mnt/nfs/${name}" = {
+          device = "${serverIp}:/${name}";
+          fsType = "nfs";
+          options = mountCommonOptions;
+        };
+      }) shares
+    );
 
-      # Mask NFSv2/v3 NLM status daemons pulled by nfs-client.target;
-      # rpcbind.socket is disabled above for NFSv4.2-only clients.
-      rpc-statd.enable = lib.mkForce false;
-      rpc-statd-notify.enable = lib.mkForce false;
+    systemd = {
+      services = {
+        "user@" = {
+          after = mountUnitNames ++ automountUnitNames;
+        };
 
-      nfs-mounts-recover = {
-        description = "Recover failed NFS automount units";
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = lib.getExe recoverScript;
+        # Mask NFSv2/v3 NLM status daemons pulled by nfs-client.target;
+        # rpcbind.socket is disabled above for NFSv4.2-only clients.
+        rpc-statd.enable = lib.mkForce false;
+        rpc-statd-notify.enable = lib.mkForce false;
+
+        nfs-mounts-recover = {
+          description = "Recover failed NFS automount units";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = lib.getExe recoverScript;
+          };
         };
       };
-    };
 
-    timers.nfs-mounts-recover = {
-      description = "Periodically recover failed NFS automount units";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "1min";
-        OnUnitActiveSec = "30s";
+      timers.nfs-mounts-recover = {
+        description = "Periodically recover failed NFS automount units";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "1min";
+          OnUnitActiveSec = "30s";
+        };
       };
     };
   };
