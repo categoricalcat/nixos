@@ -1,4 +1,4 @@
-# Vulkan stable-diffusion.cpp HTTP server (`sd-server`) driven by modules/services/ai/models.nix.
+# Vulkan stable-diffusion.cpp HTTP server (`sd-server`) driven by the AI model registry.
 #
 # Runs `sd-server` with CPU-backed parameters so GPU replicas are prefetched,
 # cached while sampling, and reclaimed afterward. This saturates `Vulkan0`

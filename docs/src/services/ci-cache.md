@@ -9,16 +9,16 @@ This page walks through the first-time setup of the self-hosted Hydra CI and sig
 
 ## Configuration Sources
 
-| Component                         | File                                                                              |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| Domains, ports, builder weights   | `modules/addresses/hosts.nix` (under `yifuwuqi.services` & `hosts.*.nixBuild`)    |
-| Forgejo server                    | `modules/services/forgejo.nix`                                                    |
-| Forgejo Actions runner            | `modules/services/forgejo-runner.nix`                                             |
-| Hydra coordinator + Harmonia      | `modules/services/hydra/coordinator.nix`                                          |
-| Remote Hydra builder (`yitaishi`) | `modules/services/hydra/builder.nix`                                              |
-| Client cache trust (all hosts)    | `modules/services/hydra/cache-client.nix` (enabled in `modules/nix-settings.nix`) |
-| Hydra bridge CLI (TypeScript)     | `packages/hydra-bridge/`                                                          |
-| Reverse proxy (nginx + Authelia)  | `modules/services/nginx/{edge,local-ingress,proxy-vhosts}.nix`                    |
+| Component                         | File                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Domains, ports, builder weights   | `modules/addresses/hosts.nix` (under `yifuwuqi.services` & `hosts.*.nixBuild`)       |
+| Forgejo server                    | `modules/services/ci/forgejo.nix`                                                    |
+| Forgejo Actions runner            | `modules/services/ci/forgejo-runner.nix`                                             |
+| Hydra coordinator + Harmonia      | `modules/services/ci/hydra/coordinator.nix`                                          |
+| Remote Hydra builder (`yitaishi`) | `modules/services/ci/hydra/builder.nix`                                              |
+| Client cache trust (all hosts)    | `modules/services/ci/hydra/cache-client.nix` (enabled in `modules/nix-settings.nix`) |
+| Hydra bridge CLI (TypeScript)     | `packages/hydra-bridge/`                                                             |
+| Reverse proxy (nginx + Authelia)  | `modules/services/ingress/nginx/{edge,local-ingress,proxy-vhosts}.nix`               |
 
 Active endpoints:
 
@@ -93,7 +93,7 @@ The script is idempotent (preserves existing keys unless `--rotate` is passed), 
 
 ## Troubleshooting
 
-- **Missing jobs due to evaluator memory cap:** Check `https://hydra.aset.love/eval/<id>/errors`; `evaluator_workers * evaluator_max_memory_size` in `modules/services/hydra/coordinator.nix` (`2 * 4608 MiB = 9 GiB`) must stay within `hydra-evaluator.service`'s `MemoryHigh`/`MemoryMax` (`10G`/`12G`).
+- **Missing jobs due to evaluator memory cap:** Check `https://hydra.aset.love/eval/<id>/errors`; `evaluator_workers * evaluator_max_memory_size` in `modules/services/ci/hydra/coordinator.nix` (`2 * 4608 MiB = 9 GiB`) must stay within `hydra-evaluator.service`'s `MemoryHigh`/`MemoryMax` (`10G`/`12G`).
 - **CI queued with no active builder:** Check `http://127.0.0.1:24206/status` for `hasCapacity` and `storeFreePercent`, and confirm a `hydra-builder` is connected (`machinesTotal`). Hydra's builder default disables a host below 10% free space, which is ~91 GiB on `yifuwuqi`'s 915 GiB root; the builders use 5% (~46 GiB on `yifuwuqi`), and `yifuwuqi`'s queue runner keeps `minimumDiskFree = 20` GiB as the hard stop. `yitaishi` has no queue runner and relies on its 5% root threshold; it is off overnight, so the `yifuwuqi` fallback must stay eligible. `nh clean` only reclaims unrooted store paths: retained Hydra evaluations are GC-rooted, and `/persist/media` dominates `yifuwuqi`'s usage, so run GC after the 02:15/14:15 `hydra-update-gc-roots` prune rather than expecting one pass to free tens of GiB.
 - **Runner misses updated `hydra-bridge` CLI:** `forgejo-runner-yifuwuqi.service` sets `restartIfChanged = false` so self-deploys never kill in-flight CD jobs; run `systemctl restart forgejo-runner-yifuwuqi.service` as `root` when idle after `hydra-bridge` changes.
 - **Unindexed host store path returns `404`:** Expected — `harmonia` serves only CI-approved closures indexed into `/var/lib/nix-cache/db.sqlite` by `hydra-cache-sync.service`.

@@ -127,7 +127,7 @@ in
   # --- container-restart-policy -----------------------------------------------
   # Every declared OCI container unit disables start rate limiting and backs off
   # 30s between automatic restarts so transient boot/DNS outages self-heal
-  # instead of tripping a permanent start-limit-hit (modules/virtualisation/podman.nix).
+  # instead of tripping a permanent start-limit-hit.
   containerRestartPolicy = lib.map (
     host:
     let

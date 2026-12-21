@@ -222,7 +222,7 @@ lib.mkIf cfg.enable {
       "podman-gluetun".serviceConfig = {
         # A port-forwarding give-up exits gluetun with status 0, which
         # Restart=on-failure (oci-containers.nix) ignores; Restart=always +
-        # ExecStartPost re-queues consumers under modules/virtualisation/podman.nix's
+        # ExecStartPost re-queues consumers under the podman module's
         # 30s backoff (no start limit, monitored by PodmanServiceRestartLoop) so
         # VPN recovery survives prolonged WAN outages.
         Restart = lib.mkForce "always";

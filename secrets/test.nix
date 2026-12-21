@@ -1,5 +1,5 @@
 # Clean-VM disaster-recovery drill: rehearses the bootstrap runbook's most
-# dangerous assumption (docs/src/hardware/bootstrap-runbook.md) — that
+# dangerous assumption in the bootstrap runbook — that
 # identity, secrets, ownership, and data come back together on a rebuilt
 # machine — with synthetic keys only. Nothing real is encrypted or decrypted.
 #
@@ -9,11 +9,11 @@
 # (PostgreSQL dump for forgejo and SOPS-encrypted cache signing key). `rebuilt`
 # plays the lost machine reinstalled from scratch: fresh identity, nothing
 # decryptable until the survivor rekeys via `sops updatekeys` with the real
-# creation-rules renderer (secrets/keys.nix sopsYamlFor), then restore,
+# creation-rules renderer (sopsYamlFor), then restore,
 # re-activate, and serve the restored state through the real local ingress.
 #
 # Deliberately out of scope: the `nixos-install` step itself (upstream-tested)
-# and the AdGuard->Unbound resolver chain (modules/services/unbound.nix needs
+# and the AdGuard->Unbound resolver chain (unbound needs
 # a host-local valkey; access is asserted at the ingress layer over the
 # registry LAN address instead). The rebuilt node's spare disk stands in for
 # the freshly installed root disk: bootstrap-disk partitions it with the
@@ -140,7 +140,7 @@ in
     };
 
     rebuilt = {
-      imports = [ ../modules/services/nginx ];
+      imports = [ ../modules/services/ingress/nginx ];
       yi.ingress.role = "local";
       # The ingress is mTLS in production; the drill has no service CA or sops
       # keys, and what it verifies is recovery, so it keeps plain HTTP.

@@ -40,7 +40,7 @@ Nix distributed builds authenticate over SSH using the dedicated `nix-builder` u
 
 ### 2.1 Security Model
 
-- **No Trust-On-First-Use (TOFU)**: `/etc/ssh/ssh_known_hosts` is generated deterministically by `modules/services/ssh/known-hosts.nix` from `secrets/keys.nix` and `modules/addresses.nix`.
+- **No Trust-On-First-Use (TOFU)**: `/etc/ssh/ssh_known_hosts` is generated deterministically by `modules/services/identity/ssh/known-hosts.nix` from `secrets/keys.nix` and `modules/addresses.nix`.
 - **Locked-Down User**: The `nix-builder` user is restricted via SSH `ForceCommand nix-daemon --stdio` with all TTY, port forwarding, agent forwarding, and X11 forwarding disabled.
 - **Trusted Nix User**: `nix-builder` is listed in `nix.settings.trusted-users` on build servers, permitting direct communication with the Nix daemon.
 
@@ -76,7 +76,7 @@ ______________________________________________________________________
 
 ## 3. Signed Binary Cache Integration (`Harmonia`)
 
-Every host in the gang automatically imports `modules/services/hydra/cache-client.nix` via `modules/nix-settings.nix`:
+Every host in the gang automatically imports `modules/services/ci/hydra/cache-client.nix` via `modules/nix-settings.nix`:
 
 - **Substituter URL**: `https://nix-cache.aset.love` (`harmonia` binds loopback `127.0.0.1:24209` behind `yifuwuqi`'s local ingress; on-host CD uses `http://127.0.0.1:24209`)
 - **Pinned Public Key**: read from `secrets/keys/nix-cache.pub` (`nix-cache.aset.love-1:ASQpnHhaFT84+nTV8+GzC0siJwJCKWn07sXRcSyFYMM=`)
@@ -128,11 +128,11 @@ ______________________________________________________________________
 ## 6. Key Source Files
 
 - `modules/distributed-builds.nix`
-- `modules/services/ssh/default.nix`
-- `modules/services/ssh/known-hosts.nix`
-- `modules/services/hydra/cache-client.nix`
-- `modules/services/hydra/coordinator.nix`
-- `modules/services/hydra/builder.nix`
+- `modules/services/identity/ssh/default.nix`
+- `modules/services/identity/ssh/known-hosts.nix`
+- `modules/services/ci/hydra/cache-client.nix`
+- `modules/services/ci/hydra/coordinator.nix`
+- `modules/services/ci/hydra/builder.nix`
 - `modules/addresses.nix`
 - `secrets/keys.nix`
 - `secrets/keys/nix-cache.pub`

@@ -32,8 +32,7 @@
           addresses.network.lan.ipv4.address
         ];
 
-        # The metric-100 default route is owned exclusively by wan-monitor
-        # (see ../../../../modules/gateway-failover/default.nix), which
+        # The metric-100 default route is owned exclusively by wan-monitor, which
         # withdraws it while the uplink is unhealthy, so networkd must not
         # install it. wan-monitor also pins a /32 host route to each probe
         # target via the LAN gateway, so those appearing on eno1 is expected.

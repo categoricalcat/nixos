@@ -7,7 +7,7 @@
 }:
 let
   # Independent policy predicates: every expectation below is a literal,
-  # never a value imported from modules/services/ssh/crypto.nix or the mtls
+  # never a value imported from the ssh crypto module or the mtls
   # SSOT — the contract must catch those drifting, not inherit them.
   pqKex = k: lib.match "^(mlkem768|sntrup761)[a-z0-9@.-]*$" k != null;
   pqCipher = c: c == "chacha20-poly1305@openssh.com" || c == "aes256-gcm@openssh.com";

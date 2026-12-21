@@ -17,6 +17,6 @@
   pkgs.wget
   pkgs.zip
   # Manual secrets.md host-key checks need this outside the devshell,
-  # same rationale as keeping sops in modules/packages.
+  # same rationale as keeping sops in the system package set.
   pkgs.ssh-to-age
 ]

@@ -31,7 +31,7 @@ ______________________________________________________________________
 
 ______________________________________________________________________
 
-## 2. NFSv4.2 Server Configuration (`modules/services/nfs/server.nix`)
+## 2. NFSv4.2 Server Configuration (`modules/services/files/nfs/server.nix`)
 
 Hosted on `yifuwuqi` using the Linux kernel NFSv4 server (`services.nfs.server`):
 
@@ -46,7 +46,7 @@ Hosted on `yifuwuqi` using the Linux kernel NFSv4 server (`services.nfs.server`)
 
 ______________________________________________________________________
 
-## 3. NFSv4.2 Client Automounts (`modules/services/nfs/client.nix`)
+## 3. NFSv4.2 Client Automounts (`modules/services/files/nfs/client.nix`)
 
 Deployed across client machines (`yitaishi`, `yixiaoqing`, `yichuang`):
 
@@ -69,7 +69,7 @@ Mount options:
 
 ______________________________________________________________________
 
-## 4. WebDAV Storage (`modules/services/webdav.nix`)
+## 4. WebDAV Storage (`modules/services/files/webdav.nix`)
 
 - **Host**: `yifuwuqi` (`127.0.0.1:24084`, proxied via PQ mTLS through `yirukou` at `https://webdav.aset.love`).
 - **Engine**: `services.dufs` running as `yi:yi` (`UMask = "0002"`, symlink escape disabled).
@@ -80,7 +80,7 @@ ______________________________________________________________________
 
 ## 5. Key Source Files
 
-- `modules/services/nfs/server.nix`
-- `modules/services/nfs/client.nix`
-- `modules/services/webdav.nix`
+- `modules/services/files/nfs/server.nix`
+- `modules/services/files/nfs/client.nix`
+- `modules/services/files/webdav.nix`
 - `hosts/yifuwuqi/services.nix`

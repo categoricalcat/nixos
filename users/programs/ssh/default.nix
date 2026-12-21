@@ -5,9 +5,9 @@
 }:
 let
   keys = import ../../../secrets/keys.nix;
-  crypto = import ../../../modules/services/ssh/crypto.nix;
+  crypto = import ../../../modules/services/identity/ssh/crypto.nix;
   allAddresses = import ../../../modules/addresses.nix;
-  dynamicSshConfig = import ../../../modules/services/ssh/dynamic.nix {
+  dynamicSshConfig = import ../../../modules/services/identity/ssh/dynamic.nix {
     inherit lib allAddresses keys;
   };
 in

@@ -13,7 +13,7 @@
     ../../modules/keyboard/fcitx5.nix
     ./common.nix
     ../programs/opencode.nix
-    ../../modules/services/dsh/home.nix
+    ../../modules/services/ai/dsh/home.nix
     ../programs/kitty.nix
     ../programs/mprisence.nix
     ../programs/fluxer.nix

@@ -123,7 +123,7 @@ Assigning a score alone does not force a preference; raise the profile's `min_fo
 
 ## 9. Podcasts (Pinepods)
 
-Pinepods (`modules/services/pinepods.nix`) is a podcast catcher. It downloads other people's shows and does not publish any. It runs with its own Postgres and Valkey sidecars on an internal container network; state lives under `/var/lib/container-volumes/pinepods`, with downloaded podcasts stored in `/persist/media/podcasts`:
+Pinepods (`modules/services/media/pinepods.nix`) is a podcast catcher. It downloads other people's shows and does not publish any. It runs with its own Postgres and Valkey sidecars on an internal container network; state lives under `/var/lib/container-volumes/pinepods`, with downloaded podcasts stored in `/persist/media/podcasts`:
 
 1. Open `https://pinepods.aset.love` and create the first admin account when prompted. Pinepods stays outside the Authelia gate so podcast and mobile clients can reach its API.
 1. Import subscriptions via OPML (Settings → Import/Export) or add podcasts by search/RSS.

@@ -16,7 +16,7 @@ let
 in
 {
   imports = [
-    ./services/hydra/cache-client.nix
+    ./services/ci/hydra/cache-client.nix
   ];
 
   yi.services.nixCache.client = {

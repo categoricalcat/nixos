@@ -8,8 +8,8 @@
 }:
 
 let
-  # Vendored @types/node + undici-types tree, shared with packages/arr,
-  # packages/firecrawl-mcp, and the devshell (nix/node-types.nix).
+  # Vendored @types/node + undici-types tree, shared with the other TypeScript
+  # packages and the devshell.
   nodeModules = callPackage ../../nix/node-types.nix { };
 in
 stdenv.mkDerivation {

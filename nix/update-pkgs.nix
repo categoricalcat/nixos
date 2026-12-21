@@ -1,4 +1,4 @@
-# Package entrypoint for `nix-update -f nix/update-pkgs.nix`.
+# Package entrypoint for `update-hashes` (`nix-update -f`).
 {
   system ? builtins.currentSystem,
 }:
@@ -11,7 +11,9 @@ let
   };
 in
 {
-  adguard-exporter = pkgs.callPackage ../modules/services/monitoring/adguard-exporter/package.nix { };
+  adguard-exporter =
+    pkgs.callPackage ../modules/services/observe/monitoring/adguard-exporter/package.nix
+      { };
   amplitube = pkgs.callPackage ../modules/audio/ik-product-manager.nix { };
   eslint-env = pkgs.callPackage ../packages/eslint { };
   sdcpp-webui = pkgs.callPackage ../modules/services/ai/sd-cpp-webui.nix { };

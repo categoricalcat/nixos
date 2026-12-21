@@ -14,7 +14,7 @@
       # nothing connects across the LAN, so this instance never needs to be
       # reachable off-box. unbound's cachedb is synchronous and blocks a worker
       # thread per query, which is why it must not traverse a link that can go
-      # down (see modules/services/unbound.nix).
+      # down.
       bind = "127.0.0.1";
       port = addresses.services.valkey.port;
       # unbound SETs keys with EX = clamped DNS TTL + serve-expired-ttl

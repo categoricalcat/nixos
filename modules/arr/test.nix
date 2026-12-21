@@ -1,4 +1,4 @@
-# Full-stack VM integration check for packages/arr: real Servarr daemons,
+# Full-stack VM integration check for the arr package: real Servarr daemons,
 # Bazarr Dynaconf wiring, arr-reconcile, custom Cardigann parser, and
 # qBittorrent 5.x [WebUI] HostHeaderValidation=false behind a port remap.
 {
@@ -145,7 +145,7 @@ in
       services = {
         # No upstream network access inside the VM test sandbox.
         recyclarr.enable = lib.mkForce false;
-        # Seerr overlay is tested standalone in packages/arr default.nix checkPhase.
+        # Seerr overlay is tested standalone in the arr package checkPhase.
         seerr.enable = lib.mkForce false;
         prowlarr.settings.log.consolelevel = "Warn";
         radarr.settings.log.consolelevel = "Warn";

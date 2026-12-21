@@ -108,9 +108,9 @@ in
           shell = pkgs.bash;
         };
 
-        # Read-only AI account (see docs/src/services/ai-ssh.md).
+        # Read-only AI account.
         # ForceCommand-gated on the sshd side: a hostile ai key can only run the
-        # whitelisted reads in modules/services/ssh/scripts/ai-gate.sh.
+        # whitelisted reads in the ai-gate script.
         ai = {
           isSystemUser = true;
           group = "ai";
@@ -169,7 +169,7 @@ in
       pkgs.writeShellApplication {
         name = "ai-ssh";
         runtimeInputs = [ pkgs.coreutils ];
-        # The key path is threaded from secrets/keys.nix (Decision 2): the
+        # The key path is threaded from the key registry (Decision 2): the
         # wrapper must never hardcode key material locations.
         text = ''
           AI_SSH_KEY="${keys.paths.aiSshKey}"

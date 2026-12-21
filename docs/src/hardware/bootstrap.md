@@ -37,7 +37,7 @@ fprintd-verify
 
 ______________________________________________________________________
 
-## 3. TPM2 Virtual FIDO2 Token (`modules/services/tpm-fido2.nix`)
+## 3. TPM2 Virtual FIDO2 Token (`modules/services/identity/tpm-fido2.nix`)
 
 Optional on `yixiaoqing` (disabled by default so Chrome defaults to QR-code passkeys). When enabled (`security.tpm-fido2.enable = true`), verify the user daemon and `/dev/uhid`:
 

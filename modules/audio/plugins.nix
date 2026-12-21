@@ -30,7 +30,7 @@ in
   environment.systemPackages = [
     # DAWs & Audio Editors
     pkgs.reaper
-    # Loaded via the UserPlugins symlink in modules/audio/home.nix (ReaLearn/Helgobox delivery)
+    # Loaded via the UserPlugins symlink (ReaLearn/Helgobox delivery)
     pkgs.reaper-reapack-extension
     # pkgs.ardour
     # pkgs.bitwig-studio
@@ -125,7 +125,7 @@ in
     pkgs.alsa-scarlett-gui
 
     # MIDI tools: aconnect/amidi/aplaymidi (port verification, Launchkey bootloader
-    # firmware flash fallback — docs/src/audio/midi-controllers.md) + show-midi GUI monitor
+    # firmware flash fallback) + show-midi GUI monitor
     pkgs.alsa-utils
     pkgs.show-midi
   ];

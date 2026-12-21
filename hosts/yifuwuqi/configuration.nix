@@ -60,7 +60,7 @@ in
     algorithm = "zstd";
   };
 
-  # Measured contention fixes (docs/src/hardware/new-compute-host-research.md):
+  # Measured contention fixes:
   # CI and build bursts starved interactive and media load, so they yield CPU
   # and disk weight under contention, and per-build parallelism is capped to 4
   # threads on this 8C/16T box so single derivations cannot saturate all cores.

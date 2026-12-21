@@ -123,7 +123,7 @@
 
   # --- listener-exposure -----------------------------------------------------
   # The closed disposition list of the "Interface-Level Listener Exceptions"
-  # policy (docs/src/networking/sysctl-firewall.md): every port a host opens
+  # policy: every port a host opens
   # must be here with the reason it is not an nginx vhost, and every row here
   # must still match a declared port. The table is deliberately hand-written,
   # not derived: deriving it would restate the config and notice nothing, while

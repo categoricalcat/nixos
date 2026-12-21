@@ -66,29 +66,29 @@ The CI workflow runs on pushes to `main` and `develop` and manual `workflow_disp
 
 ______________________________________________________________________
 
-## 3. Hydra Coordinator & Builders (`modules/services/hydra/`)
+## 3. Hydra Coordinator & Builders (`modules/services/ci/hydra/`)
 
-- **Coordinator (`modules/services/hydra/coordinator.nix`, `yifuwuqi`)**:
+- **Coordinator (`modules/services/ci/hydra/coordinator.nix`, `yifuwuqi`)**:
   - `hydra-server` (`127.0.0.1:24204`), `hydra-ws` (`127.0.0.1:24207`), `hydra-queue-runner` (REST `127.0.0.1:24206`, gRPC `100.69.0.6:24205` with bearer-token auth and firewall restricted strictly to `yitaishi`), `hydra-evaluator` (`max_concurrent_evals = 1`, `evaluator_workers = 2`, `evaluator_max_memory_size = 4608`, `MemoryHigh = 10G`, `MemoryMax = 12G`), `hydra-notify` (`127.0.0.1:24208` metrics), and `postgresqlBackup-hydra.timer`.
   - Declarative bootstrap: `hydra-bootstrap-admin` reconciles `admin` and `forgejo-trigger` (`eval-jobset` only) from SOPS; `hydra-sync-jobsets` reconciles project `nixos` and `main`/`develop` flake jobsets (`keepnr = 3`, `checkinterval = 0`).
   - Isolated Harmonia cache (`127.0.0.1:24209`): reads only `/var/lib/nix-cache/db.sqlite` maintained by `hydra-cache-sync.timer` (recursive SQLite CTE over read-only `/nix/var/nix/db/db.sqlite`), never signing arbitrary host store paths.
 - **Builders**:
   - `yifuwuqi` local `hydra-builder` (`speedFactor: 240`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds).
-  - `yitaishi` remote `hydra-builder` (`modules/services/hydra/builder.nix`, `speedFactor: 360`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds), preferred over Tailscale gRPC when online; if offline, builds fall back cleanly to `yifuwuqi`.
+  - `yitaishi` remote `hydra-builder` (`modules/services/ci/hydra/builder.nix`, `speedFactor: 360`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds), preferred over Tailscale gRPC when online; if offline, builds fall back cleanly to `yifuwuqi`.
   - The 5% thresholds are explicit: Hydra's 10% default is ~91 GiB on `yifuwuqi`'s 915 GiB root, which the live rooted store plus `/persist` media can make unreachable. `yifuwuqi`'s queue runner still stops at `minimumDiskFree = 20` GiB; `yitaishi` has no queue runner, so its 5% root threshold is its only floor.
 
 ______________________________________________________________________
 
 ## 4. Self-Hosted Runners Configuration
 
-### 4.1 Forgejo Native Runner (`modules/services/forgejo-runner.nix`)
+### 4.1 Forgejo Native Runner (`modules/services/ci/forgejo-runner.nix`)
 
 - **Instance**: `forgejo-runner-yifuwuqi` running on `yifuwuqi` as `nix-builder:nogroup` (`labels = ["native:host"]`, `capacity = 4`, `restartIfChanged = false`).
 - **Server Connection**: `http://127.0.0.1:24200` (on-host loopback; `https://forgejo.aset.love` sits behind Authelia).
 - **Environment**: Injects `HYDRA_INTERNAL_URL = "http://127.0.0.1:24204"` and `NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:24209"`, plus `hydra-bridge`, `deploy-rs`, `dix`, `flake-checker`, `trivy`, and `nix-fast-build` (retained for `ci/auto-maintenance.sh`'s Git-free `bwrap` sandbox verification).
 - **Sandboxing Policy**: Untrusted auto-maintenance verification and AI repair drop privileges via `/run/wrappers/bin/drop-to-none` into a `bubblewrap` mount namespace without access to `/var/lib/nix-builder/.ssh/id_deploy`, `/run/secrets/tokens/hydra-trigger-password`, or `nix-daemon` `trusted-users`, and `nftables` (`sandbox-egress`) keeps `none` and `nixbld` off private networks (see [Auto-Maintenance Bot](auto-maintenance.md)).
 
-### 4.2 GitHub Actions Runner (`modules/services/github-runner.nix`)
+### 4.2 GitHub Actions Runner (`modules/services/ci/github-runner.nix`)
 
 - **Target Repository**: `https://github.com/categoricalcat/nixos`.
 - **User**: `nix-builder:nogroup`.
@@ -135,6 +135,6 @@ ______________________________________________________________________
 - `ci/deploy.sh`
 - `ci/lib.sh`
 - `packages/hydra-bridge/`
-- `modules/services/hydra/{coordinator,builder,cache-client}.nix`
-- `modules/services/forgejo-runner.nix`
-- `modules/services/github-runner.nix`
+- `modules/services/ci/hydra/{coordinator,builder,cache-client}.nix`
+- `modules/services/ci/forgejo-runner.nix`
+- `modules/services/ci/github-runner.nix`

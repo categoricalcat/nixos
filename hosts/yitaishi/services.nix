@@ -5,12 +5,12 @@
 }:
 {
   imports = [
-    ../../modules/services/tailscale.nix
-    ../../modules/services/lan-mouse.nix
-    ../../modules/services/nordvpn.nix
+    ../../modules/services/overlay/tailscale.nix
+    ../../modules/desktop/lan-mouse.nix
+    ../../modules/services/overlay/nordvpn.nix
     ../../modules/services/ai/llama-cpp.nix
     ../../modules/services/ai/sd-cpp.nix
-    ../../modules/services/hydra/builder.nix
+    ../../modules/services/ci/hydra/builder.nix
   ];
 
   yi.services.hydra.builder.enable = true;

@@ -6,17 +6,17 @@
 
 {
   imports = [
-    ../../modules/services/ssh
-    ../../modules/services/tailscale.nix
-    ../../modules/services/cockpit.nix
-    ../../modules/services/adguardhome.nix
-    ../../modules/services/unbound.nix
+    ../../modules/services/identity/ssh
+    ../../modules/services/overlay/tailscale.nix
+    ../../modules/services/observe/cockpit.nix
+    ../../modules/services/dns/adguardhome.nix
+    ../../modules/services/dns/unbound.nix
     ../../modules/services/valkey.nix
-    ../../modules/services/nginx
-    ../../modules/services/monitoring/exporters.nix
-    ../../modules/services/monitoring/promtail.nix
-    ../../modules/services/monitoring/security-monitor
-    ../../modules/services/monitoring/disk-usage.nix
+    ../../modules/services/ingress/nginx
+    ../../modules/services/observe/monitoring/exporters.nix
+    ../../modules/services/observe/monitoring/promtail.nix
+    ../../modules/services/observe/monitoring/security-monitor
+    ../../modules/services/observe/monitoring/disk-usage.nix
     ./goaccess.nix
   ];
 

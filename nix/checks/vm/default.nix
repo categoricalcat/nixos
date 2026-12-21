@@ -34,7 +34,7 @@
         );
 
         nginx-confinement = pkgs.testers.runNixOSTest (
-          import ../../../modules/services/nginx/confinement-test.nix {
+          import ../../../modules/services/ingress/nginx/confinement-test.nix {
             sopsNix = inputs.sops-nix;
           }
         );
@@ -57,7 +57,7 @@
           }
         );
 
-        # Runs hosts/yirukou/networking/dns-recovery.nix against systemd-resolved
+        # Runs the yirukou DNS recovery module against systemd-resolved
         # configured as on yirukou, with a stub standing in for AdGuard (:53) and
         # Unbound (its loopback listener).
         yirukou-dns-recovery =
@@ -155,7 +155,7 @@
           }
         );
 
-        # Prove modules/services/nfs/{server,client}.nix operate NFSv4.2-only
+        # Prove the NFS server and client modules operate NFSv4.2-only
         # without rpcbind or v2/v3 statd (zero :111 listeners, TCP 2049 bound
         # strictly to 100.69.0.6, all_squash to yi:yi, and clean systemd state).
         nfs-v4-no-rpcbind =
@@ -182,7 +182,7 @@
               server =
                 { lib, ... }:
                 {
-                  imports = [ (withVmFs ../../../modules/services/nfs/server.nix) ];
+                  imports = [ (withVmFs ../../../modules/services/files/nfs/server.nix) ];
                   _module.args.addresses.network.tailscale = {
                     interface = "eth1";
                     ipv4 = {
@@ -221,7 +221,7 @@
               client =
                 { lib, ... }:
                 {
-                  imports = [ (withVmFs ../../../modules/services/nfs/client.nix) ];
+                  imports = [ (withVmFs ../../../modules/services/files/nfs/client.nix) ];
                   _module.args.allAddresses.hosts.yifuwuqi.network.tailscale.ipv4.host = "100.69.0.6";
                   virtualisation.vlans = [ 1 ];
                   # Override the NixOS test driver's auto-assigned 192.168.1.x VLAN IP.

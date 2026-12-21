@@ -6,8 +6,7 @@
       # Fallback uplink. networkd owns its default route: UseGateway installs
       # the lease's router at a metric above the primary's and restores it
       # with every lease, so it is already in place whenever wan-monitor
-      # withdraws the primary default (see
-      # modules/gateway-failover/default.nix).
+      # withdraws the primary default.
       "35-enp4s0" = {
         matchConfig.Name = addresses.network.secondary.interface;
         networkConfig = {

@@ -15,7 +15,7 @@ _: {
         settings.addGcRoot = false;
         settings.hooks = {
           # treefmt already runs deadnix, nixf-diagnose, statix, and nixfmt via
-          # config.treefmt.build.wrapper (nix/treefmt.nix).
+          # config.treefmt.build.wrapper.
           treefmt.enable = true;
           gitleaks.enable = true;
 

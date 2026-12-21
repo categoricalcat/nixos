@@ -1,8 +1,8 @@
 _:
 
 {
-  # Shared desktop keybindings consumed across GNOME (modules/desktop/gnome/home.nix)
-  # and the scrolling compositors (modules/desktop/keybinds/scrolling.nix).
+  # Shared desktop keybindings consumed across GNOME and the scrolling
+  # compositors.
   bindings = {
     terminal = {
       description = "Open Terminal";

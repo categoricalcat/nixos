@@ -11,8 +11,8 @@
       treefmt = {
         projectRootFile = "flake.nix";
         package = pkgs.treefmt;
-        # Registry-rendered fragments (docs/generate.nix) and nvfetcher outputs
-        # (nix/sources/generated.*) are machine-owned, so formatters must not touch them.
+        # Registry-rendered fragments and nvfetcher outputs are machine-owned, so
+        # formatters must not touch them.
         settings.excludes = [
           "docs/src/generated/*"
           "nix/sources/generated.*"
@@ -38,7 +38,7 @@
             package = pkgs.nixfmt;
             priority = 3;
           };
-          # users/assets/dotfiles/zshrc stays deliberately unformatted:
+          # The zshrc stays deliberately unformatted:
           # shfmt/shellcheck support bash/POSIX only, not zsh.
           shfmt = {
             enable = true;
@@ -68,12 +68,12 @@
           };
           jsonfmt = {
             enable = true;
-            # modules/keyboard/vial.vil is JSON; include alongside *.json.
+            # Vial layout files are JSON; include them alongside *.json.
             includes = [
               "*.json"
               "*.vil"
             ];
-            excludes = [ "modules/services/monitoring/dashboards/vendor/*" ];
+            excludes = [ "modules/services/observe/monitoring/dashboards/vendor/*" ];
           };
           taplo = {
             enable = true;

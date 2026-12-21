@@ -35,8 +35,8 @@ let
       }
     );
 
-  # Registry-derived mdbook fragments (docs/src/generated/), rendered by
-  # docs/generate.nix. Committed fragments must match this derivation; the
+  # Registry-derived mdbook fragments rendered by the generator imported below.
+  # Committed fragments must match this derivation; the
   # docs-registry-sync check fails on drift.
   docsFragments = import ./generate.nix {
     inherit lib addresses exporterMatrix;
@@ -69,7 +69,7 @@ in
           } "$out"
         '';
 
-        # Offline link check across docs/src (SUMMARY.md uses mdbook `<>` group
+        # Offline link check across the docs tree (SUMMARY.md uses mdbook `<>` group
         # headings and is already checked by `docs` above). lychee builds its
         # HTTP client even with --offline, so supply cacert over the sandbox's
         # `/no-cert-file.crt` sentinel.
@@ -96,7 +96,7 @@ in
 
       packages = {
         # Refresh with: nix build .#docs-generated --out-link /tmp/docs-frag
-        #   install -m 0644 /tmp/docs-frag/*.md docs/src/generated/
+        #   and install that link's markdown into the directory the sync check diffs.
         docs-generated = docsFragmentsDrv;
       };
     };

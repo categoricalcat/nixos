@@ -2,7 +2,7 @@
 #
 # Only what a host genuinely needs outside a login shell: root deploys and
 # edits secrets here directly. Everything interactive lives in `nix develop`
-# and `yi`'s Home Manager profile (nix/cli-tools.nix); nftables, curl and zsh
+# and `yi`'s Home Manager profile; nftables, curl and zsh
 # arrive through their own modules.
 
 {

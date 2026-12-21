@@ -25,7 +25,7 @@ Stop `yifuwuqi` from livelocking or unclean-rebooting when Hydra/nix eval or age
 - Cap `opencode` and `dsh` at `MemoryHigh=3G` `MemoryMax=4G` (above observed ~2.1 GiB). Do not invent a Cursor systemd unit; `user.slice` oomd covers interactive agents.
 - Cap `forgejo-runner-yifuwuqi` at 4G/6G and `github-runner-nixos` at 3G/4G. Nix work they submit still counts against `nix-daemon`.
 - Set `ManagedOOMPreference=avoid` on `postgresql` and `llama-cpp` on this host only. Leave `llama-cpp.nix` unchanged because `yitaishi` imports it. `hydra-queue-runner` and `hydra-builder` already set `avoid` in nixpkgs.
-- Do not change zram size, do not disable Hydra, do not add flake-level contracts for this plan. No extra module assertions either: they would restate values defined once in `hosts/yifuwuqi/oom.nix`, and `modules/services/hydra/coordinator.nix` already asserts evaluator `MemoryMax=12G`.
+- Do not change zram size, do not disable Hydra, do not add flake-level contracts for this plan. No extra module assertions either: they would restate values defined once in `hosts/yifuwuqi/oom.nix`, and `modules/services/ci/hydra/coordinator.nix` already asserts evaluator `MemoryMax=12G`.
 - Every new setting lives in host-only `hosts/yifuwuqi/oom.nix` as unit overrides; shared modules stay unchanged. Omit restated defaults: `systemd.oomd.enable` (NixOS default `true`) and oomd.conf `DefaultMemoryPressureLimit=60%` / `DefaultMemoryPressureDurationSec=30s` (systemd 262 `oomd.conf(5)`; live `oomctl` reports both).
 
 ## Phases
@@ -39,7 +39,7 @@ Stop `yifuwuqi` from livelocking or unclean-rebooting when Hydra/nix eval or age
 
 - [x] `(AI)` Write this plan.
 - [x] `(AI)` Put the policy in `hosts/yifuwuqi/oom.nix`, imported by `configuration.nix`: oomd kill on root/system/user slices at 60%, caps on `nix-daemon`, `opencode`, `dsh`, `forgejo-runner-yifuwuqi`, and `github-runner-nixos`, and `ManagedOOMPreference=avoid` on `postgresql` and `llama-cpp`.
-- [x] `(AI)` Keep `hydra-evaluator` 10G/12G in `modules/services/hydra/coordinator.nix`.
+- [x] `(AI)` Keep `hydra-evaluator` 10G/12G in `modules/services/ci/hydra/coordinator.nix`.
 - [x] `(AI)` Document the policy in `docs/src/hosts/yifuwuqi.md`.
 
 ### 3. Verify checkout

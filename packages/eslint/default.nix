@@ -11,9 +11,8 @@ buildNpmPackage {
 
   nodejs = nodejs_26;
 
-  # Update dependencies (from the devshell; commit first so the flake's git
-  # filter sees the files):
-  #   nix-update --flake --version=skip --generate-lockfile eslint-env
+  # Refresh the lock hash with `update-hashes eslint-env` (commit first so
+  # the flake's git filter sees the files).
   # typescript-eslint's peer range is >=4.8.4 <6.1.0, so the parser stays on
   # TypeScript 6.0 (TS 7 does not parse for this linter). jiti loads
   # eslint.config.ts. The repo's type gate remains nixpkgs' typescript at

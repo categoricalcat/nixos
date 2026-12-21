@@ -68,8 +68,8 @@ in
         # semantics, and FileAccess resolves interior paths relative without a
         # leading `/` while directory reads have no trailing `/`. The 4 forms
         # match exact dirs and descendants both relative and absolute (so
-        # `*/secrets*` also covers `/run/secrets`) without blocking
-        # `docs/src/services/secrets.md` or `ai-ssh.md`. `external_directory`
+        # `*/secrets*` also covers `/run/secrets`) without blocking the secrets
+        # or ai-ssh docs. `external_directory`
         # additionally gates grep/glob/shell outside the workspace.
         ++ lib.map (p: deny "tool.use" "${p.action}:${p.pattern}") (
           lib.cartesianProduct {
@@ -216,7 +216,7 @@ in
           }
         ) ai.llamaProviders;
       }
-      # Shared servers from programs.mcp (users/home/mcp.nix) in the v2
+      # Shared servers from programs.mcp in the v2
       # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still
       # emits the deprecated v1 `mcp.<name>` form. Code Mode stays off so
       # tools remain native for llama.cpp's grammar and research's allow-list.

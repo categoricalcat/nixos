@@ -7,7 +7,7 @@
 {
   # zen 7.3.4 (linuxPackages_zen) panics before journald on this host; the
   # vanilla kernel of the same version boots.
-  # musnix.kernel.realtime (modules/audio) derives boot.kernelPackages from this
+  # musnix.kernel.realtime derives boot.kernelPackages from this
   # package set with PREEMPT_RT enabled, so it is set here, not on boot.kernelPackages.
   musnix.kernel.packages = pkgs.linuxPackages_latest;
 

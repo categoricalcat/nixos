@@ -1,7 +1,7 @@
 { addresses, ... }:
 
 {
-  # Interface roles, VLANs, and DHCP ranges live in modules/addresses/hosts.nix.
+  # Interface roles, VLANs, and DHCP ranges come from the address registry.
 
   imports = [
     ./networking/dhcp.nix

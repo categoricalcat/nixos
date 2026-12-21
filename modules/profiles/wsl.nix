@@ -3,6 +3,6 @@
     ./base.nix
     ../../modules/fonts.nix
     ../../modules/packages
-    ../../modules/services/nfs/client.nix
+    ../../modules/services/files/nfs/client.nix
   ];
 }

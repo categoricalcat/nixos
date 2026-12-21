@@ -1,1 +1,1 @@
-args: import ../../../modules/services/nginx/contract.nix args
+args: import ../../../modules/services/ingress/nginx/contract.nix args

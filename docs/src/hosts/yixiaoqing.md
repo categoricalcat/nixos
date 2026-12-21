@@ -41,7 +41,7 @@ ______________________________________________________________________
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
-Configured via `modules/services/tlp.nix` and `hosts/yixiaoqing/power.nix`:
+Configured via `modules/desktop/tlp.nix` and `hosts/yixiaoqing/power.nix`:
 
 - **TLP Power Profiles**:
   - **Battery Health**: Enforces charge thresholds (`START_CHARGE_THRESH_BAT0 = 75`, `STOP_CHARGE_THRESH_BAT0 = 80`) to extend battery lifespan.
@@ -88,7 +88,7 @@ ______________________________________________________________________
 ```
 
 - **Fingerprint PAM Auth**: `services.fprintd.enable = true` provides fast biometric unlock.
-- **TPM2 Virtual FIDO2 Token**: Available via `modules/services/tpm-fido2.nix`, disabled by default so Chrome defaults to QR-code (caBLE/hybrid) passkeys (`tpm-fido` returns `CTAP2_ERR_NO_CREDENTIALS` without user presence, preempting Chrome's QR flow).
+- **TPM2 Virtual FIDO2 Token**: Available via `modules/services/identity/tpm-fido2.nix`, disabled by default so Chrome defaults to QR-code (caBLE/hybrid) passkeys (`tpm-fido` returns `CTAP2_ERR_NO_CREDENTIALS` without user presence, preempting Chrome's QR flow).
 
 ______________________________________________________________________
 
@@ -121,5 +121,5 @@ ______________________________________________________________________
 - `users/programs/noctalia/default.nix`
 - `users/programs/noctalia/config.toml`
 - `modules/desktop/greetd.nix`
-- `modules/services/tlp.nix`
-- `modules/services/tpm-fido2.nix`
+- `modules/desktop/tlp.nix`
+- `modules/services/identity/tpm-fido2.nix`

@@ -5,7 +5,7 @@
 #   addresses/monitoring.nix monitoring/probe topology (exported as `monitoring`)
 #   addresses/aliases.nix    derived alias list
 #
-# Kept pure `builtins`-only so `nix eval --file modules/addresses.nix` in
+# Kept pure `builtins`-only so `nix eval --file` on this file from
 # ci/deploy.sh evaluates without instantiating nixpkgs.
 let
   network = import ./addresses/network.nix;

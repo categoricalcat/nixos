@@ -3,7 +3,7 @@ let
   keysFolder = "/persist/keys";
 
   # The committed key store: registration is installing .pub files under
-  # secrets/keys (secrets/scripts/identity/register-keys.sh); Nix reads them as the
+  # the keys directory beside this file; Nix reads them as the
   # single source of truth. No literal key strings in this file. The
   # trailing newline is dropped so every value stays byte-identical to the
   # literals this replaced (authorized_keys, known_hosts and sops
@@ -105,7 +105,7 @@ let
   };
 
   ci = {
-    # forgejo-runner's host (asserted in modules/services/forgejo-runner.nix):
+    # forgejo-runner's host:
     # the deploy key is minted, ingested and rotated only there — sops set
     # needs a host that decrypts the gang ciphertext.
     deployHost = "yifuwuqi";
@@ -149,7 +149,7 @@ let
       ]
   );
 
-  # Hosts that may receive the committed ciphertext (secrets/secrets.yaml)
+  # Hosts that may receive the committed ciphertext
   # into /persist: their recipients were in the key group at the Stage 3e
   # rekey, so it decrypts there. yixiaoqing minted after that rekey and
   # decrypts a locally minted minimal ciphertext instead — the repo file
@@ -173,7 +173,7 @@ let
       sshPublicKey = machine.yi.ssh;
     }) keyed;
 
-    # Read-only `ai` account (see docs/src/services/ai-ssh.md).
+    # Read-only `ai` account.
     ai.meshKeys = builtins.mapAttrs (_: machine: { sshPublicKey = machine.ai.ssh; }) keyed;
   };
 

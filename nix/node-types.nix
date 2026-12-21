@@ -1,7 +1,6 @@
 # Vendored npm @types/node + undici-types tree shared by the TypeScript
-# packages (packages/firecrawl-mcp, packages/arr, packages/sillytavern) and
-# the devshell: one node_modules-shaped derivation so tsc and tsserver resolve
-# Node globals without any npm install at build or dev time.
+# packages and the devshell: one node_modules-shaped derivation so tsc and
+# tsserver resolve Node globals without any npm install at build or dev time.
 {
   stdenv,
   callPackage,

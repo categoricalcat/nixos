@@ -41,8 +41,8 @@ One recursive pipeline, on `yirukou`, and one stub that forwards to it.
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Only `yirukou` runs AdGuard Home and Unbound (`modules/services/adguardhome.nix`,
-`modules/services/unbound.nix`); it is the LAN's recursive resolver. Kea DHCP
+Only `yirukou` runs AdGuard Home and Unbound (`modules/services/dns/adguardhome.nix`,
+`modules/services/dns/unbound.nix`); it is the LAN's recursive resolver. Kea DHCP
 still hands out both `10.42.0.1` and `10.42.0.2`, and RA RDNSS both ULAs, so
 clients keep a second address to try — but the second address is now
 `yifuwuqi`'s `systemd-resolved` stub, which answers no query locally and
@@ -108,9 +108,9 @@ the `resolver-path` contract pins all three.
 
 ______________________________________________________________________
 
-## 2. Nginx Ingress Reverse Proxy (`modules/services/nginx`)
+## 2. Nginx Ingress Reverse Proxy (`modules/services/ingress/nginx`)
 
-`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One module composes both hosts' profiles: `modules/services/nginx/default.nix` imports the role files and gates them on `yi.ingress.role` — `"edge"` on `yirukou`, `"local"` on `yifuwuqi` — and only settings identical in both roles (enablement, server tokens, TLS 1.3-only, network-online ordering) live in the shared entry. Registering a proxied application is one `proxy` annotation on its registry record (`modules/addresses/hosts.nix`): the generator in `proxy-vhosts.nix` derives both proxy hops from that single annotation, and a domain without `proxy` exposes no route. Services on other mesh hosts use explicit Tailscale upstreams.
+`yirukou` serves as the central reverse proxy for the entire infrastructure. It terminates TLS and forwards services hosted on `yifuwuqi` to one local ingress listener, which routes on the preserved `Host` header to the loopback backend. One module composes both hosts' profiles: `modules/services/ingress/nginx/default.nix` imports the role files and gates them on `yi.ingress.role` — `"edge"` on `yirukou`, `"local"` on `yifuwuqi` — and only settings identical in both roles (enablement, server tokens, TLS 1.3-only, network-online ordering) live in the shared entry. Registering a proxied application is one `proxy` annotation on its registry record (`modules/addresses/hosts.nix`): the generator in `proxy-vhosts.nix` derives both proxy hops from that single annotation, and a domain without `proxy` exposes no route. Services on other mesh hosts use explicit Tailscale upstreams.
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
@@ -133,11 +133,11 @@ ______________________________________________________________________
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
-Every service hostname is its registry key (`<key>.aset.love`); the [`vhost-naming`](../../../modules/services/nginx/contract.nix) contract rejects nicknames.
+Every service hostname is its registry key (`<key>.aset.love`); the [`vhost-naming`](../../../modules/services/ingress/nginx/contract.nix) contract rejects nicknames.
 
 A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 redirect listener) answers unmatched `Host` headers with `404 unknown host`. Without it, nginx falls back to the alphabetically-first vhost (`adguardhome.aset.love`) and unknown subdomains render the AdGuard UI.
 
-`yifuwuqi`'s local ingress (`modules/services/nginx/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyfin, jellyseerr, homepage, lidarr — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
+`yifuwuqi`'s local ingress (`modules/services/ingress/nginx/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyfin, jellyseerr, homepage, lidarr — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
 
 `sd-cpp.aset.love` bypasses the `yifuwuqi` ingress because its backend runs on `yitaishi`; yirukou proxies directly to the backend's Tailscale-only listener.
 
@@ -154,12 +154,12 @@ A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 red
 
 ### 2.2.1 Authelia Gate (forward auth)
 
-Inside the LAN allowlist, every browser-facing location on `yirukou` also asks Authelia before it proxies (`mkAuthGate` in `modules/services/nginx/proxy-vhosts.nix`). The gate is the only login for services without one of their own.
+Inside the LAN allowlist, every browser-facing location on `yirukou` also asks Authelia before it proxies (`mkAuthGate` in `modules/services/ingress/nginx/proxy-vhosts.nix`). The gate is the only login for services without one of their own.
 
 - Each gated location carries `auth_request /authelia-check;`. That internal location sends a body-less subrequest over the same mTLS hop to the `yifuwuqi` ingress with `Host: authelia.aset.love`, `X-Original-URL` and `X-Original-Method`, and Authelia's `/api/authz/auth-request` endpoint judges the session cookie. Client `Authorization` headers are dropped from the subrequest: they belong to the backend's protocol.
 - `2xx` proxies the request with `Remote-User` set to the Authelia user. `401` becomes a `302` to the `Location` Authelia returns: the portal, with the original URL encoded in `rd`. `403` stays `403`; unexpected auth responses and upstream failures fail closed with `500`.
 - One session cookie covers `aset.love`, so one login (password + TOTP; `access_control.default_policy = two_factor`) opens every gated host.
-- Exemptions and their reasons live on the registry records: `services.<name>.proxy.authExempt` holds the reason a browser login redirect cannot work for that service. The two DoH listeners (`:443` `/dns-query` and the DDR listener's exact `/dns-query`) are hand-written edge vhosts outside app registration, so the [`auth-gate`](../../../modules/services/nginx/contract.nix) contract pins those two cases by hand. The contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
+- Exemptions and their reasons live on the registry records: `services.<name>.proxy.authExempt` holds the reason a browser login redirect cannot work for that service. The two DoH listeners (`:443` `/dns-query` and the DDR listener's exact `/dns-query`) are hand-written edge vhosts outside app registration, so the [`auth-gate`](../../../modules/services/ingress/nginx/contract.nix) contract pins those two cases by hand. The contract rejects stale or gated exemptions, and requires every other served edge location to use the exact internal Authelia upstream and `Host`. Under any other `Host` the ingress would ask the backend itself, whose catch-all might return `200`.
 - The `yifuwuqi` ingress is not gated a second time: it admits only the `yirukou-client` certificate, so every browser request already crossed the gate.
 - Header logins: Grafana (`auth.proxy`) trusts `Remote-User` from the loopback ingress. Forgejo deliberately does not: its reverse-proxy auth trusts the header from any loopback client, so any local account on `yifuwuqi` could act as `yi`. It keeps its own login behind the gate.
 - OpenCode cannot run without a password, so the ingress presents it: `opencode-ingress-credential.service` renders `proxy_set_header Authorization "Basic …"` from `passwords/opencode` into `/run/opencode-ingress-credential/`, which the opencode location includes by glob.
@@ -172,12 +172,12 @@ Inside the LAN allowlist, every browser-facing location on `yirukou` also asks A
 - **Tailnet listeners bypass the gate.** `yitaishi`'s `sd-cpp` (`11437`) and `llama-cpp` (`11436`) answer every tailnet peer.
 - **Each gated request costs a second mTLS connection** (the subrequest); there is no upstream keepalive on `yirukou` yet.
 - **Enrolling new TOTP devices needs root** to read `/var/lib/authelia/notification.txt` (SMTP is not configured).
-- **Session lifetime.** Sessions persist across `yifuwuqi` reboots in Valkey (`db 2`, `modules/services/authelia.nix`), while Authelia's defaults (`1h` expiration, `5m` inactivity unless "Remember me" is checked) remain why idle SillyTavern and OpenCode tabs start receiving `401`s.
-- **Pinepods/Firecrawl hardcoded internal placeholders.** `postgres`/`pinepods` passwords in `modules/services/pinepods.nix` and `modules/services/firecrawl.nix` are store-visible placeholders on internal-only container networks.
+- **Session lifetime.** Sessions persist across `yifuwuqi` reboots in Valkey (`db 2`, `modules/services/identity/authelia.nix`), while Authelia's defaults (`1h` expiration, `5m` inactivity unless "Remember me" is checked) remain why idle SillyTavern and OpenCode tabs start receiving `401`s.
+- **Pinepods/Firecrawl hardcoded internal placeholders.** `postgres`/`pinepods` passwords in `modules/services/media/pinepods.nix` and `modules/services/ai/firecrawl.nix` are store-visible placeholders on internal-only container networks.
 
 ### 2.3 Inter-Host mTLS
 
-Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress port, using `service-ca` and per-host leaves (`modules/services/mtls/default.nix`). The material — CA cert plus each host's own server and client pair — lives in `/persist/keys/mtls/` as `0640 root:mtls` in a `0750 root:mtls` directory: not in git, not in the Nix store, not a sops secret. Nix names the paths; nginx, Prometheus and Vector join the `mtls` group to read them.
+Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress port, using `service-ca` and per-host leaves (`modules/services/ingress/mtls/default.nix`). The material — CA cert plus each host's own server and client pair — lives in `/persist/keys/mtls/` as `0640 root:mtls` in a `0750 root:mtls` directory: not in git, not in the Nix store, not a sops secret. Nix names the paths; nginx, Prometheus and Vector join the `mtls` group to read them.
 
 - `yirukou` proxies each application domain to `https://10.42.0.2:24120` with `proxy_ssl_verify on`, presenting `yirukou-client`.
 - The `yifuwuqi` vhosts require a client certificate **and** pin the subject: `if ($ssl_client_s_dn != "CN=yirukou-client") { return 403; }`. Chain validation alone would admit either host's certificate.
@@ -191,19 +191,19 @@ Every hop between `yirukou` and `yifuwuqi` is mutual TLS on that one ingress por
 
 #### Egress allowlist, log-only
 
-`modules/services/mtls/default.nix` also emits an `mtls-peer` nftables table on both hosts. It matches locally generated packets destined to a peer address and, for a new connection outside the allowlist, logs `mtls-peer:` at warn and accepts. It never rejects: admission is already enforced by the peer certificates, the per-location nginx allowlists and the per-interface firewall, and the output hook cannot tell a Tailnet client's forwarded traffic from the host's own. The allowlist is derived from the same registry as the ingress port, so a new flow shows up in `journalctl -k --grep mtls-peer` instead of failing silently. SSH, ICMP and WireGuard are the enumerated exceptions; see [sysctl-firewall.md](../networking/sysctl-firewall.md#inter-host-egress-allowlist).
+`modules/services/ingress/mtls/default.nix` also emits an `mtls-peer` nftables table on both hosts. It matches locally generated packets destined to a peer address and, for a new connection outside the allowlist, logs `mtls-peer:` at warn and accepts. It never rejects: admission is already enforced by the peer certificates, the per-location nginx allowlists and the per-interface firewall, and the output hook cannot tell a Tailnet client's forwarded traffic from the host's own. The allowlist is derived from the same registry as the ingress port, so a new flow shows up in `journalctl -k --grep mtls-peer` instead of failing silently. SSH, ICMP and WireGuard are the enumerated exceptions; see [sysctl-firewall.md](../networking/sysctl-firewall.md#inter-host-egress-allowlist).
 
 ______________________________________________________________________
 
 ## 3. Key Source Files
 
-- `modules/services/adguardhome.nix`
-- `modules/services/unbound.nix`
+- `modules/services/dns/adguardhome.nix`
+- `modules/services/dns/unbound.nix`
 - `modules/services/valkey.nix`
-- `modules/services/nginx/default.nix`
-- `modules/services/nginx/edge.nix`
-- `modules/services/nginx/proxy-vhosts.nix`
-- `modules/services/nginx/local-ingress.nix`
-- `modules/services/authelia.nix`
-- `modules/services/cloudflared.nix`
+- `modules/services/ingress/nginx/default.nix`
+- `modules/services/ingress/nginx/edge.nix`
+- `modules/services/ingress/nginx/proxy-vhosts.nix`
+- `modules/services/ingress/nginx/local-ingress.nix`
+- `modules/services/identity/authelia.nix`
+- `modules/services/overlay/cloudflared.nix`
 - `modules/addresses.nix`

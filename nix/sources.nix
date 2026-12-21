@@ -1,5 +1,5 @@
 # Single entry point for nvfetcher-pinned sources and canonical OCI digest refs.
-# Lives beside `nix/sources/` (not inside it) because `nvfetcher -o nix/sources`
+# Lives beside the nvfetcher output directory, not inside it, because `nvfetcher -o`
 # regenerates that directory from scratch.
 {
   callPackage,

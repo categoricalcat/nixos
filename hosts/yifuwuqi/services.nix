@@ -15,38 +15,38 @@ let
 in
 {
   imports = [
-    ../../modules/services/nfs/server.nix
+    ../../modules/services/files/nfs/server.nix
     ../../modules/services/avahi.nix
-    ../../modules/services/ssh
-    ../../modules/services/cloudflared.nix
-    ../../modules/services/tailscale.nix
+    ../../modules/services/identity/ssh
+    ../../modules/services/overlay/cloudflared.nix
+    ../../modules/services/overlay/tailscale.nix
     ../../modules/services/ai/llama-cpp.nix
-    ../../modules/services/github-runner.nix
-    ../../modules/services/nginx
-    ../../modules/services/forgejo.nix
-    ../../modules/services/forgejo-runner.nix
-    ../../modules/services/cockpit.nix
-    ../../modules/services/monitoring/exporters.nix
-    ../../modules/services/monitoring/storage.nix
-    ../../modules/services/monitoring/prometheus.nix
-    ../../modules/services/monitoring/workload-metrics.nix
-    ../../modules/services/monitoring/loki.nix
-    ../../modules/services/monitoring/promtail.nix
-    ../../modules/services/monitoring/security-monitor
-    ../../modules/services/monitoring/disk-usage.nix
-    ../../modules/services/monitoring/grafana.nix
-    ../../modules/services/webdav.nix
-    ../../modules/services/searxng
+    ../../modules/services/ci/github-runner.nix
+    ../../modules/services/ingress/nginx
+    ../../modules/services/ci/forgejo.nix
+    ../../modules/services/ci/forgejo-runner.nix
+    ../../modules/services/observe/cockpit.nix
+    ../../modules/services/observe/monitoring/exporters.nix
+    ../../modules/services/observe/monitoring/storage.nix
+    ../../modules/services/observe/monitoring/prometheus.nix
+    ../../modules/services/observe/monitoring/workload-metrics.nix
+    ../../modules/services/observe/monitoring/loki.nix
+    ../../modules/services/observe/monitoring/promtail.nix
+    ../../modules/services/observe/monitoring/security-monitor
+    ../../modules/services/observe/monitoring/disk-usage.nix
+    ../../modules/services/observe/monitoring/grafana.nix
+    ../../modules/services/files/webdav.nix
+    ../../modules/services/ai/searxng
     ../../modules/services/valkey.nix
-    ../../modules/services/firecrawl.nix
-    ../../modules/services/opencode.nix
-    ../../modules/services/dsh
-    ../../modules/services/hydra/coordinator.nix
-    ../../modules/services/jellyfin.nix
-    ../../modules/services/pinepods.nix
-    ../../modules/services/homepage
+    ../../modules/services/ai/firecrawl.nix
+    ../../modules/services/ai/opencode.nix
+    ../../modules/services/ai/dsh
+    ../../modules/services/ci/hydra/coordinator.nix
+    ../../modules/services/media/jellyfin.nix
+    ../../modules/services/media/pinepods.nix
+    ../../modules/services/observe/homepage
     ../../modules/services/ai/sillytavern
-    ../../modules/services/authelia.nix
+    ../../modules/services/identity/authelia.nix
   ];
 
   docs.enable = true;
@@ -114,7 +114,7 @@ in
       };
 
       # Marinara supplies the prompt set; the Nix per-model presets keep
-      # their sampler/context tuning on top. Pinned via nix/sources/generated.nix.
+      # their sampler/context tuning on top. Pinned with the nvfetcher sources.
       sillytavern = {
         enable = true;
         presetBase = {
@@ -145,7 +145,7 @@ in
         "sshd" = {
           settings = {
             mode = "aggressive";
-            # Gateway is key-only for sshd (modules/services/ssh), and a ban
+            # Gateway is key-only for sshd, and a ban
             # would cut every tailnet client at once. A jail-level ignoreip
             # replaces the default, so loopback is repeated.
             ignoreip = "127.0.0.1/8 ::1 ${allAddresses.hosts.yirukou.network.lan.ipv4.host}";

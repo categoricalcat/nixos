@@ -43,7 +43,7 @@ in
   # parse yields an empty priority and the script re-prioritizes every IRQ thread.
   systemd.services.rtirq.environment.LC_ALL = "C";
 
-  # Base PipeWire (alsa, pulse, rtkit) comes from modules/desktop.nix.
+  # Base PipeWire (alsa, pulse, rtkit) comes from the desktop module.
   # pw-jack wrapper from pipewire.jack replaces deprecated services.pipewire.jack.enable
   environment.systemPackages = [ pkgs.pipewire.jack ];
 

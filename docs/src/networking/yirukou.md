@@ -89,7 +89,7 @@ ______________________________________________________________________
 
 ## 5. Tailscale Subnet Router & Exit Node
 
-`yirukou` runs `modules/services/tailscale.nix` in `both` mode:
+`yirukou` runs `modules/services/overlay/tailscale.nix` in `both` mode:
 
 - Advertises LAN subnet `10.42.0.0/24`.
 - Advertises itself as a full exit node (`--advertise-exit-node`).

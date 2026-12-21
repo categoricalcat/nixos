@@ -63,7 +63,7 @@ let
       sshPubToAge
     ]
   );
-  # secrets/keys.nix owns who may touch the gang ciphertext; the two
+  # The key registry owns who may touch the gang ciphertext; the two
   # host-scoped scripts below get the registry's answers baked ahead of
   # their bodies, the same way the mTLS commands get theirs.
   registry = import ./keys.nix;
@@ -122,7 +122,7 @@ let
   # SSH port come from the same registry the NixOS modules read, so a renumber
   # cannot desync the minted SANs. Pure builtins, so a package may import it.
   addresses = import ../modules/addresses.nix;
-  monitoringLib = import ../modules/services/monitoring/lib.nix;
+  monitoringLib = import ../modules/services/observe/monitoring/lib.nix;
   inherit (addresses) hosts monitoring;
   mtlsMesh = lib.concatStringsSep " " (
     map (h: "${h}:${monitoringLib.ingressHost hosts.${h}}") (

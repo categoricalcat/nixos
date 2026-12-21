@@ -1,4 +1,4 @@
-# On-demand llama.cpp router server driven by modules/services/ai/models.nix.
+# On-demand llama.cpp router server driven by the AI model registry.
 #
 # Runs a single `llama-server` in router mode (`--models-preset` + `--models-max 1`)
 # so multiple models on one host share a single port and LRU-evict before loading

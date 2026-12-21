@@ -85,7 +85,7 @@ in
       ];
       # Node.js JIT needs writable executable mappings, and its fs layer
       # chowns (@chown sits outside @system-service; same exception as
-      # modules/arr/seerr.nix and the servarr units).
+      # seerr and the servarr units).
       serviceConfig =
         removeAttrs cfg.systemdHardening [
           "MemoryDenyWriteExecute"

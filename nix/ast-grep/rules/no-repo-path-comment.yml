@@ -1,0 +1,7 @@
+id: no-repo-path-comment
+language: Nix
+severity: error
+message: repo paths in Nix comments rot when files move; state the reason without a path
+rule:
+  kind: comment
+  regex: '(?:^|[^A-Za-z0-9_./-])(?:\.\./)*(?:\./)?(modules|nix|hosts|docs|secrets|users|packages)/[A-Za-z0-9_.+-]+'

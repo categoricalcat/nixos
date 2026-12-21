@@ -1,5 +1,5 @@
 # Global network constants: domains, DNS upstreams, and derived/static
-# address sets. Consumed via modules/addresses.nix.
+# address sets. Consumed by the address registry.
 let
   baseDomain = "aset.love";
   email = "catufuzgu@gmail.com";

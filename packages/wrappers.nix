@@ -39,7 +39,7 @@ in
 {
   inherit tools;
 
-  # Host-only: `nix` is the host's Nix, so this is called from modules/nix-settings.nix.
+  # Host-only: `nix` is the host's Nix, so callers pass it in.
   launchers =
     { nix }:
     let

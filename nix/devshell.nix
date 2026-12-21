@@ -50,8 +50,8 @@
         antigravityCli = unfreePkgs.antigravity-cli;
       };
 
-      # Dev/admin CLIs that used to live in modules/packages/dev.nix (system-wide
-      # on every developer host). They belong to repo work, so they load only in
+      # Dev/admin CLIs that used to be installed system-wide on every developer
+      # host. They belong to repo work, so they load only in
       # `nix develop` and never inflate an appliance system closure.
       devPkgs = [
         pkgs.bubblewrap

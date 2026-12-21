@@ -26,7 +26,7 @@
     };
   };
 
-  # Session-wide Wayland/Qt/Electron env vars live in modules/desktop/stylix.nix.
+  # Session-wide Wayland/Qt/Electron env vars live in the stylix desktop module.
   environment = {
     TERMINAL = themeAssets.terminalCommand;
   };

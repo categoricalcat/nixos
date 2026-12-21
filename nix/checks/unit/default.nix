@@ -213,20 +213,27 @@ let
               }
               ruleLines
             ).paths;
-          updatePkgsEntries = lib.concatMap (
-            line:
-            let
-              m = builtins.match "  ([a-z0-9-]+) = pkgs\\.callPackage \\.\\./([^ ]+) [{] [}];" line;
-            in
-            lib.optional (m != null) {
-              name = builtins.elemAt m 0;
-              file =
-                let
-                  rel = builtins.elemAt m 1;
-                in
-                if lib.hasSuffix ".nix" rel then rel else "${rel}/default.nix";
-            }
-          ) (lib.splitString "\n" (builtins.readFile ../../../nix/update-pkgs.nix));
+          updatePkgsEntries =
+            lib.concatMap
+              (
+                part:
+                if builtins.isList part then
+                  let
+                    name = builtins.elemAt part 0;
+                    rel = builtins.elemAt part 1;
+                  in
+                  lib.optional (name != null) {
+                    inherit name;
+                    file = if lib.hasSuffix ".nix" rel then rel else "${rel}/default.nix";
+                  }
+                else
+                  [ ]
+              )
+              (
+                builtins.split "([a-z0-9-]+)[[:space:]]*=[[:space:]]*pkgs[.]callPackage[[:space:]]*[.][.]/([^[:space:]]+)[[:space:]]*[{][[:space:]]*[}][[:space:]]*;" (
+                  builtins.readFile ../../../nix/update-pkgs.nix
+                )
+              );
           scriptTargetLines = lib.concatMap (
             line:
             let

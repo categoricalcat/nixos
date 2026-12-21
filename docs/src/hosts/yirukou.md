@@ -83,7 +83,7 @@ ______________________________________________________________________
 
 ### 3.2 Tailscale UDP Generic Receive Offload (GRO)
 
-- `tailscale-udp-gro.service` (configured via `yi.tailscale.udpGroInterfaces` in `modules/services/tailscale.nix`): Runs after `network-online.target` and before `tailscaled.service` to enable `rx-udp-gro-forwarding on` and `rx-gro-list off` across all WAN, LAN bridge, and physical interfaces (`enp7s0`, `enp6s0`, `br0`, `enp5s0`, `enp4s0`, `enp3s0`, `enp2s0`) for high-throughput WireGuard/Tailscale processing.
+- `tailscale-udp-gro.service` (configured via `yi.tailscale.udpGroInterfaces` in `modules/services/overlay/tailscale.nix`): Runs after `network-online.target` and before `tailscaled.service` to enable `rx-udp-gro-forwarding on` and `rx-gro-list off` across all WAN, LAN bridge, and physical interfaces (`enp7s0`, `enp6s0`, `br0`, `enp5s0`, `enp4s0`, `enp3s0`, `enp2s0`) for high-throughput WireGuard/Tailscale processing.
 
 ### 3.3 Kea DHCPv4 Server
 
@@ -190,7 +190,7 @@ ______________________________________________________________________
 - `hosts/yirukou/goaccess.nix`
 - `modules/gateway-failover/default.nix`
 - `modules/networking/sinkhole.nix`
-- `modules/services/nginx/default.nix`
-- `modules/services/nginx/edge.nix`
-- `modules/services/adguardhome.nix`
-- `modules/services/unbound.nix`
+- `modules/services/ingress/nginx/default.nix`
+- `modules/services/ingress/nginx/edge.nix`
+- `modules/services/dns/adguardhome.nix`
+- `modules/services/dns/unbound.nix`

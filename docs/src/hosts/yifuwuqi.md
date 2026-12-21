@@ -28,7 +28,7 @@ ______________________________________________________________________
 
 - Visible RAM is 19.3 GiB with zram-only swap. On 2026-12-21 an uncapped nix eval (RSS 9294 MiB) plus Hydra `nix-eval-jobs` drove MemAvailable and SwapFree to 0 and the host unclean-rebooted. `systemd-oomd` was running with empty `/etc/systemd/oomd.conf` and `ManagedOOMMemoryPressure=auto`, so it did not kill.
 - `hosts/yifuwuqi/oom.nix` holds the whole policy. It enables oomd kill on `-.slice`, `system.slice`, and `user.slice` at a 60% memory-pressure limit. Swap kill stays off because zram with `swappiness=180` occupies swap during normal reclaim.
-- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G, `github-runner-nixos` 3G/4G. `hydra-evaluator` keeps 10G/12G in `modules/services/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
+- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G, `github-runner-nixos` 3G/4G. `hydra-evaluator` keeps 10G/12G in `modules/services/ci/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
 - `MemoryMax` bounds RAM only: with `MemorySwapMax` unset a capped unit swaps into zram before its cgroup OOM-kills, so oomd is what stops a runaway. Client-side `nix eval` runs in its caller's cgroup, not under `nix-daemon`. Interactive Cursor/Grok sessions have no dedicated unit; `user.slice` oomd is their cover.
 
 ______________________________________________________________________
@@ -117,7 +117,7 @@ ______________________________________________________________________
 
 ### 3.3 NFSv4.2 File Server
 
-- Configured in `modules/services/nfs/server.nix` (bound to `100.69.0.6:2049` on `tailscale0` only):
+- Configured in `modules/services/files/nfs/server.nix` (bound to `100.69.0.6:2049` on `tailscale0` only):
   - `/share` $\\to$ `/srv/shares/share` (`all_squash` to `yi:yi`, `0775`)
   - `/the.files` $\\to$ `/home/yi/the.files` (`all_squash` to `yi:yi`)
 
@@ -239,13 +239,13 @@ ______________________________________________________________________
 - `hosts/yifuwuqi/networking/sysctl.nix`
 - `hosts/yifuwuqi/networking/interfaces/eno1.nix`
 - `hosts/yifuwuqi/networking/interfaces/enp4s0.nix`
-- `modules/services/hydra/coordinator.nix`
-- `modules/services/forgejo.nix`
+- `modules/services/ci/hydra/coordinator.nix`
+- `modules/services/ci/forgejo.nix`
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sillytavern/`
 - `packages/sillytavern/`
-- `modules/services/searxng/`
-- `modules/services/firecrawl.nix`
-- `modules/services/monitoring/prometheus.nix`
-- `modules/services/monitoring/grafana.nix`
-- `modules/services/monitoring/loki.nix`
+- `modules/services/ai/searxng/`
+- `modules/services/ai/firecrawl.nix`
+- `modules/services/observe/monitoring/prometheus.nix`
+- `modules/services/observe/monitoring/grafana.nix`
+- `modules/services/observe/monitoring/loki.nix`

@@ -40,7 +40,7 @@ let
       "RemoveIPC"
       "ProcSubset"
     ];
-    why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands. User=yi so RemoveIPC would wipe the interactive session's IPC when the last agent stops. ProcSubset=pid hides non-pid /proc. The baseline filter rejects bwrap (@mount, pivot_root, capset) and libuv copyfile (@chown); SystemCallErrorNumber=EPERM does not make those calls succeed (modules/services/{opencode,dsh}.nix)";
+    why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands. User=yi so RemoveIPC would wipe the interactive session's IPC when the last agent stops. ProcSubset=pid hides non-pid /proc. The baseline filter rejects bwrap (@mount, pivot_root, capset) and libuv copyfile (@chown); SystemCallErrorNumber=EPERM does not make those calls succeed (modules/services/ai/opencode.nix, modules/services/ai/dsh/default.nix)";
     confine = false;
     confineWhy = "interactive agent daemon runs arbitrary host developer tools in /home/yi and bwrap";
   };
@@ -75,7 +75,7 @@ let
   };
   vectorMinus = {
     minus = [ "ProcSubset" ];
-    why = "journald source spawns journalctl, which reads /proc/sys/kernel/random/boot_id (modules/services/monitoring/promtail.nix)";
+    why = "journald source spawns journalctl, which reads /proc/sys/kernel/random/boot_id (modules/services/observe/monitoring/promtail.nix)";
     confine = true;
   };
   idleUnloadSpec = {
@@ -88,7 +88,7 @@ let
     fstrim = "upstream fstrim timer";
     hydra = "upstream Hydra CI";
     lastlog = "upstream util-linux lastlog import";
-    nginx = "upstream nginx sandbox; confinement lives in modules/services/nginx";
+    nginx = "upstream nginx sandbox; confinement lives in modules/services/ingress/nginx";
     nscd = "upstream nscd";
     redis = "upstream redis";
     sshd = "upstream OpenSSH";
@@ -146,7 +146,7 @@ in
           "RestrictAddressFamilies"
           "RestrictNamespaces"
         ];
-        why = "must see every PID and the rest of /proc, enter container namespaces, read /home for fs stats, and open AF_NETLINK; capabilities stay unset for delegated cgroup reads (modules/services/monitoring/workload-metrics.nix)";
+        why = "must see every PID and the rest of /proc, enter container namespaces, read /home for fs stats, and open AF_NETLINK; capabilities stay unset for delegated cgroup reads (modules/services/observe/monitoring/workload-metrics.nix)";
         confine = false;
         confineWhy = "reads host cgroups, mount tables, /home, and container namespaces";
       };
@@ -168,7 +168,7 @@ in
           "RestrictAddressFamilies"
           "ProcSubset"
         ];
-        why = "Go ring/memberlist interface autodetect needs AF_NETLINK, and the process reads non-pid /proc (modules/services/monitoring/loki.nix)";
+        why = "Go ring/memberlist interface autodetect needs AF_NETLINK, and the process reads non-pid /proc (modules/services/observe/monitoring/loki.nix)";
         confine = true;
       };
       vector = vectorMinus;
@@ -179,7 +179,7 @@ in
           "ProtectKernelLogs"
           "ProtectHostname"
         ];
-        why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/dsh/default.nix)";
+        why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/ai/dsh/default.nix)";
         confine = false;
         inherit (agentMinus) confineWhy;
       };
@@ -192,7 +192,7 @@ in
       };
       smartd = smartdMinus;
       wan-monitor = wanMonitorMinus;
-      cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/cockpit.nix)";
+      cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/observe/cockpit.nix)";
       podman.exempt = "rootful container runtime needs capabilities, namespaces and real /dev (modules/virtualisation/podman.nix)";
     };
 

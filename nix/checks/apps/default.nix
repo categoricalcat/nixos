@@ -12,9 +12,9 @@
     { pkgs, ... }:
     {
       checks = {
-        # A3: the ai-gate behavior matrix (modules/services/ssh/scripts/).
+        # A3: the ai-gate behavior matrix.
         ai-gate = pkgs.runCommand "check-ai-gate" { } ''
-          bash ${../../../modules/services/ssh/scripts/ai-gate-test.sh} ${../../../modules/services/ssh/scripts/ai-gate.sh}
+          bash ${../../../modules/services/identity/ssh/scripts/ai-gate-test.sh} ${../../../modules/services/identity/ssh/scripts/ai-gate.sh}
           touch "$out"
         '';
 
@@ -38,7 +38,7 @@
               ];
             }
             ''
-              bash ${../../../modules/services/mtls/interop-test.sh} \
+              bash ${../../../modules/services/ingress/mtls/interop-test.sh} \
                 ${lib.getExe edge} \
                 ${lib.getExe central.vector.package} \
                 ${lib.getExe central.prometheus.package}
@@ -199,10 +199,10 @@
         dsh-auto-continue =
           let
             src = lib.fileset.toSource {
-              root = ../../../modules/services/dsh;
+              root = ../../../modules/services/ai/dsh;
               fileset = lib.fileset.unions [
-                ../../../modules/services/dsh/auto-continue-max-tokens.mjs
-                ../../../modules/services/dsh/auto-continue-max-tokens.test.mjs
+                ../../../modules/services/ai/dsh/auto-continue-max-tokens.mjs
+                ../../../modules/services/ai/dsh/auto-continue-max-tokens.test.mjs
               ];
             };
           in

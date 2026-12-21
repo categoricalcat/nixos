@@ -27,7 +27,7 @@ Unbound Recursive Resolver ([::1]:5335 + 127.0.0.1:5335)
 
 ______________________________________________________________________
 
-## 2. Configuration & Module Features (`modules/services/unbound.nix`)
+## 2. Configuration & Module Features (`modules/services/dns/unbound.nix`)
 
 - **Binding**: Listens on `[::1]:5335` and `127.0.0.1:5335`, with loopback-only ACLs. AdGuard prefers IPv6 and uses IPv4 as fallback.
 - **Host-local Valkey L2 Cache**: Configured via `cachedb` module (`module-config: "validator cachedb iterator"`):
@@ -85,8 +85,8 @@ ______________________________________________________________________
 
 ## 4. Key Source Files
 
-- `modules/services/unbound.nix`
-- `modules/services/adguardhome.nix`
+- `modules/services/dns/unbound.nix`
+- `modules/services/dns/adguardhome.nix`
 - `modules/services/valkey.nix`
 - `hosts/yirukou/services.nix`
 - `hosts/yifuwuqi/services.nix`

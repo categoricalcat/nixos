@@ -1,9 +1,9 @@
 {
   imports = [
     ./desktop.nix
-    ../../modules/services/lan-mouse.nix
-    ../../modules/services/tailscale.nix
-    ../../modules/services/tlp.nix
-    ../../modules/services/tpm-fido2.nix
+    ../../modules/desktop/lan-mouse.nix
+    ../../modules/services/overlay/tailscale.nix
+    ../../modules/desktop/tlp.nix
+    ../../modules/services/identity/tpm-fido2.nix
   ];
 }

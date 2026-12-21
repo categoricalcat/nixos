@@ -9,7 +9,7 @@
     ../../modules/gaming.nix
     ../../modules/networking/ipv6.nix
     ../../modules/packages
-    ../../modules/services/nfs/client.nix
-    ../../modules/services/ssh
+    ../../modules/services/files/nfs/client.nix
+    ../../modules/services/identity/ssh
   ];
 }

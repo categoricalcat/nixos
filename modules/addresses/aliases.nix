@@ -1,4 +1,4 @@
-# Derived host-address alias suffixes. Consumed via modules/addresses.nix.
+# Derived host-address alias suffixes. Consumed by the address registry.
 # `lan` and `local` both cover the LAN v6/v4 host paths; `ts` is tailnet v4.
 builtins.concatMap
   (

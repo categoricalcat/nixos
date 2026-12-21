@@ -1,7 +1,7 @@
 # RTK rewrites agent shell commands into token-compact `rtk …` forms. Each
 # agent's hook and awareness text mirror what `rtk init -g` writes, sourced
 # from the packaged release so they track `pkgs.rtk`. OpenCode's plugin lives
-# in users/programs/opencode.nix next to the deny list it has to respect.
+# next to the deny list it has to respect.
 { pkgs, ... }:
 let
   json = pkgs.formats.json { };

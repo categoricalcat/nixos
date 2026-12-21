@@ -107,7 +107,7 @@ yi.tailscale = {
   subnet through this host.
 - tailscaled masquerades subnet-route traffic to the `enp4s0` address
   (`--snat-subnet-routes` defaults to true), so the router needs no route back.
-- `modules/services/tailscale.nix` reconciles all seven runtime flags
+- `modules/services/overlay/tailscale.nix` reconciles all seven runtime flags
   unconditionally across every mode (`--accept-dns`, `--accept-routes`,
   `--advertise-routes`, `--advertise-exit-node`, `--exit-node`,
   `--exit-node-allow-lan-access`, `--ssh`), defaulting `acceptRoutes = false`
@@ -134,5 +134,5 @@ curl -I http://192.168.0.1/
 - `hosts/yirukou/networking/firewall.nix`
 - `hosts/yirukou/services.nix`
 - `hosts/yifuwuqi/services.nix`
-- `modules/services/tailscale.nix`
-- `modules/services/adguardhome.nix`
+- `modules/services/overlay/tailscale.nix`
+- `modules/services/dns/adguardhome.nix`

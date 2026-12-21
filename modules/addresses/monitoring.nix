@@ -1,6 +1,6 @@
 # Monitoring and probe topology: the probe peer ladder, the probe
 # generation machinery, and the exporter/scrape/log host registry. Consumed
-# via modules/addresses.nix.
+# by the address registry.
 { hosts }:
 let
   nodeTextfileDir = "/var/lib/prometheus-node-exporter/textfile";
@@ -9,7 +9,7 @@ let
   # (grafana's DB is in postgres, see hosts.yifuwuqi.services.postgresql).
   dataRoot = "/persist/monitoring";
 
-  # There is no IPv6 path off-net (docs/src/networking/ipv6-ula-gua.md), so
+  # There is no IPv6 path off-net, so
   # internet peers are probed v4-only. Flip to true once a GUA exists: the
   # mirrored v6 probes and smokeping targets come back with it.
   ipv6Egress = false;
@@ -217,7 +217,7 @@ in
     # Probe jobs live in prometheus.nix (`probe` job, modules from blackbox.yml).
     blackbox = {
       hosts = "scrapeHosts";
-      settings.configFile = ../services/monitoring/blackbox.yml;
+      settings.configFile = ../services/observe/monitoring/blackbox.yml;
     };
 
     systemd = {

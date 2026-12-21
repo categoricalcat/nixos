@@ -38,8 +38,7 @@ in
         UseDNS = false;
         UseRoutes = false;
         # networkd owns the fallback default route and restores it with every
-        # lease; the primary's belongs to wan-monitor (see
-        # modules/gateway-failover/default.nix).
+        # lease; the primary's belongs to wan-monitor.
         UseGateway = true;
       };
       linkConfig.RequiredForOnline = "no";

@@ -305,7 +305,7 @@ the CA trust anchor stays host-wide.
 ## Internal Service mTLS Certificates
 
 `/persist/keys/mtls/` holds the PKI for the `yirukou` \<-> `yifuwuqi` hops,
-consumed by `modules/services/mtls/default.nix`. Like `/persist/keys/passwords/root`,
+consumed by `modules/services/ingress/mtls/default.nix`. Like `/persist/keys/passwords/root`,
 these files are **not** sops secrets and **not** in git or the Nix store: nix
 declares only the paths (`yi.mtls.*File`), and the material is placed on each
 host once. Missing files make nginx fail to start — the boot still completes,
@@ -416,7 +416,7 @@ minted, ingested and rotated only on `yifuwuqi` (`ci.deployHost` in
   `sopsAgeRecipients`. CI has permission to deploy configurations, but cannot decrypt
   SOPS secrets or access host age keys.
 - **Operator Lane**: Remains root-only (`su -` then `deploy`). Root's ssh client
-  config (`Match localuser root` in `modules/services/ssh/dynamic.nix`) selects
+  config (`Match localuser root` in `modules/services/identity/ssh/dynamic.nix`) selects
   `/persist/keys/ssh/ssh_host_mldsa44_ed25519_key`, while CI's `nix-builder` ssh
   picks up its default `~/.ssh/id_deploy` (resolved by `ci/lib.sh`) — neither
   lane needs flags.
@@ -443,7 +443,7 @@ nix run .#secrets
 
 ## Search (yifuwuqi)
 
-`searxng.aset.love` -> SearXNG (`modules/services/searxng/default.nix`). It does not use
+`searxng.aset.love` -> SearXNG (`modules/services/ai/searxng/default.nix`). It does not use
 SOPS today; its only login is the Authelia gate on `yirukou`.
 
 The signing key is generated into `/run` before each service start:

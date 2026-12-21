@@ -147,7 +147,7 @@ ______________________________________________________________________
 - `modules/desktop/umbriel.nix`
 - `modules/desktop/dms.nix`
 - `users/programs/dms.nix`
-- `modules/services/lan-mouse.nix`
+- `modules/desktop/lan-mouse.nix`
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sd-cpp.nix`
 - `modules/services/ai/models.nix`

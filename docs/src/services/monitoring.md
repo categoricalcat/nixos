@@ -45,7 +45,7 @@ ______________________________________________________________________
 
 ## 2. Exporter Gang & Metadata Specification
 
-Exporters are declaratively registered in `modules/addresses/monitoring.nix` (exported as `allAddresses.monitoring.exporters`) and dynamically instantiated on hosts via `modules/services/monitoring/exporters.nix`:
+Exporters are declaratively registered in `modules/addresses/monitoring.nix` (exported as `allAddresses.monitoring.exporters`) and dynamically instantiated on hosts via `modules/services/observe/monitoring/exporters.nix`:
 
 The matrix below is generated from `modules/addresses.nix` and the evaluated
 exporter config (`docs/src/generated/monitoring.md`; the `docs-registry-sync`
@@ -182,7 +182,7 @@ state and failover state alongside.
 
 ______________________________________________________________________
 
-## 3. Grafana & Declarative Dashboards (`modules/services/monitoring/grafana.nix`)
+## 3. Grafana & Declarative Dashboards (`modules/services/observe/monitoring/grafana.nix`)
 
 - **Domain**: `https://grafana.aset.love` (proxied to Unix socket `/run/grafana/grafana.sock`, `0660 grafana:nginx`).
 - **Database Engine**: PostgreSQL socket connection (`type = "postgres"`, database `grafana`).
@@ -207,7 +207,7 @@ notifications.
 
 ______________________________________________________________________
 
-## 4. Log Shipping with Vector (`modules/services/monitoring/promtail.nix`)
+## 4. Log Shipping with Vector (`modules/services/observe/monitoring/promtail.nix`)
 
 Log shipping uses **Vector** (`services.vector`):
 
@@ -219,14 +219,14 @@ ______________________________________________________________________
 
 ## 5. Key Source Files
 
-- `modules/services/monitoring/prometheus.nix`
-- `modules/services/monitoring/grafana.nix`
-- `modules/services/monitoring/loki.nix`
-- `modules/services/monitoring/promtail.nix`
-- `modules/services/monitoring/exporters.nix`
-- `modules/services/monitoring/blackbox.yml`
-- `modules/services/monitoring/adguard-exporter/`
-- `modules/services/monitoring/dashboards/`
+- `modules/services/observe/monitoring/prometheus.nix`
+- `modules/services/observe/monitoring/grafana.nix`
+- `modules/services/observe/monitoring/loki.nix`
+- `modules/services/observe/monitoring/promtail.nix`
+- `modules/services/observe/monitoring/exporters.nix`
+- `modules/services/observe/monitoring/blackbox.yml`
+- `modules/services/observe/monitoring/adguard-exporter/`
+- `modules/services/observe/monitoring/dashboards/`
 
 ______________________________________________________________________
 

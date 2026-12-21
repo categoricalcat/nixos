@@ -16,7 +16,7 @@ let
   inherit (import (nixpkgs + "/nixos/tests/hydra/common.nix")) baseConfig;
   nixPkg = pkgs.nix;
 
-  # Synthetic registry for the VM test matching modules/addresses.nix's shape.
+  # Synthetic registry for the VM test matching the address registry's shape.
   testAddresses = pkgs.writeText "vm-addresses.nix" ''
     {
       hosts = {

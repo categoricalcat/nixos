@@ -1,5 +1,5 @@
 # Per-host registry: network placement, SSH, build roles, and service
-# entries. Consumed via modules/addresses.nix.
+# entries. Consumed by the address registry.
 {
   baseDomain,
   sharedDnsUpstreams,
@@ -63,7 +63,7 @@ let
   };
 
   # Off-net addresses each failover host pings to judge its primary uplink
-  # (modules/gateway-failover/default.nix).
+  # (the gateway-failover module).
   failoverPingTargets = [
     "216.239.35.0"
     "200.160.0.8"
@@ -125,7 +125,7 @@ in
     in
     {
       hostName = "yifuwuqi";
-      # deploy-rs target; nix/deploy.nix derives its node list from this flag.
+      # deploy-rs target; deploy derives its node list from this flag.
       # yichuang is absent from the registry entirely, so WSL stays out of deploy-rs.
       deploy = true;
 
@@ -164,7 +164,7 @@ in
 
         # Fallback uplink. The host address is DHCP-assigned; only the subnet
         # and its router are fixed. That router's admin UI is advertised to
-        # the tailnet from here (see hosts/yifuwuqi/services.nix).
+        # the tailnet from this host entry.
         secondary = {
           interface = secondaryInterface;
           # Above gatewayFailover.primary.metric, so this default route only

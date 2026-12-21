@@ -8,8 +8,8 @@
 }:
 
 let
-  # Vendored @types/node + undici-types tree, shared with packages/arr and
-  # the devshell (nix/node-types.nix); dev-time types only, nothing is
+  # Vendored @types/node + undici-types tree, shared with the other TypeScript
+  # packages and the devshell; dev-time types only, nothing is
   # installed at runtime.
   nodeModules = callPackage ../../nix/node-types.nix { };
 in

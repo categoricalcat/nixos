@@ -18,7 +18,7 @@ reconstructs and dispatches it. Only the allowlisted commands below run;
 anything else is rejected.
 
 Bare hostnames resolve via the generated ssh config
-(`modules/services/ssh/dynamic.nix`):
+(`modules/services/identity/ssh/dynamic.nix`):
 
 - `yifuwuqi`, `yirukou` — LAN address (`10.42.0.2`, `10.42.0.1`)
 - `yitaishi`, `yixiaoqing` — Tailscale address (VPN only; they expose ssh
@@ -29,8 +29,8 @@ identity-inventoried (uid/gid audit); inventory it by hand when it joins.
 
 ## Gate allowlist
 
-The gate is `modules/services/ssh/scripts/ai-gate.sh`, wired via
-`Match User ai` in `modules/services/ssh/default.nix`. It allows:
+The gate is `modules/services/identity/ssh/scripts/ai-gate.sh`, wired via
+`Match User ai` in `modules/services/identity/ssh/default.nix`. It allows:
 
 | Command                 | Allowed forms                                                                                                                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,7 +70,7 @@ path allowlist and additionally unreadable to the `ai` user.
 - **`ai` key theft**: same as agent compromise — the key is server-gated, so
   there is nothing beyond the allowlist to run.
 - **Host-key pinning**: mesh host keys are pinned in `/etc/ssh/ssh_known_hosts`
-  (`modules/services/ssh/known-hosts.nix`), generated from `secrets/keys.nix`.
+  (`modules/services/identity/ssh/known-hosts.nix`), generated from `secrets/keys.nix`.
   `ssh.aset.love` (LAN and Tailnet subnet route) and the out-of-band
   Cloudflare path `cloudflare.aset.love` both verify `yifuwuqi`'s pinned key
   through `HostKeyAlias`.

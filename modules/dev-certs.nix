@@ -13,8 +13,8 @@ in
 
   # The CA's own name constraints bound every verifier below (OpenSSL, Go,
   # Node, Chrome) and its key is discarded after signing. The files stay out
-  # of the public repo and Nix store; minted by dev-certs-generate (README.md in
-  # packages/dev-certs). Missing files are skipped.
+  # of the public repo and Nix store; minted by dev-certs-generate (see its
+  # README). Missing files are skipped.
   systemd.tmpfiles.settings.dev-certs."${dir}/key.pem".z = {
     mode = "0640";
     user = "root";

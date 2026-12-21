@@ -48,9 +48,9 @@ in
         imports = [
           sopsNix.nixosModules.sops
           ../../../docs/service.nix
-          ../../../modules/services/nginx
-          ../../../modules/services/monitoring/loki.nix
-          ../../../modules/services/monitoring/promtail.nix
+          ../../../modules/services/ingress/nginx
+          ../../../modules/services/observe/monitoring/loki.nix
+          ../../../modules/services/observe/monitoring/promtail.nix
           ../../../modules/services/ai/sillytavern
         ];
         # edge.nix assigns sops.secrets under mkIf, and mkIf still needs the
@@ -166,7 +166,7 @@ in
       in
       {
         imports = [
-          ../../../modules/services/monitoring/adguard-exporter
+          ../../../modules/services/observe/monitoring/adguard-exporter
           ../../../hosts/yirukou/goaccess.nix
         ];
         _module.args.addresses = allAddresses.hosts.yirukou;

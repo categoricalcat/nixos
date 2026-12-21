@@ -160,7 +160,7 @@ in
             # conmon, crun, netavark) still needs capabilities, namespaces, setuid file
             # modes during layer extraction, host /proc/sys writes for bridge setup,
             # and real /dev (fuse-overlayfs, /dev/net/tun), so the strict
-            # `systemdHardening` set from modules/common.nix cannot apply here.
+            # `systemdHardening` set by the common module cannot apply here.
             # No ProtectHostname: observed 2026-11-21 (systemd 262, podman 6.1.4) that
             # it makes every container create fail in crun with "sethostname:
             # Operation not permitted" — the runtime cannot set the container hostname.
