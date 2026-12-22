@@ -14,8 +14,7 @@ let
   deployPorts = lib.map (h: addresses.hosts.${h}.ssh.listenPort) registryDeployable;
   cdWorkflow = builtins.readFile ../../../.forgejo/workflows/cd.yml;
   cdLines = lib.splitString "\n" cdWorkflow;
-  # True set equality (missing AND stale hosts) over both workflow_dispatch.inputs
-  # and the Resolve target hosts step.
+  # True set equality (missing AND stale hosts) over workflow_dispatch.inputs.
   cdInputHosts =
     lib.sort lib.lessThan
       (lib.foldl'
@@ -49,15 +48,6 @@ let
         }
         cdLines
       ).hosts;
-  cdTargetHosts = lib.sort lib.lessThan (
-    lib.concatMap (
-      line:
-      let
-        m = builtins.match "          INPUT_[A-Z0-9_]+: [$][{][{] inputs\\.([a-z0-9-]+) [}][}]" line;
-      in
-      lib.optional (m != null && builtins.head m != "all") (builtins.head m)
-    ) cdLines
-  );
 in
 {
   baseline = lib.mapAttrsToList (
@@ -175,8 +165,5 @@ in
     lib.optional (
       cdInputHosts != registryDeployable
     ) "cd.yml inputs ${toString cdInputHosts} != deployable hosts ${toString registryDeployable}"
-    ++ lib.optional (
-      cdTargetHosts != registryDeployable
-    ) "cd.yml target env ${toString cdTargetHosts} != deployable hosts ${toString registryDeployable}"
   );
 }

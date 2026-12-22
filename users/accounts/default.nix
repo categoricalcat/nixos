@@ -56,9 +56,6 @@ in
           gid = 1002;
         };
       })
-      (lib.mkIf (config.services.github-runners != { }) {
-        github-runner = { };
-      })
       (lib.mkIf config.host.workd {
         workd = {
           gid = 1001;
@@ -120,16 +117,6 @@ in
           extraGroups = [ "systemd-journal" ];
         };
       }
-      (lib.mkIf (config.services.github-runners != { }) {
-        github-runner = {
-          isSystemUser = true;
-          group = "github-runner";
-          description = "GitHub Actions runner";
-          home = "/var/lib/github-runner";
-          createHome = true;
-          shell = pkgs.bash;
-        };
-      })
       (lib.mkIf config.host.workd {
         workd = {
           uid = 1001;

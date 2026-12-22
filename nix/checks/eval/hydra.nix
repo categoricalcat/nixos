@@ -2,10 +2,9 @@
 # - Active gang ingress: hydra.aset.love (Authelia-gated + /ws live logs) and
 #   nix-cache.aset.love (restricted read-only cache) come from the registry,
 #   and `hydra` stays out of `postgresql.ensureDatabases` (hydra-init owns DB).
-# - Enabled extendModules probes on yifuwuqi, yitaishi, and yixiaoqing verify
-#   unit inventory, listeners, Tailscale single-peer firewall rule, resource
-#   limits, backup timer, token trust, isolated Harmonia DB, and client trust
-#   before live rollout flips the host switches.
+# - The live yifuwuqi and yitaishi configs verify unit inventory, listeners,
+#   Tailscale single-peer firewall rule, resource limits, backup timer, token
+#   trust and isolated Harmonia DB; every host must trust the signed cache.
 {
   self,
   lib,
@@ -37,43 +36,6 @@ let
   yifuwuqiLive = self.nixosConfigurations.yifuwuqi.config;
   yirukouLive = self.nixosConfigurations.yirukou.config;
 
-  yifuwuqiEnabled =
-    (self.nixosConfigurations.yifuwuqi.extendModules {
-      modules = [
-        {
-          yi.services = {
-            hydra = {
-              enable = true;
-              ciTrigger.enable = true;
-            };
-            nixCache.enable = true;
-          };
-        }
-      ];
-    }).config;
-
-  yitaishiEnabled =
-    (self.nixosConfigurations.yitaishi.extendModules {
-      modules = [
-        {
-          yi.services.hydra.builder.enable = true;
-        }
-      ];
-    }).config;
-
-  testPubKey = "nix-cache.aset.love-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-  yixiaoqingEnabled =
-    (self.nixosConfigurations.yixiaoqing.extendModules {
-      modules = [
-        {
-          yi.services.nixCache.client = {
-            enable = true;
-            publicKey = testPubKey;
-          };
-        }
-      ];
-    }).config;
-
   ingressIssues =
     let
       edgeHydra = yirukouLive.services.nginx.virtualHosts.${hydra.domain} or null;
@@ -103,7 +65,7 @@ let
 
   coordinatorIssues =
     let
-      c = yifuwuqiEnabled;
+      c = yifuwuqiLive;
       h = c.services.hydra;
       b = c.services.hydra-builder;
       hc = c.services.harmonia.cache;
@@ -236,9 +198,9 @@ let
 
   builderIssues =
     let
-      b = yitaishiEnabled.services.hydra-builder;
+      b = self.nixosConfigurations.yitaishi.config.services.hydra-builder;
     in
-    lib.optional (!b.enable) "hydra-builder must be enabled on yitaishi probe"
+    lib.optional (!b.enable) "hydra-builder must be enabled on yitaishi"
     ++ lib.optional (
       b.queueRunnerAddr != "http://${tsIp}:${toString hydra.grpcPort}"
     ) "yitaishi hydra-builder must target ${tsIp}:${toString hydra.grpcPort}"
@@ -256,27 +218,19 @@ let
   clientTrustIssues =
     let
       livePubKey = lib.strings.trim (builtins.readFile ../../../secrets/keys/nix-cache.pub);
-      s = yixiaoqingEnabled.nix.settings;
-      liveMissing = lib.concatMap (
-        host:
-        let
-          hs = self.nixosConfigurations.${host}.config.nix.settings;
-        in
-        lib.optional (
-          !lib.elem "https://${nix-cache.domain}" hs.substituters
-        ) "${host} missing https://${nix-cache.domain} substituter"
-        ++ lib.optional (
-          !lib.elem livePubKey hs.trusted-public-keys
-        ) "${host} missing live nix-cache public key"
-      ) (builtins.attrNames self.nixosConfigurations);
     in
-    lib.optional (
-      !lib.elem "https://${nix-cache.domain}" s.substituters
-    ) "nix-cache client must add https://${nix-cache.domain} substituter"
-    ++ lib.optional (
-      !lib.elem testPubKey s.trusted-public-keys
-    ) "nix-cache client must add trusted public key"
-    ++ liveMissing;
+    lib.concatMap (
+      host:
+      let
+        hs = self.nixosConfigurations.${host}.config.nix.settings;
+      in
+      lib.optional (
+        !lib.elem "https://${nix-cache.domain}" hs.substituters
+      ) "${host} missing https://${nix-cache.domain} substituter"
+      ++ lib.optional (
+        !lib.elem livePubKey hs.trusted-public-keys
+      ) "${host} missing live nix-cache public key"
+    ) (builtins.attrNames self.nixosConfigurations);
 
   # Phase 4.3: preserve Forgejo audits (`flake-checker`, `trivy`), Git-free
   # sandbox verification (`nix-fast-build`, `drop-to-none`, `sandbox-egress`),

@@ -25,11 +25,8 @@ let
   hydraLocalUrl = "http://127.0.0.1:${toString hydra.port}";
   forgejoLocalUrl = "http://127.0.0.1:${toString forgejo.httpPort}";
   bridgeBin = lib.getExe cfg.package;
-  patchHydraStoreTransfer =
-    pkg:
-    pkg.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
-    });
+  # Evaluations retained per branch jobset, for rollback.
+  keepNr = "3";
 
   # Same Node.js relaxation as arr-reconcile.
   nodeHardening =
@@ -42,32 +39,14 @@ let
     };
 in
 {
+  imports = [ ./store-transfer.nix ];
+
   options.yi.services = {
     hydra = {
       enable = lib.mkEnableOption "Hydra CI coordinator and local builder on yifuwuqi";
       package = lib.mkOption {
         type = lib.types.package;
         description = "Hydra bridge package (jobset reconciler, build watcher, isolated cache DB sync).";
-      };
-      repoOwner = lib.mkOption {
-        type = lib.types.singleLineStr;
-        default = "yi";
-        description = "Forgejo repository owner for the gang flake.";
-      };
-      repoName = lib.mkOption {
-        type = lib.types.singleLineStr;
-        default = "nixos";
-        description = "Forgejo repository name for the gang flake.";
-      };
-      keepNr = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = 3;
-        description = "Number of evaluations retained per branch jobset for rollback.";
-      };
-      checkInterval = lib.mkOption {
-        type = lib.types.ints.unsigned;
-        default = 0;
-        description = "Polling interval in seconds (0 = signed Forgejo webhooks + manual triggers only).";
       };
       ciTrigger.enable = lib.mkEnableOption "least-privilege forgejo-trigger Hydra user (eval-jobset role) for Forgejo CI";
     };
@@ -164,7 +143,7 @@ in
             # nix-eval-jobs enforces `workers * max-memory-size` as the shared
             # budget (retried alone up to that cap). The 4096 MiB default OOMs
             # `contracts`, `nixos-yifuwuqi`, and `nixos-yitaishi`; 2 * 4608 MiB
-            # (9 GiB) fits all 49 jobs inside the 10G MemoryHigh / 12G MemoryMax cgroup.
+            # (9 GiB) fits the whole job set inside the 10G MemoryHigh / 12G MemoryMax cgroup.
             evaluator_workers = 2;
             evaluator_max_memory_size = 4608;
           };
@@ -176,7 +155,6 @@ in
             };
           };
           queueRunner = {
-            package = patchHydraStoreTransfer pkgs.hydra-queue-runner;
             grpc = {
               address = tsIp;
               port = hydra.grpcPort;
@@ -205,7 +183,6 @@ in
 
         hydra-builder = {
           enable = true;
-          package = patchHydraStoreTransfer pkgs.hydra-builder;
           queueRunnerAddr = "http://${tsIp}:${toString hydra.grpcPort}";
           authorizationFile = config.sops.secrets."tokens/hydra-builder".path;
           settings = {
@@ -215,13 +192,8 @@ in
               speedFactor
               buildDirAvailThreshold
               storeAvailThreshold
+              supportedFeatures
               ;
-            supportedFeatures = [
-              "nixos-test"
-              "benchmark"
-              "big-parallel"
-              "kvm"
-            ];
           };
         };
 
@@ -308,13 +280,6 @@ in
               "hydra-bootstrap-admin.service"
             ];
             wantedBy = [ "multi-user.target" ];
-            restartTriggers = [
-              cfg.package
-              (toString cfg.keepNr)
-              (toString cfg.checkInterval)
-              cfg.repoOwner
-              cfg.repoName
-            ];
             serviceConfig = nodeHardening // {
               Type = "oneshot";
               RemainAfterExit = true;
@@ -332,11 +297,12 @@ in
                 "--project"
                 "nixos"
                 "--repo-url"
-                "${forgejoLocalUrl}/${cfg.repoOwner}/${cfg.repoName}"
+                "${forgejoLocalUrl}/yi/nixos"
                 "--keep-nr"
-                (toString cfg.keepNr)
+                keepNr
+                # No polling: signed Forgejo webhooks and manual triggers only.
                 "--check-interval"
-                (toString cfg.checkInterval)
+                "0"
                 "--branches"
                 "main,develop"
               ];
@@ -437,7 +403,7 @@ in
                 "--jobsets"
                 "main,develop"
                 "--keep-nr"
-                (toString cfg.keepNr)
+                keepNr
                 "--host-db"
                 "/nix/var/nix/db/db.sqlite"
                 "--cache-db"

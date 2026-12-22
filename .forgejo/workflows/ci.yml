@@ -12,7 +12,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CLICOLOR_FORCE: "1"
@@ -34,11 +34,10 @@ jobs:
       # dir is the runner's state dir so it never shares root's /var/cache/trivy.
       - name: Flake and lockfile audit
         run: |
-          state_base="${CI_STATE_DIR:-/var/lib/nix-builder}"
-          mkdir -p "$state_base/trivy-cache"
+          mkdir -p /var/lib/nix-builder/trivy-cache
           flake-checker
           trivy fs --scanners vuln --exit-code 1 --severity CRITICAL,HIGH \
-            --cache-dir "$state_base/trivy-cache" \
+            --cache-dir /var/lib/nix-builder/trivy-cache \
             --skip-dirs .git \
             .
 
@@ -54,9 +53,7 @@ jobs:
           persist-credentials: false
 
       - name: Evaluate contracts and build hydraJobs
-        run: |
-          nix flake check --no-build
-          nix-fast-build --flake .#hydraJobs --skip-cached --retries 1 --eval-workers 2
+        run: nix-fast-build --flake .#hydraJobs --skip-cached --eval-workers 2
 
   eval:
     name: Eval
@@ -65,7 +62,6 @@ jobs:
     timeout-minutes: 60
     outputs:
       items: ${{ steps.eval.outputs.items }}
-      has_items: ${{ steps.eval.outputs.has_items }}
     steps:
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -97,7 +93,6 @@ jobs:
             --jobset "$GITHUB_REF_NAME" \
             --rev "$GITHUB_SHA" \
             --expected-jobs "$expected" \
-            --poll-seconds 10 \
             --timeout-seconds 3600 >"$result"
           rc=$?
           set -e
@@ -107,7 +102,7 @@ jobs:
               "Hydra Eval (\(.decision.state)) — \(.decision.description)",
               "Revision:   \(.decision.rev)",
               "Evaluation: \(.target_url)",
-              "Matrix jobs: \(.watch_builds | length) changed/pending, \((.decision.builds | length) - (.watch_builds | length)) reused",
+              "Watching:   \(.watch_builds | length) changed/pending, \((.decision.builds | length) - (.watch_builds | length)) reused",
               (if (.decision.missing | length) > 0 then
                 "", "Missing jobs: " + (.decision.missing | join(", "))
                else empty end),
@@ -116,33 +111,34 @@ jobs:
                else empty end)
             ' "$result"
 
-            items=$(jq -c '[.watch_builds[] | "\(.job)#\(.id)"]' "$result")
-            has_items=$(jq -r 'if (.watch_builds | length) > 0 then "true" else "false" end' "$result")
-            printf 'items=%s\n' "$items" >>"$GITHUB_OUTPUT"
-            printf 'has_items=%s\n' "$has_items" >>"$GITHUB_OUTPUT"
+            # List known failures and other finished builds before long waits.
+            jq -r '
+              .decision.builds as $builds
+              | .watch_builds
+              | sort_by($builds[.job] | .finished != 1, .buildStatus == 0)
+              | "items=\(.)"
+            ' "$result" >>"$GITHUB_OUTPUT"
           fi
           exit "$rc"
 
   build:
-    name: Build
+    name: "Build ${{ matrix.job }} #${{ matrix.id }}"
     needs: eval
-    if: ${{ github.event_name != 'pull_request' && needs.eval.outputs.has_items == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && needs.eval.outputs.items != '[]' }}
     runs-on: native
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        item: ${{ fromJSON(needs.eval.outputs.items) }}
+        include: ${{ fromJSON(needs.eval.outputs.items || '[]') }}
     steps:
-      - name: "Hydra log: ${{ matrix.item }}"
+      - name: Watch Hydra build
+        env:
+          BUILD_ID: ${{ matrix.id }}
         run: |
-          build_id="${ITEM##*#}"
           hydra-bridge watch-build \
             --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
             --ws-url "${HYDRA_WS_INTERNAL_URL:-ws://127.0.0.1:24207}" \
             --public-hydra-url "https://hydra.aset.love" \
-            --build-id "$build_id" \
-            --poll-seconds 5 \
-            --timeout-seconds 18000
-        env:
-          ITEM: ${{ matrix.item }}
+            --build-id "$BUILD_ID"

@@ -49,14 +49,7 @@
         llama-cpp-presets =
           let
             inherit (self.nixosConfigurations) yifuwuqi yitaishi;
-            presets =
-              system: enabled:
-              if system.config.services.llama-cpp-node.enableTrialPresets == enabled then
-                system.config.system.build.llamaCppPresets
-              else
-                (system.extendModules {
-                  modules = [ { services.llama-cpp-node.enableTrialPresets = lib.mkForce enabled; } ];
-                }).config.system.build.llamaCppPresets;
+            presets = system: system.config.system.build.llamaCppPresetsFor;
           in
           pkgs.runCommand "check-llama-cpp-presets"
             {

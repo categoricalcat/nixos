@@ -164,7 +164,7 @@ Disk and network (**Observed**):
 - **Repository fact:** when `yitaishi` is powered off at night,
   `nix.settings.fallback = true` and `yifuwuqi`'s `remoteBuilder = true`
   (`maxJobs = 16`, `cores` unlimited) run builds on `yifuwuqi` alongside local
-  `forgejo-runner` and `github-runner` jobs.
+  `forgejo-runner` jobs.
 - **Repository fact:** `workd` runs on `yifuwuqi` so ports 3000/6006 (opened on
   `eno1`) and remote editor sessions stay reachable 24/7 on the LAN.
 

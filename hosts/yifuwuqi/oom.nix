@@ -38,10 +38,6 @@ in
         MemoryHigh = "4G";
         MemoryMax = "6G";
       };
-      github-runner-nixos.serviceConfig = {
-        MemoryHigh = "3G";
-        MemoryMax = "4G";
-      };
       postgresql.serviceConfig.ManagedOOMPreference = "avoid";
       llama-cpp.serviceConfig.ManagedOOMPreference = "avoid";
     };

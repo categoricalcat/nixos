@@ -17,6 +17,11 @@ let
         }
       ];
     };
+  niriDms =
+    (desktopWith {
+      env = "niri";
+      shell = "dms";
+    }).config;
 in
 {
   testNoctaliaDmsParity = {
@@ -159,7 +164,6 @@ in
       rates = [
         0.0
         0.05
-        0.5
         1.0
         10.0
       ];
@@ -170,14 +174,10 @@ in
           shell = "dms";
           rate = 0.0;
         }).config.home-manager.users.yi;
-      ndHalf =
-        (desktopWith {
-          env = "niri";
-          shell = "dms";
-          rate = 0.5;
-        }).config.home-manager.users.yi;
+      ndHalf = niriDms.home-manager.users.yi;
       un0 = lib.head un;
-      unHalf = lib.elemAt un 2;
+      # The unmodified host already is umbriel + noctalia at rate 0.5.
+      unHalf = self.nixosConfigurations.yixiaoqing.config.home-manager.users.yi;
     in
     {
       expr = {
@@ -187,7 +187,7 @@ in
             s = hm.programs.noctalia.settings.shell.animation.speed;
           in
           s >= 0.1 && s <= 4.0
-        ) un;
+        ) ([ unHalf ] ++ un);
         zeroDisablesAll =
           !un0.programs.umbriel.settings.animation.enabled
           && un0.programs.umbriel.settings.animation.duration_ms == 0
@@ -213,11 +213,6 @@ in
         (desktopWith {
           env = "gnome";
           shell = "none";
-        }).config;
-      niriDms =
-        (desktopWith {
-          env = "niri";
-          shell = "dms";
         }).config;
       umbrielDms =
         (desktopWith {

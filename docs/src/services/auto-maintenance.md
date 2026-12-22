@@ -1,12 +1,13 @@
 # Auto-Maintenance
 
 Forgejo Actions prepares one pull request from `bot/auto-maintenance` to
-`develop` that updates `flake.lock`. Each run rebuilds the bot branch from
+`develop` that updates `flake.lock`. Each run resets a local bot branch to
 current `develop`, runs `nix flake update`, and verifies the result with
-`nix flake check --no-build` and `nix-fast-build --flake .#hydraJobs`. A green
-update is committed as is; only a failed verification summons
-`auto-maintenance-dsh` (`dsh --profile headless` driving `yifuwuqi`'s local
-`qwen3.5-9b` model), inside an unprivileged sandbox, to repair it.
+`nix-fast-build --flake .#hydraJobs`; a failure also runs
+`nix flake check --no-build` for the full error trace. A green update is
+committed as is; only a failed verification summons `auto-maintenance-dsh`
+(`dsh --profile headless` driving `yifuwuqi`'s local `qwen3.5-9b` model),
+inside an unprivileged sandbox, to repair it.
 
 The workflow runs manually or at 05:30 and 17:30 UTC (02:30 and 14:30 in
 `America/Sao_Paulo`).
@@ -14,7 +15,7 @@ The workflow runs manually or at 05:30 and 17:30 UTC (02:30 and 14:30 in
 ## Security & Isolation
 
 `forgejo-runner-yifuwuqi.service` runs as `nix-builder:nogroup`, which owns the
-gang deploy key (`/var/lib/nix-builder/.ssh/id_ed25519`), pushes to the signed cache, and
+gang deploy key (`/var/lib/nix-builder/.ssh/id_deploy`), pushes to the signed cache, and
 is a `nix-daemon` `trusted-user`. `ci/auto-maintenance.sh` keeps every untrusted
 step away from that identity:
 
@@ -64,15 +65,18 @@ step away from that identity:
    The Forgejo PAT stays in the outer script's memory: curl reads it from a
    process-substitution header file and `git push` from `GIT_CONFIG_*`
    environment variables, never from argv or a file on disk.
-1. **Protected paths**: Forgejo CI on the pull request, and the GitHub push
-   mirror's self-hosted runner, execute `.forgejo/`, `.gitea/`, `.github/`,
-   `ci/` and `nix/scripts/` as `nix-builder`, outside the Nix sandbox. The
-   script refuses to commit any change under those paths.
+1. **Protected paths**: Forgejo CI on the pull request executes workflows and
+   scripts from the pushed branch outside the Nix sandbox. The script refuses to
+   commit any change under `.forgejo/`, `.gitea/`, `.github/`, `ci/` or `nix/`,
+   or to `flake.nix` or the repair prompt.
 
 ## Branch & PR Lifecycle
 
 1. Fetch `origin` and reset `bot/auto-maintenance` to `origin/develop`.
 1. Run `nix flake update` in the sandbox. Exit `0` if `flake.lock` is unchanged.
+1. If `origin/bot/auto-maintenance` already sits on this `develop` with the same
+   `flake.lock`, and the CI `PR Check` passed on that exact commit, only ensure
+   the pull request.
 1. Verify in the sandbox. On failure, summon `auto-maintenance-dsh --json` over
    stdin with the last 200 log lines, formatting thinking, tool calls/results,
    and step token usage into plain text, and log any non-lockfile `git diff`
@@ -86,8 +90,8 @@ step away from that identity:
 1. Ensure an open pull request from `bot/auto-maintenance` to `develop` exists,
    creating one if needed.
 
-Each run replaces the branch with one fresh commit on top of current `develop`,
-so the open pull request always shows `develop` plus the latest inputs.
+A push replaces the branch with one fresh commit on top of current `develop`, so
+the open pull request shows `develop` plus the latest inputs.
 
 ## Forgejo Setup
 

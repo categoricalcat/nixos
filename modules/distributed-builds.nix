@@ -39,13 +39,12 @@ let
       # authorize only PQ host pubs.
       sshKey = keys.paths.sshHostPqKey;
       protocol = "ssh-ng";
-      inherit (remoteBuild) maxJobs speedFactor systems;
-      supportedFeatures = [
-        "nixos-test"
-        "benchmark"
-        "big-parallel"
-        "kvm"
-      ];
+      inherit (remoteBuild)
+        maxJobs
+        speedFactor
+        systems
+        supportedFeatures
+        ;
       mandatoryFeatures = lib.optionals (remoteBuild.speedFactor < localBuild.speedFactor) [
         "big-parallel"
       ];

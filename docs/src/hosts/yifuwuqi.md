@@ -28,7 +28,7 @@ ______________________________________________________________________
 
 - Visible RAM is 19.3 GiB with zram-only swap. On 2026-12-21 an uncapped nix eval (RSS 9294 MiB) plus Hydra `nix-eval-jobs` drove MemAvailable and SwapFree to 0 and the host unclean-rebooted. `systemd-oomd` was running with empty `/etc/systemd/oomd.conf` and `ManagedOOMMemoryPressure=auto`, so it did not kill.
 - `hosts/yifuwuqi/oom.nix` holds the whole policy. It enables oomd kill on `-.slice`, `system.slice`, and `user.slice` at a 60% memory-pressure limit. Swap kill stays off because zram with `swappiness=180` occupies swap during normal reclaim.
-- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G, `github-runner-nixos` 3G/4G. `hydra-evaluator` keeps 10G/12G in `modules/services/ci/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
+- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G. `hydra-evaluator` keeps 10G/12G in `modules/services/ci/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
 - `MemoryMax` bounds RAM only: with `MemorySwapMax` unset a capped unit swaps into zram before its cgroup OOM-kills, so oomd is what stops a runaway. Client-side `nix eval` runs in its caller's cgroup, not under `nix-daemon`. Interactive Cursor/Grok sessions have no dedicated unit; `user.slice` oomd is their cover.
 
 ______________________________________________________________________
@@ -134,7 +134,6 @@ ______________________________________________________________________
 
 - **Forgejo (`forgejo.aset.love`)**: Binds `127.0.0.1:24200` behind the local ingress, PostgreSQL backend, Git LFS, repository mirroring, Forgejo Actions enabled (12h task timeout).
 - **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Runs audits (`flake-checker`, `trivy`), Hydra trigger/wait (`hydra-bridge`), manual CD (`ci/deploy.sh`), and auto-maintenance (`bwrap` sandbox).
-- **GitHub Actions Runner**: Dedicated self-hosted runner targeting `categoricalcat/nixos` with `setup-ci-env` integration.
 - **Distributed Builder**: Pinned host keys in `secrets/keys.nix`, accepts up to 16 concurrent Nix build jobs.
 
 ______________________________________________________________________

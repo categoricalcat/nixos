@@ -127,5 +127,5 @@ echo "-> syncing $SOPS_FILE to /persist/keys/sops/secrets.yaml"
 install -d -m 0700 -o root -g root /persist/keys/sops
 install -m 0600 -o root -g root "$SOPS_FILE" /persist/keys/sops/secrets.yaml
 
-echo "-> done. Before enabling yi.services.hydra.builder on yitaishi, sync secrets.yaml to yitaishi:"
+echo "-> done. yitaishi's hydra-builder needs the same file; after minting or rotating, sync it:"
 echo "   ssh -p 24212 root@100.69.0.4 'install -m 0600 -o root -g root /dev/stdin /persist/keys/sops/secrets.yaml' < $SOPS_FILE"

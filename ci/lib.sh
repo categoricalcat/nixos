@@ -26,8 +26,3 @@ ci_ok() {
 ci_err() {
   printf '\033[1;31m✘ %s\033[0m%s\n' "$1" "${2:+ $2}"
 }
-
-# Forgejo returns 404 on UpdateStepSummary and prints a discard warning; skip it there.
-can_write_summary() {
-  [ "${GITHUB_STEP_SUMMARY:-}" != "" ] && [ "${FORGEJO_ACTIONS:-}" != "true" ] && [ "${GITEA_ACTIONS:-}" != "true" ]
-}

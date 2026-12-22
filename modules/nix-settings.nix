@@ -7,6 +7,8 @@
 }:
 
 let
+  # `self` in the registry would tie every host closure to each repo commit.
+  flakes = removeAttrs inputs [ "self" ];
   launchers =
     (import ../packages/wrappers.nix {
       inherit pkgs;
@@ -19,22 +21,17 @@ in
     ./services/ci/hydra/cache-client.nix
   ];
 
-  yi.services.nixCache.client = {
-    enable = lib.mkDefault true;
-    publicKey = lib.mkDefault (lib.strings.trim (builtins.readFile ../secrets/keys/nix-cache.pub));
-  };
-
   environment = {
     systemPackages = builtins.attrValues launchers;
 
     etc = lib.mapAttrs' (name: value: {
       name = "nix/inputs/${name}";
       value.source = value.outPath;
-    }) (removeAttrs inputs [ "self" ]);
+    }) flakes;
   };
 
   nix = {
-    registry = lib.mapAttrs (_: flake: { inherit flake; }) inputs;
+    registry = lib.mapAttrs (_: flake: { inherit flake; }) flakes;
 
     settings = {
       nix-path = [ "/etc/nix/inputs" ];

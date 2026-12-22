@@ -234,7 +234,6 @@ in
       forgejo-runner-yifuwuqi = "upstream forgejo-runner";
       inherit (reason) fstrim;
       fwupd-refresh = "upstream fwupd refresh timer";
-      github-runner-nixos = "upstream GitHub Actions runner";
       grafana = "upstream grafana";
       homepage-dashboard = "upstream homepage-dashboard";
       hydra-builder = reason.hydra;

@@ -9,16 +9,16 @@ This page walks through the first-time setup of the self-hosted Hydra CI and sig
 
 ## Configuration Sources
 
-| Component                         | File                                                                                 |
-| --------------------------------- | ------------------------------------------------------------------------------------ |
-| Domains, ports, builder weights   | `modules/addresses/hosts.nix` (under `yifuwuqi.services` & `hosts.*.nixBuild`)       |
-| Forgejo server                    | `modules/services/ci/forgejo.nix`                                                    |
-| Forgejo Actions runner            | `modules/services/ci/forgejo-runner.nix`                                             |
-| Hydra coordinator + Harmonia      | `modules/services/ci/hydra/coordinator.nix`                                          |
-| Remote Hydra builder (`yitaishi`) | `modules/services/ci/hydra/builder.nix`                                              |
-| Client cache trust (all hosts)    | `modules/services/ci/hydra/cache-client.nix` (enabled in `modules/nix-settings.nix`) |
-| Hydra bridge CLI (TypeScript)     | `packages/hydra-bridge/`                                                             |
-| Reverse proxy (nginx + Authelia)  | `modules/services/ingress/nginx/{edge,local-ingress,proxy-vhosts}.nix`               |
+| Component                         | File                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| Domains, ports, builder weights   | `modules/addresses/hosts.nix` (under `yifuwuqi.services` & `hosts.*.nixBuild`)        |
+| Forgejo server                    | `modules/services/ci/forgejo.nix`                                                     |
+| Forgejo Actions runner            | `modules/services/ci/forgejo-runner.nix`                                              |
+| Hydra coordinator + Harmonia      | `modules/services/ci/hydra/coordinator.nix`                                           |
+| Remote Hydra builder (`yitaishi`) | `modules/services/ci/hydra/builder.nix`                                               |
+| Client cache trust (all hosts)    | `modules/services/ci/hydra/cache-client.nix` (imported by `modules/nix-settings.nix`) |
+| Hydra bridge CLI (TypeScript)     | `packages/hydra-bridge/`                                                              |
+| Reverse proxy (nginx + Authelia)  | `modules/services/ingress/nginx/{edge,local-ingress,proxy-vhosts}.nix`                |
 
 Active endpoints:
 
@@ -32,21 +32,14 @@ Active endpoints:
 
 SOPS secrets in `secrets/secrets.yaml`:
 
-| Secret                          | Purpose                                                                   | How to obtain                                                     |
-| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `tokens/hydra-builder`          | Bearer token authenticating `hydra-builder` gRPC over Tailscale           | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
-| `tokens/hydra-webhook`          | Optional signed Gitea webhook secret in `hydra-webhook.conf`              | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
-| `tokens/hydra-admin-password`   | Password for Hydra `admin` user (`hydra-bootstrap-admin` / jobset sync)   | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
-| `tokens/hydra-trigger-password` | Password for least-privilege `forgejo-trigger` (`eval-jobset` only)       | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
-| `keys/nix-cache-signing`        | Ed25519 private signing key for `harmonia` (`secrets/keys/nix-cache.pub`) | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`      |
-| `tokens/forgejo-runner`         | Forgejo runner registration token                                         | Forgejo Admin → Actions → Runners                                 |
-| `tokens/github-runner-nixos`    | Registers the self-hosted GitHub runner                                   | GitHub Repo Settings → Actions → Runners → New self-hosted runner |
-
-GitHub Actions repository secrets:
-
-| Secret          | Purpose                                                |
-| --------------- | ------------------------------------------------------ |
-| `FORGEJO_TOKEN` | Lets the mirror trigger workflow sync the Forgejo repo |
+| Secret                          | Purpose                                                                   | How to obtain                                                |
+| ------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `tokens/hydra-builder`          | Bearer token authenticating `hydra-builder` gRPC over Tailscale           | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` |
+| `tokens/hydra-webhook`          | Optional signed Gitea webhook secret in `hydra-webhook.conf`              | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` |
+| `tokens/hydra-admin-password`   | Password for Hydra `admin` user (`hydra-bootstrap-admin` / jobset sync)   | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` |
+| `tokens/hydra-trigger-password` | Password for least-privilege `forgejo-trigger` (`eval-jobset` only)       | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` |
+| `keys/nix-cache-signing`        | Ed25519 private signing key for `harmonia` (`secrets/keys/nix-cache.pub`) | `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` |
+| `tokens/forgejo-runner`         | Forgejo runner registration token                                         | Forgejo Admin → Actions → Runners                            |
 
 ## Provision Secrets
 
@@ -87,7 +80,7 @@ The script is idempotent (preserves existing keys unless `--rotate` is passed), 
 1. Push to `develop` (or run `.forgejo/workflows/ci.yml` via `workflow_dispatch`):
 
    - `Audit` runs `flake-checker` and `trivy fs`.
-   - `Hydra` triggers `nixos:develop`, awaits exact-SHA evaluation & builds, and prints the per-job table with `https://hydra.aset.love/build/<id>` links.
+   - `Eval` triggers `nixos:develop` and awaits the exact-SHA evaluation. Each changed, pending or failed build gets a separate `Build <job> #<id>` log and status with a link to `https://hydra.aset.love/build/<id>`. Reused successes need no watcher.
    - `hydra-cache-sync.timer` indexes retained closures into `/var/lib/nix-cache/db.sqlite`.
    - Manual `.forgejo/workflows/cd.yml` (`dry` / `switch` / `boot`) gates every host on Hydra + Ed25519-verified closures with zero compilation.
 

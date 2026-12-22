@@ -5,12 +5,13 @@ base_branch="${AUTO_MAINTENANCE_BASE_BRANCH:-develop}"
 bot_branch="${AUTO_MAINTENANCE_BOT_BRANCH:-bot/auto-maintenance}"
 api_url="${AUTO_MAINTENANCE_API_URL:-http://127.0.0.1:24200/api/v1}"
 repository="${AUTO_MAINTENANCE_REPOSITORY:-yi/nixos}"
+bot_ref="refs/remotes/origin/$bot_branch"
 repair_prompt=packages/ai-policies/prompts/auto-maintenance.md
 prompt_file="${AUTO_MAINTENANCE_PROMPT_FILE:-$repair_prompt}"
 drop_to_none="${AUTO_MAINTENANCE_DROP_TO_NONE:-/run/wrappers/bin/drop-to-none}"
 agent_cmd="${AUTO_MAINTENANCE_AGENT:-auto-maintenance-dsh}"
-# Forgejo CI and the GitHub push mirror's runner execute these as nix-builder,
-# outside the Nix sandbox, as soon as the bot branch is pushed.
+# Forgejo CI executes these as nix-builder, outside the Nix sandbox, as soon as
+# the bot branch is pushed.
 protected_paths='^(\.forgejo|\.gitea|\.github|ci|nix)(/|$)|^flake\.nix$'
 
 forgejo_token="${AUTO_MAINTENANCE_TOKEN:?AUTO_MAINTENANCE_TOKEN is empty}"
@@ -47,8 +48,10 @@ sandbox() {
 }
 
 verify() {
-  sandbox -- nix flake check --no-build &&
-    sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --retries 1 --eval-workers 2
+  sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --eval-workers 2 && return 0
+  # Failed: a plain eval adds the full error trace to the repair prompt.
+  sandbox -- nix flake check --no-build
+  return 1
 }
 
 assert_no_protected_paths() {
@@ -116,6 +119,42 @@ api() {
     "$@"
 }
 
+# The bot commit sits on this base, carries this flake.lock, and CI's PR Check
+# (the same nix-fast-build as verify) passed on that exact commit.
+bot_branch_verified() {
+  local sha
+  sha="$(git rev-parse --quiet --verify "$bot_ref")" &&
+    [ "$(git rev-parse "$sha^")" = "$(git rev-parse HEAD)" ] &&
+    [ "$(git rev-parse "$sha:flake.lock")" = "$(git hash-object "$work/flake.lock")" ] &&
+    api "$api_url/repos/$repository/commits/$sha/status" |
+    jq -e 'any(.statuses[]?; (.context | startswith("integrates / PR Check (pull_request")) and .status == "success")' >/dev/null
+}
+
+ensure_pr() {
+  local pr_url
+  pr_url="$(
+    api "$api_url/repos/$repository/pulls?state=open&limit=50" |
+      jq -r --arg head "$bot_branch" --arg base "$base_branch" \
+        'map(select(.head.ref == $head and .base.ref == $base)) | .[0].html_url // empty'
+  )"
+  if [ "$pr_url" = "" ]; then
+    pr_url="$(
+      jq -n --arg head "$bot_branch" --arg base "$base_branch" '{
+        title: "chore(flake): update flake.lock",
+        head: $head,
+        base: $base,
+        body: "Prepared by Auto Maintenance: a deterministic `nix flake update`, plus a sandboxed agent repair when verification failed."
+      }' |
+        api --header 'Content-Type: application/json' --request POST --data-binary @- \
+          "$api_url/repos/$repository/pulls" |
+        jq -er '.html_url'
+    )"
+    echo "auto-maintenance: created pull request: $pr_url"
+  else
+    echo "auto-maintenance: open pull request: $pr_url"
+  fi
+}
+
 git config core.hooksPath /dev/null
 git config user.name "Auto Maintenance"
 git config user.email "catufuzgu@gmail.com"
@@ -131,6 +170,12 @@ git archive HEAD | as_none tar -x -C "$work"
 sandbox -- nix flake update
 if git --work-tree="$work" diff --quiet -- flake.lock; then
   echo "auto-maintenance: flake.lock is already up to date"
+  exit 0
+fi
+
+if bot_branch_verified; then
+  echo "auto-maintenance: $bot_branch already passed PR Check with this base and flake.lock"
+  ensure_pr
   exit 0
 fi
 
@@ -184,7 +229,6 @@ if [ "${changed[*]}" != "flake.lock" ]; then
 fi
 git commit --quiet --message "$commit_msg"
 
-bot_ref="refs/remotes/origin/$bot_branch"
 if git rev-parse --quiet --verify "$bot_ref" >/dev/null && git diff --quiet "$bot_ref" HEAD; then
   echo "auto-maintenance: $bot_branch already carries this tree"
 else
@@ -195,24 +239,4 @@ else
   echo "auto-maintenance: pushed $(git rev-parse --short HEAD) to $bot_branch"
 fi
 
-pr_url="$(
-  api "$api_url/repos/$repository/pulls?state=open&limit=50" |
-    jq -r --arg head "$bot_branch" --arg base "$base_branch" \
-      'map(select(.head.ref == $head and .base.ref == $base)) | .[0].html_url // empty'
-)"
-if [ "$pr_url" = "" ]; then
-  pr_url="$(
-    jq -n --arg head "$bot_branch" --arg base "$base_branch" '{
-      title: "chore(flake): update flake.lock",
-      head: $head,
-      base: $base,
-      body: "Prepared by Auto Maintenance: a deterministic `nix flake update`, plus a sandboxed agent repair when verification failed."
-    }' |
-      api --header 'Content-Type: application/json' --request POST --data-binary @- \
-        "$api_url/repos/$repository/pulls" |
-      jq -er '.html_url'
-  )"
-  echo "auto-maintenance: created pull request: $pr_url"
-else
-  echo "auto-maintenance: open pull request: $pr_url"
-fi
+ensure_pr

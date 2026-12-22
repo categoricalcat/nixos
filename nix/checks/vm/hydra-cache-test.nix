@@ -9,13 +9,17 @@
 # - Negative checks: wrong signing key rejected, missing reference rejected,
 #   and unrelated local/bot-only host `/nix/store` paths return 404 (never
 #   signed or served).
-# - Measures `/nix/store` and isolated `cache-db/db.sqlite` byte growth with
-#   Hydra's `keep-outputs = true` and `keep-derivations = true`.
 { nixpkgs, hydraBridge }:
 { pkgs, lib, ... }:
 let
   inherit (import (nixpkgs + "/nixos/tests/hydra/common.nix")) baseConfig;
-  nixPkg = pkgs.nix;
+  inherit (import ./hydra-common.nix { inherit pkgs lib; })
+    flakeLock
+    nixModule
+    lanModule
+    cacheCoordinator
+    hydraPutJobset
+    ;
 
   mkRevFlake =
     revTag:
@@ -47,139 +51,35 @@ let
           };
       }
       EOF
-      cat > "$out/flake.lock" <<'EOF'
-      {
-        "nodes": { "root": { "inputs": {} } },
-        "root": "root",
-        "version": 7
-      }
-      EOF
+      cp ${flakeLock} "$out/flake.lock"
     '';
 
   rev1 = mkRevFlake "rev1";
   rev2 = mkRevFlake "rev2";
   rev3 = mkRevFlake "rev3";
   rev4 = mkRevFlake "rev4";
-
-  hydraPutJobset = pkgs.writeShellApplication {
-    name = "hydra-put-jobset";
-    runtimeInputs = [ pkgs.curl ];
-    text = ''
-      flake_uri="$1"
-      url=http://127.0.0.1:3000
-      cookie=/run/hydra-test-cookie.txt
-      if [ ! -f "$cookie" ]; then
-        curl --fail --silent --show-error --referer "$url" \
-          -H "Accept: application/json" -H "Content-Type: application/json" \
-          -c "$cookie" \
-          -d '{"username":"admin","password":"admin"}' \
-          -X POST "$url/login"
-        curl --fail --silent --show-error --referer "$url" \
-          -H "Accept: application/json" -H "Content-Type: application/json" \
-          -b "$cookie" \
-          -d '{"displayname":"CI","enabled":"1","visible":"1"}' \
-          -X PUT "$url/project/ci"
-      fi
-      curl --fail --silent --show-error --referer "$url" \
-        -H "Accept: application/json" -H "Content-Type: application/json" \
-        -b "$cookie" \
-        -d @- \
-        -X PUT "$url/jobset/ci/main" <<EOF
-      {
-        "description": "Cache test main",
-        "checkinterval": "0",
-        "enabled": "1",
-        "visible": "1",
-        "keepnr": "3",
-        "type": 1,
-        "flake": "$flake_uri"
-      }
-      EOF
-      curl --fail --silent --show-error --referer "$url" \
-        -H "Accept: application/json" \
-        -b "$cookie" \
-        -X POST "$url/api/push?jobsets=ci:main" >/dev/null
-    '';
-  };
-
-  nixModule = {
-    nix = {
-      enable = true;
-      package = lib.mkForce nixPkg;
-      settings = {
-        experimental-features = [
-          "nix-command"
-          "flakes"
-        ];
-        substituters = lib.mkForce [ ];
-      };
-    };
-  };
 in
 {
   name = "hydra-cache";
   nodes = {
-    coordinator =
-      { config, ... }:
-      {
-        imports = [
-          baseConfig
-          nixModule
-        ];
-        virtualisation.vlans = [ 1 ];
-        networking = {
-          interfaces.eth1.ipv4.addresses = lib.mkForce [
-            {
-              address = "192.168.1.1";
-              prefixLength = 24;
-            }
-          ];
-          firewall.allowedTCPPorts = [
-            5000
-            config.services.hydra.queueRunner.grpc.port
-          ];
-        };
-        services = {
-          hydra = {
-            adHoc.enable = lib.mkForce false;
-            queueRunner.grpc.address = "127.0.0.1";
-          };
-          hydra-builder.queueRunnerAddr = lib.mkForce "http://127.0.0.1:${toString config.services.hydra.queueRunner.grpc.port}";
-          harmonia.cache = {
-            enable = true;
-            signKeyPaths = [ "/run/cache-keys/secret" ];
-            settings = {
-              bind = "192.168.1.1:5000";
-              priority = 35;
-              real_nix_store = "/nix/store";
-              nix_db_path = "/var/lib/nix-cache/db.sqlite";
-            };
-          };
-        };
-        systemd = {
-          tmpfiles.rules = [
-            "d /var/lib/nix-cache 0755 hydra hydra -"
-            "d /nix/var/nix/gcroots/hydra-cache 0755 hydra hydra -"
-            "d /run/cache-keys 0700 root root -"
-          ];
-          sockets.harmonia.socketConfig.FreeBind = true;
-          services.harmonia.serviceConfig.ReadOnlyPaths = [ "/var/lib/nix-cache" ];
-        };
-        environment.systemPackages = [
-          hydraPutJobset
-          hydraBridge
-          pkgs.sqlite
-        ];
-      };
+    coordinator = {
+      imports = [
+        baseConfig
+        nixModule
+        (lanModule "192.168.1.1")
+        cacheCoordinator
+      ];
+      environment.systemPackages = [
+        hydraPutJobset
+        hydraBridge
+        pkgs.sqlite
+      ];
+    };
 
     client = {
-      imports = [ nixModule ];
-      virtualisation.vlans = [ 1 ];
-      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
-        {
-          address = "192.168.1.2";
-          prefixLength = 24;
-        }
+      imports = [
+        nixModule
+        (lanModule "192.168.1.2")
       ];
       nix.settings = {
         max-jobs = 0;
@@ -234,11 +134,6 @@ in
         'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/machines | jq -e "length >= 1"'
     )
 
-    def store_bytes():
-        return int(coordinator.succeed("du -sb /nix/store | awk '{print $1}'").strip())
-
-    bytes_before = store_bytes()
-
     # Build 4 sequential revisions (keepnr = 3 -> rev2..rev4 retained, rev1 expires).
     rev_builds = {}
     for idx, (tag, path) in enumerate([
@@ -247,7 +142,7 @@ in
         ("rev3", "${rev3}"),
         ("rev4", "${rev4}"),
     ], start=1):
-        coordinator.succeed(f"hydra-put-jobset path:{path}")
+        coordinator.succeed(f"hydra-put-jobset main path:{path} 0 3")
         coordinator.wait_until_succeeds(
             f'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/jobset/ci/main/evals '
             f'| jq -e ".evals | length >= {idx}"'
@@ -271,8 +166,6 @@ in
         }
         rev_builds[tag] = builds
 
-    bytes_after_builds = store_bytes()
-
     # Create unrelated local developer path and bot-only sandbox path in host /nix/store.
     local_dev = coordinator.succeed(
         "nix-build --no-out-link -E "
@@ -290,7 +183,6 @@ in
         )
     )
     assert sync_stats["roots"] > 0 and sync_stats["valid_paths"] > 0, sync_stats
-    cache_db_bytes = int(coordinator.succeed("stat -c %s /var/lib/nix-cache/db.sqlite").strip())
 
     def hash_part(store_path):
         return os.path.basename(store_path).split("-", 1)[0]
@@ -341,7 +233,6 @@ in
         "hydra-bridge sync-cache --hydra-url http://127.0.0.1:3000 --project ci --jobsets main --keep-nr 3"
     )
     coordinator.succeed("nix-collect-garbage")
-    bytes_after_gc = store_bytes()
 
     # Expired rev1 output must be reclaimed from host /nix/store (no GC root left).
     rev1_sys = rev_builds["rev1"]["nixos-demo"]["buildoutputs"]["out"]["path"]
@@ -368,10 +259,5 @@ in
         f"sqlite3 /var/lib/nix-cache/db.sqlite \"DELETE FROM ValidPaths WHERE path = '{rev4_lib}';\""
     )
     client.fail(client_fetch("/tmp/fresh-missing-ref", rev4_sys))
-
-    print(
-        f"hydra-cache disk metrics: before={bytes_before}B after_builds={bytes_after_builds}B "
-        f"after_gc={bytes_after_gc}B cache_db={cache_db_bytes}B"
-    )
   '';
 }

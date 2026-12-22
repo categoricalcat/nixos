@@ -21,7 +21,6 @@ in
     ../../modules/services/overlay/cloudflared.nix
     ../../modules/services/overlay/tailscale.nix
     ../../modules/services/ai/llama-cpp.nix
-    ../../modules/services/ci/github-runner.nix
     ../../modules/services/ingress/nginx
     ../../modules/services/ci/forgejo.nix
     ../../modules/services/ci/forgejo-runner.nix
@@ -83,7 +82,6 @@ in
       prometheusExporters.enable = true;
       valkey.enable = true;
       authelia.enable = true;
-      githubRunner.enable = true;
       forgejoRunner.enable = true;
 
       hydra = {

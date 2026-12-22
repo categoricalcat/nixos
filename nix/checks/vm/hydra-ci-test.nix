@@ -18,6 +18,12 @@
 { pkgs, lib, ... }:
 let
   inherit (import (nixpkgs + "/nixos/tests/hydra/common.nix")) baseConfig;
+  inherit (import ./hydra-common.nix { inherit pkgs lib; })
+    flakeLock
+    nixModule
+    lanModule
+    hydraPutJobset
+    ;
   nixPkg = pkgs.nix;
 
   mkLockedFlake =
@@ -44,13 +50,7 @@ let
           };
       }
       EOF
-      cat > "$out/flake.lock" <<'EOF'
-      {
-        "nodes": { "root": { "inputs": {} } },
-        "root": "root",
-        "version": 7
-      }
-      EOF
+      cp ${flakeLock} "$out/flake.lock"
     '';
 
   flakeV1 = mkLockedFlake "hydra-ci-flake-v1" ''
@@ -105,53 +105,6 @@ let
     }
   '';
 
-  demoFlakeLock = pkgs.writeText "demo-flake.lock" ''
-    {
-      "nodes": { "root": { "inputs": {} } },
-      "root": "root",
-      "version": 7
-    }
-  '';
-
-  hydraPutJobset = pkgs.writeShellApplication {
-    name = "hydra-put-jobset";
-    runtimeInputs = [ pkgs.curl ];
-    text = ''
-      jobset="$1"
-      flake_uri="$2"
-      interval="''${3:-60}"
-      url=http://localhost:3000
-      cookie=/run/hydra-test-cookie.txt
-      if [ ! -f "$cookie" ]; then
-        curl --fail --silent --show-error --referer "$url" \
-          -H "Accept: application/json" -H "Content-Type: application/json" \
-          -c "$cookie" \
-          -d '{"username":"admin","password":"admin"}' \
-          -X POST "$url/login"
-        curl --fail --silent --show-error --referer "$url" \
-          -H "Accept: application/json" -H "Content-Type: application/json" \
-          -b "$cookie" \
-          -d '{"displayname":"CI","enabled":"1","visible":"1"}' \
-          -X PUT "$url/project/ci"
-      fi
-      curl --fail --silent --show-error --referer "$url" \
-        -H "Accept: application/json" -H "Content-Type: application/json" \
-        -b "$cookie" \
-        -d @- \
-        -X PUT "$url/jobset/ci/$jobset" <<EOF
-      {
-        "description": "Locked flake $jobset",
-        "checkinterval": "$interval",
-        "enabled": "1",
-        "visible": "1",
-        "keepnr": "1",
-        "type": 1,
-        "flake": "$flake_uri"
-      }
-      EOF
-    '';
-  };
-
   seedUpstreamCache = pkgs.writeShellApplication {
     name = "seed-upstream-cache";
     runtimeInputs = [
@@ -182,20 +135,6 @@ let
       rm -rf /tmp/upstream-store /tmp/sub.nar
     '';
   };
-
-  nixModule = {
-    nix = {
-      enable = true;
-      package = lib.mkForce nixPkg;
-      settings = {
-        experimental-features = [
-          "nix-command"
-          "flakes"
-        ];
-        substituters = lib.mkForce [ ];
-      };
-    };
-  };
 in
 {
   name = "hydra-ci";
@@ -206,13 +145,7 @@ in
         imports = [
           baseConfig
           nixModule
-        ];
-        virtualisation.vlans = [ 1 ];
-        networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
-          {
-            address = "192.168.1.1";
-            prefixLength = 24;
-          }
+          (lanModule "192.168.1.1")
         ];
         networking.firewall.allowedTCPPorts = [ config.services.hydra.queueRunner.grpc.port ];
         nix = {
@@ -296,13 +229,9 @@ in
       };
 
     builder = {
-      imports = [ nixModule ];
-      virtualisation.vlans = [ 1 ];
-      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
-        {
-          address = "192.168.1.2";
-          prefixLength = 24;
-        }
+      imports = [
+        nixModule
+        (lanModule "192.168.1.2")
       ];
       nix.settings.extra-system-features = [
         "remote-only"
@@ -559,7 +488,7 @@ in
         "git -C /tmp/demo-git config user.name Test && "
         "git -C /tmp/demo-git config user.email test@localhost && "
         "cp ${demoFlakeNix} /tmp/demo-git/flake.nix && "
-        "cp ${demoFlakeLock} /tmp/demo-git/flake.lock && "
+        "cp ${flakeLock} /tmp/demo-git/flake.lock && "
         "git -C /tmp/demo-git add flake.nix flake.lock && "
         "git -C /tmp/demo-git commit -m 'commit 1' && "
         "git -C /tmp/demo-git remote add origin http://test:totallysafe@127.0.0.1:3001/test/demo.git && "

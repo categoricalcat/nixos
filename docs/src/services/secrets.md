@@ -132,7 +132,6 @@ tokens:
     cloudflared: string
     deepseek: string
     forgejo-runner: string
-    github-runner-nixos: string
     localtonet-authtoken: string
     playit-agent: |
         SECRET_KEY=...
@@ -190,7 +189,6 @@ first):
 | `keys/nix-cache-signing`                                         | Nix signing key   | Generated via `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi` (writes `secrets/keys/nix-cache.pub`) |
 | `tokens/hydra-{builder,webhook,admin-password,trigger-password}` | raw token         | Generated via `bash secrets/scripts/ci/ensure-hydra-keys.sh` on `yifuwuqi`                                       |
 | `tokens/forgejo-runner`                                          | raw token         | Forgejo UI: Site Administration -> Actions -> Runners -> Create new runner                                       |
-| `tokens/github-runner-nixos`                                     | raw token         | GitHub repo: Settings -> Actions -> Runners -> New self-hosted runner                                            |
 | `keys/deploy`                                                    | PEM string        | Generated via `nix run .#secrets` (or `-- --rotate`) on any configured host                                      |
 | `services/grafana/secret-key`                                    | random string     | Generate locally: `openssl rand -hex 32`. Keep stable; it encrypts Grafana DB secrets                            |
 | `cloudflare_api_token`                                           | env file          | Cloudflare API token with DNS edit for the ACME zone, stored as `CLOUDFLARE_DNS_API_TOKEN=<token>`               |

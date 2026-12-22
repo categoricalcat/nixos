@@ -7,7 +7,6 @@ ignores:
   - modules/services/ai/firecrawl.nix
   - nix/git-hooks.nix
   - modules/services/overlay/tailscale.nix
-  - modules/services/ci/github-runner.nix
   - modules/services/observe/monitoring/exporters.nix
   - modules/desktop/apps.nix
   - packages/wrappers.nix

@@ -7,6 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 SSH_KEY=$(ci_ssh_key)
 
 RUNNER_HOST="yifuwuqi"
+EDGE_HOST="yirukou"
 DEPLOY_REGISTRY_FILE="${DEPLOY_REGISTRY_FILE:-modules/addresses.nix}"
 DEPLOY_REPO="${DEPLOY_REPO:-yi/nixos}"
 HYDRA_INTERNAL_URL="${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}"
@@ -33,7 +34,7 @@ ensure_registry() {
   if [ "${#KNOWN_HOSTS[@]}" -gt 0 ]; then
     return 0
   fi
-  local reg_json h ip has_runner=0
+  local reg_json h ip
   reg_json=$(nix eval --json --file "$DEPLOY_REGISTRY_FILE" --apply 'a: {
     sshPort = a.hosts.yifuwuqi.ssh.listenPort;
     hosts = builtins.mapAttrs (_: h: {
@@ -45,18 +46,16 @@ ensure_registry() {
     exit 1
   }
   SSH_PORT=$(jq -r '.sshPort' <<<"$reg_json")
+  # KNOWN_HOSTS is the activation order: reverse name order, except the edge
+  # router goes after the other remotes and the runner goes last.
   while IFS=$'\t' read -r h ip; do
     HOST_IP[$h]="$ip"
-    if [ "$h" = "$RUNNER_HOST" ]; then
-      has_runner=1
-    else
-      KNOWN_HOSTS+=("$h")
-    fi
-  done < <(jq -r '.hosts | to_entries[] | select(.value.deploy) | [.key, .value.ip] | @tsv' <<<"$reg_json")
-  if [ "$has_runner" -eq 1 ]; then
-    KNOWN_HOSTS+=("$RUNNER_HOST")
-  fi
-  for h in "${KNOWN_HOSTS[@]}"; do KNOWN_HOST_MAP[$h]=1; done
+    KNOWN_HOSTS+=("$h")
+    KNOWN_HOST_MAP[$h]=1
+  done < <(jq -r --arg edge "$EDGE_HOST" --arg runner "$RUNNER_HOST" '
+    .hosts | to_entries | map(select(.value.deploy)) | reverse
+    | map(select(.key != $edge and .key != $runner)) + map(select(.key == $edge)) + map(select(.key == $runner))
+    | .[] | [.key, .value.ip] | @tsv' <<<"$reg_json")
 }
 
 usage() {
@@ -99,31 +98,24 @@ for h in "${hosts[@]}"; do
   expanded+=("$h")
 done
 
-targets=()
-has_runner=0
-declare -A seen=()
+declare -A wanted=()
 for h in "${expanded[@]}"; do
   [ "${KNOWN_HOST_MAP[$h]:-}" != "" ] || {
     echo "::error::Unknown host '$h'. Valid hosts: ${KNOWN_HOSTS[*]}" >&2
     exit 1
   }
-  [ "${seen[$h]:-}" = "" ] || continue
-  seen[$h]=1
-  if [ "$h" = "$RUNNER_HOST" ]; then
-    has_runner=1
-  else
-    targets+=("$h")
-  fi
+  wanted[$h]=1
 done
-if [ "$has_runner" -eq 1 ]; then
-  targets+=("$RUNNER_HOST")
-fi
+targets=()
+for h in "${KNOWN_HOSTS[@]}"; do
+  [ "${wanted[$h]:-}" = "" ] || targets+=("$h")
+done
 
 SSH_KEY_ARGS=()
 if [ "$SSH_KEY" != "" ]; then
   SSH_KEY_ARGS=(-i "$SSH_KEY")
 fi
-SSH_ROOT_OPTS=(-T -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new)
+SSH_ROOT_OPTS=(-T -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
 
 hydra_cache_pubkey() {
   if [ "${NIX_CACHE_PUBKEY_FILE:-}" != "" ]; then
@@ -170,28 +162,27 @@ resolve_targets() {
     return 0
   fi
 
-  local -a key_args=()
-  if [ "${NIX_CACHE_PUBKEY_FILE:-}" != "" ]; then
-    key_args=(--public-key-file "$NIX_CACHE_PUBKEY_FILE")
-  elif [ "${NIX_CACHE_PUBKEY:-}" != "" ]; then
-    key_args=(--public-key "$NIX_CACHE_PUBKEY")
-  elif [ -r secrets/keys/nix-cache.pub ]; then
-    key_args=(--public-key-file secrets/keys/nix-cache.pub)
-  else
+  local pubkey
+  pubkey=$(hydra_cache_pubkey)
+  if [ "$pubkey" = "" ]; then
     echo "::error::NIX_CACHE_PUBKEY or NIX_CACHE_PUBKEY_FILE is required for Hydra CD" >&2
     exit 1
   fi
 
-  local list_nix="" t expected_file checks_file hosts_csv sys_json wrp_json hydra_bridge_out
+  local list_nix="" t expected_file checks_file hosts_csv eval_json hydra_bridge_out
   for t in "${targets[@]}"; do
     list_nix+="\"$t\" "
   done
   expected_file=$(mktemp)
   checks_file=$(mktemp)
-  sys_json=$(nix eval --json .#nixosConfigurations --apply "cfgs: builtins.listToAttrs (map (h: { name = h; value = let p = cfgs.\${h}.config.system.build.toplevel; in { systemOutPath = p.outPath; systemDrvPath = p.drvPath; }; }) [ ${list_nix}])")
-  wrp_json=$(nix eval --json .#deploy.nodes --apply "nodes: builtins.listToAttrs (map (h: { name = h; value = let p = nodes.\${h}.profiles.system.path; in { wrapperOutPath = p.outPath; wrapperDrvPath = p.drvPath; }; }) [ ${list_nix}])")
-  jq -cn --argjson sys "$sys_json" --argjson wrp "$wrp_json" '$sys * $wrp' >"$expected_file"
-  nix eval --json .#hydraJobs --apply 'jobs: builtins.filter (j: builtins.match "(nixos|deploy)-.*" j == null) (builtins.attrNames jobs)' >"$checks_file"
+  # nix/ci.nix takes nixos-<host> and deploy-<host> from nixosConfigurations and
+  # deploy.nodes (nix-unit-tests pins this), so one eval yields both files.
+  eval_json=$(nix eval --json '.#hydraJobs' --apply "jobs: {
+    hosts = builtins.listToAttrs (map (h: let s = builtins.getAttr ''nixos-\${h}'' jobs; w = builtins.getAttr ''deploy-\${h}'' jobs; in { name = h; value = { systemOutPath = s.outPath; systemDrvPath = s.drvPath; wrapperOutPath = w.outPath; wrapperDrvPath = w.drvPath; }; }) [ ${list_nix}]);
+    checks = builtins.filter (j: builtins.match ''(nixos|deploy)-.*'' j == null) (builtins.attrNames jobs);
+  }")
+  jq -c '.hosts' <<<"$eval_json" >"$expected_file"
+  jq -c '.checks' <<<"$eval_json" >"$checks_file"
   hosts_csv=$(
     IFS=,
     printf '%s' "${targets[*]}"
@@ -201,7 +192,7 @@ resolve_targets() {
   "$hydra_bridge_out/bin/hydra-bridge" resolve-cd \
     --hydra-url "$HYDRA_INTERNAL_URL" \
     --cache-url "$NIX_CACHE_INTERNAL_URL" \
-    "${key_args[@]}" \
+    --public-key "$pubkey" \
     --project "$HYDRA_PROJECT" \
     --jobsets "$HYDRA_JOBSETS" \
     --repo "$DEPLOY_REPO" \
@@ -272,32 +263,14 @@ dry_activate() {
 }
 
 diff_closure() {
-  local target="$1" target_ip new_system current_system diff_out
+  local target="$1" new_system
   echo "::group::Diff package closures for $target"
-  target_ip="${HOST_IP[$target]}"
   new_system=$(target_field "$target" toplevel)
 
-  current_system=$(ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"$target_ip" \
-    "readlink -f /run/current-system || echo unknown")
-
-  diff_out=$(ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"$target_ip" \
+  ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"${HOST_IP[$target]}" \
     'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; if command -v dix >/dev/null 2>&1; then dix diff /run/current-system "$sys"; elif [ -x "$sys/sw/bin/dix" ]; then "$sys/sw/bin/dix" diff /run/current-system "$sys"; else nix store diff-closures /run/current-system "$sys"; fi' \
-    <<<"$new_system")
-
-  printf '%s\n' "$diff_out"
+    <<<"$new_system"
   echo "::endgroup::"
-
-  if can_write_summary; then
-    {
-      printf '## Deployment Preflight: \140%s\140\n\n' "$target"
-      printf '| Field | Value |\n| :--- | :--- |\n'
-      printf '| **Host** | \140%s\140 (\140%s\140) |\n' "$target" "$target_ip"
-      printf '| **Current System** | \140%s\140 |\n' "$current_system"
-      printf '| **Target System** | \140%s\140 |\n' "$new_system"
-      printf '| **Binary Cache** | Verified in \140Hydra Signed Cache\140 |\n\n'
-      printf '### Package Closure Diff (\140dix\140)\n\n~~~text\n%s\n~~~\n\n' "$diff_out"
-    } >>"$GITHUB_STEP_SUMMARY"
-  fi
 }
 
 # Substituted closures carry no .drv files, so cve-scan.sh's --valid-derivers
@@ -309,8 +282,8 @@ push_derivers() {
   [ "$target" = "$(uname -n)" ] && return 0
   echo "::group::Push derivation closure to $target"
   hydra_nix_opts
-  nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${HYDRA_NIX_OPTS[@]}" "$drv"
-  if copy_to "$target" --derivation "$drv"; then
+  if nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${HYDRA_NIX_OPTS[@]}" "$drv" &&
+    copy_to "$target" --derivation "$drv"; then
     ci_ok "Derivation closure pushed" "for $target"
   else
     echo "::warning::derivation push failed for $target; vulnix may report patched CVEs until the next deploy"
@@ -318,34 +291,19 @@ push_derivers() {
   echo "::endgroup::"
 }
 
-# switch and boot differ only in data (deploy flag, wording, summary fields);
-# one body serves both.
+# switch and boot differ only in data (deploy flag, wording); one body serves both.
 deploy_action() {
-  local target="$1" new_system new_drv new_wrapper label heading act field ok note
+  local target="$1" new_system new_wrapper label="switch" ok="Live activation complete" note=""
   local -a flags=()
-  case "$action" in
-  boot)
+  if [ "$action" = "boot" ]; then
     label="boot"
     flags=(--boot)
-    heading="Bootloader Staging"
-    act="boot (activates on next reboot)"
-    field="Staged System"
     ok="Boot profile staged"
     note=" $(ci_tint 2 '(activates on next reboot)')"
-    ;;
-  *)
-    label="switch"
-    heading="Live Activation"
-    act="switch (with magic rollback)"
-    field="Activated System"
-    ok="Live activation complete"
-    note=""
-    ;;
-  esac
+  fi
 
   echo "::group::Deploy $label $target"
   new_system=$(target_field "$target" toplevel)
-  new_drv=$(target_field "$target" drvPath)
   new_wrapper=$(target_field "$target" wrapper)
   local -a deploy_ssh_opts=()
   if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
@@ -356,16 +314,6 @@ deploy_action() {
   deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" "${flags[@]}" ".#$target" -- "${HYDRA_NIX_OPTS[@]}"
   ci_ok "$ok" "for ${target}${note} ($new_system)"
   echo "::endgroup::"
-  push_derivers "$target" "$new_drv"
-
-  if can_write_summary; then
-    {
-      printf '## %s: \140%s\140\n\n' "$heading" "$target"
-      printf -- '- **Action**: \140%s\140\n' "$act"
-      printf -- '- **%s**: \140%s\140\n' "$field" "$new_system"
-      printf -- '- **Status**: Succeeded\n\n'
-    } >>"$GITHUB_STEP_SUMMARY"
-  fi
 }
 
 run_action() {
@@ -390,15 +338,8 @@ resolve_targets
 
 passed=()
 failed=()
-for target in "${targets[@]}"; do
-  # errexit is ignored inside `if`/`||` conditions, so the subshell must run as a plain command.
-  set +e
-  (
-    set -e
-    run_action "$target"
-  )
-  rc=$?
-  set -e
+record() {
+  local target="$1" rc="$2"
   if [ "$rc" -eq 0 ]; then
     passed+=("$target")
   else
@@ -406,7 +347,48 @@ for target in "${targets[@]}"; do
     echo "::error::$action failed for $target (exit $rc); continuing with the remaining hosts" >&2
     failed+=("$target")
   fi
-done
+}
+
+case "$action" in
+dry | 1-diff | dry-activate | dry-run | diff)
+  # Read-only: run the hosts concurrently, then print each log whole, in order.
+  logs=$(mktemp -d)
+  pids=()
+  for target in "${targets[@]}"; do
+    (
+      set -e
+      run_action "$target"
+    ) >"$logs/$target" 2>&1 &
+    pids+=("$!")
+  done
+  for i in "${!targets[@]}"; do
+    rc=0
+    wait "${pids[i]}" || rc=$?
+    cat "$logs/${targets[i]}"
+    record "${targets[i]}" "$rc"
+  done
+  rm -rf "$logs"
+  ;;
+*)
+  for target in "${targets[@]}"; do
+    # errexit is ignored inside `if`/`||` conditions, so the subshell must run as a plain command.
+    set +e
+    (
+      set -e
+      run_action "$target"
+    )
+    rc=$?
+    set -e
+    record "$target" "$rc"
+  done
+  # Derivers follow every activation, so a slow push never delays the next host.
+  if [ "$action" != "gate" ]; then
+    for target in "${passed[@]}"; do
+      push_derivers "$target" "$(target_field "$target" drvPath)"
+    done
+  fi
+  ;;
+esac
 
 [ "${GITHUB_OUTPUT:-}" = "" ] || echo "hosts=${passed[*]}" >>"$GITHUB_OUTPUT"
 [ "${#passed[@]}" -eq 0 ] || ci_ok "$action passed:" "${passed[*]}"

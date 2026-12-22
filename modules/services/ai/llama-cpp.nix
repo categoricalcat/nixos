@@ -34,7 +34,7 @@ let
       };
 
   modelPresets =
-    name: m:
+    trial: name: m:
     let
       repo = quant: "${m.llamaCpp.hfRepo}:${quant}";
       preset = {
@@ -56,7 +56,7 @@ let
       # A saved connection must never resolve to an experimental preset.
       ${name} = preset;
     }
-    // lib.optionalAttrs cfg.enableTrialPresets (
+    // lib.optionalAttrs trial (
       lib.genAttrs' (m.llamaCpp.trialQuants or [ ]) (
         quant: lib.nameValuePair "${name}-${quant}" (preset // { hf-repo = repo quant; })
       )
@@ -82,30 +82,33 @@ let
       }
     );
 
-  presetsFile = pkgs.writeText "llama-cpp-presets.ini" (
-    lib.generators.toINIWithGlobalSection { } {
-      globalSection = {
-        version = 1;
-      };
-      sections = {
-        "*" = {
-          device = if cfg.backend == "vulkan" then "Vulkan0" else "ROCm0";
-          n-gpu-layers = 99;
-          split-mode = "none";
-          flash-attn = "on";
-          cache-type-k = "q8_0";
-          cache-type-v = "q8_0";
-          parallel = 1;
-          jinja = true;
-          no-mmproj = true;
-          dedup-cache-models = true;
-          sleep-idle-seconds = cfg.sleepIdleSeconds;
-          cache-ram = cfg.cacheRamMiB;
+  presetsFor =
+    trial:
+    pkgs.writeText "llama-cpp-presets.ini" (
+      lib.generators.toINIWithGlobalSection { } {
+        globalSection = {
+          version = 1;
         };
+        sections = {
+          "*" = {
+            device = if cfg.backend == "vulkan" then "Vulkan0" else "ROCm0";
+            n-gpu-layers = 99;
+            split-mode = "none";
+            flash-attn = "on";
+            cache-type-k = "q8_0";
+            cache-type-v = "q8_0";
+            parallel = 1;
+            jinja = true;
+            no-mmproj = true;
+            dedup-cache-models = true;
+            sleep-idle-seconds = cfg.sleepIdleSeconds;
+            cache-ram = cfg.cacheRamMiB;
+          };
+        }
+        // lib.concatMapAttrs (modelPresets trial) localModels;
       }
-      // lib.concatMapAttrs modelPresets localModels;
-    }
-  );
+    );
+  presetsFile = presetsFor cfg.enableTrialPresets;
 
   tailscaleDeps = lib.optional (
     config.services.tailscale.enable
@@ -168,7 +171,8 @@ in
     # the Vulkan driver without VK_DRIVER_FILES hacks.
     hardware.graphics.enable = true;
     system.build.llamaCpp = package;
-    system.build.llamaCppPresets = presetsFile;
+    # A function so the presets check renders both trial settings from one host evaluation.
+    system.build.llamaCppPresetsFor = presetsFor;
 
     networking.firewall.extraInputRules = lib.mkIf (cfg.allowedClients != [ ]) ''
       iifname "${addresses.network.vpn.interface}" ip saddr { ${lib.concatStringsSep ", " cfg.allowedClients} } tcp dport ${toString addresses.services.llama-cpp.port} accept comment "allow llama-cpp clients over tailscale"

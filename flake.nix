@@ -74,6 +74,7 @@
 
     lanzaboote = {
       url = "github:nix-community/lanzaboote/master";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     sops-nix = {

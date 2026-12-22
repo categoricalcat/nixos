@@ -57,8 +57,9 @@ Nix distributed builds authenticate over SSH using the dedicated `nix-builder` u
      # yi, ai, and allow are printed by setup-sops
    };
    ```
-1. **Configure `nixBuild` in `modules/addresses/hosts.nix`** (`supportedFeatures`
-   and `mandatoryFeatures` are derived in `modules/distributed-builds.nix`):
+1. **Configure `nixBuild` in `modules/addresses/hosts.nix`** (`mkNixBuild` sets
+   `supportedFeatures`; `modules/distributed-builds.nix` derives
+   `mandatoryFeatures`):
    ```nix
    nixBuild = mkNixBuild {
      remoteBuilder = false;

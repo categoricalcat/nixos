@@ -4,7 +4,6 @@
   allAddresses,
   config,
   lib,
-  pkgs,
   ...
 }:
 let
@@ -15,6 +14,8 @@ let
   inherit (yifuwuqi.services) hydra;
 in
 {
+  imports = [ ./store-transfer.nix ];
+
   options.yi.services.hydra.builder.enable = lib.mkEnableOption "remote Hydra build agent";
 
   config = lib.mkIf cfg.enable {
@@ -34,9 +35,6 @@ in
 
     services.hydra-builder = {
       enable = true;
-      package = pkgs.hydra-builder.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
-      });
       queueRunnerAddr = "http://${yifuwuqi.network.tailscale.ipv4.host}:${toString hydra.grpcPort}";
       authorizationFile = config.sops.secrets."tokens/hydra-builder".path;
       settings = {
@@ -46,13 +44,8 @@ in
           speedFactor
           buildDirAvailThreshold
           storeAvailThreshold
+          supportedFeatures
           ;
-        supportedFeatures = [
-          "nixos-test"
-          "benchmark"
-          "big-parallel"
-          "kvm"
-        ];
       };
     };
   };

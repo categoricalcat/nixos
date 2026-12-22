@@ -43,7 +43,6 @@ concurrency:
 
 env:
   CLICOLOR_FORCE: "1"
-  DEPLOY_GATE: "hydra"
   FORCE_COLOR: "1"
 
 jobs:
@@ -58,30 +57,23 @@ jobs:
         with:
           github-server-url: http://127.0.0.1:24200
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Resolve target hosts
         id: targets
         env:
-          INPUT_ALL: ${{ inputs.all }}
-          INPUT_YIXIAOQING: ${{ inputs.yixiaoqing }}
-          INPUT_YITAISHI: ${{ inputs.yitaishi }}
-          INPUT_YIFUWUQI: ${{ inputs.yifuwuqi }}
-          INPUT_YIRUKOU: ${{ inputs.yirukou }}
+          INPUTS: ${{ toJSON(inputs) }}
         run: |
-          TARGETS=()
-          [ "$INPUT_ALL" = "true" ] && TARGETS+=(all)
-          [ "$INPUT_YIXIAOQING" = "true" ] && TARGETS+=(yixiaoqing)
-          [ "$INPUT_YITAISHI" = "true" ] && TARGETS+=(yitaishi)
-          [ "$INPUT_YIFUWUQI" = "true" ] && TARGETS+=(yifuwuqi)
-          [ "$INPUT_YIRUKOU" = "true" ] && TARGETS+=(yirukou)
+          # Every ticked checkbox is a host or "all"; ci/deploy.sh sets the order.
+          hosts=$(jq -r '[to_entries[] | select(.value | tostring == "true") | .key] | join(" ")' <<<"$INPUTS")
 
-          if [ "${#TARGETS[@]}" -eq 0 ]; then
+          if [ -z "$hosts" ]; then
             echo "::error::No target hosts selected! Please check at least one host." >&2
             exit 1
           fi
 
-          printf 'Target hosts: %s\n' "${TARGETS[*]}"
-          echo "hosts=${TARGETS[*]}" >> "$GITHUB_OUTPUT"
+          echo "Target hosts: $hosts"
+          echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
           echo "DEPLOY_STATE_FILE=${RUNNER_TEMP:-/tmp}/deploy-${GITHUB_RUN_ID:-$$}.json" >> "$GITHUB_ENV"
 
       # Each step only gets the hosts that passed the previous one: a failing host fails
@@ -111,11 +103,6 @@ jobs:
           read -r -a host_args <<< "$HOSTS"
           ci/deploy.sh diff "${host_args[@]}"
 
-      - if: ${{ !cancelled() }}
-        run: bash nix/scripts/lock-to-changelog.sh || true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Deploy configuration (${{ inputs.action }})
         if: ${{ !cancelled() && steps.diff.outputs.hosts != '' && (inputs.action == 'switch' || inputs.action == 'boot') }}
         env:
@@ -124,3 +111,6 @@ jobs:
         run: |
           read -r -a host_args <<< "$HOSTS"
           ci/deploy.sh "$ACTION" "${host_args[@]}"
+
+      - if: ${{ !cancelled() }}
+        run: bash nix/scripts/lock-to-changelog.sh || true

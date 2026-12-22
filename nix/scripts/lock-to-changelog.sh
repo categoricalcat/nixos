@@ -27,9 +27,10 @@ while IFS=$'\t' read -r name owner repo old_rev new_rev; do
   if [ "$owner" != "" ] && [ "$repo" != "" ] && [ "$old_rev" != "" ] && [ "$new_rev" != "" ]; then
     url="https://api.github.com/repos/$owner/$repo/compare/$old_rev...$new_rev"
     resp=""
-    if [ "${GITHUB_TOKEN:-}" != "" ]; then
+    # In CI, GITHUB_TOKEN is a forge credential: never send it to api.github.com.
+    if [ "${CI:-}" = "" ] && [ "${GITHUB_TOKEN:-}" != "" ]; then
       resp=$(curl -s -H "Authorization: Bearer $GITHUB_TOKEN" "$url" || true)
-      # If Forgejo's token caused a 401 on api.github.com, retry unauthenticated
+      # A rejected local token: retry unauthenticated
       if echo "$resp" | jq -e '.message? == "Bad credentials"' >/dev/null 2>&1; then
         resp=$(curl -s "$url" || true)
       fi
