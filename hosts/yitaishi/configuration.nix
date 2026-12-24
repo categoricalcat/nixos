@@ -14,6 +14,7 @@ in
   imports = [
     ../../modules/profiles/workstation.nix
     ./boot.nix
+    ./audio.nix
     ./power.nix
     ./gaming.nix
     ./hardware.nix

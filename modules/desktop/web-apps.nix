@@ -37,6 +37,11 @@ let
       url = "https://gemini.google.com/";
     };
 
+    google-maps = {
+      name = "Google Maps";
+      url = "https://maps.google.com/";
+    };
+
     kimi = {
       name = "Kimi";
       url = "https://kimi.ai/";

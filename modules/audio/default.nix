@@ -21,6 +21,7 @@ let
 in
 {
   imports = [
+    ./io.nix
     ./easyeffects.nix
     ./plugins.nix
   ];
@@ -71,53 +72,6 @@ in
       pipewire-pulse."99-high-tide-bitperfect-audio" = {
         "stream.rules" = [
           (rule [ { "application.name" = "~[Hh]igh[- ]?[Tt]ide.*"; } ] bitperfect)
-        ];
-      };
-    };
-
-    wireplumber.extraConfig = {
-      # Scarlett 4i4: Pro Audio Profile & preferred default.
-      # No priority overrides: WirePlumber's computed USB pro-audio priorities
-      # (capture 2600 > playback 1600) keep the graph capture-driven. No api.alsa.headroom:
-      # it raises the follower target and multiplies resyncs when the JACK client runs late.
-      "10-scarlett-pro-audio" = {
-        "device.profile.priority.rules" = [
-          (rule [ { "device.name" = "~alsa_card.usb-Focusrite_Scarlett_4i4.*"; } ] {
-            "priorities" = [ "pro-audio" ];
-          })
-        ];
-      };
-
-      # Feixiang DAC: Bitperfect output for Hi-Fi audio player; 1500 stays below the
-      # Scarlett output (1600) so the Scarlett remains the default sink.
-      "99-high-tide-dac-audio" = {
-        "monitor.alsa.rules" = [
-          (rule
-            [
-              {
-                "node.name" = "~alsa_output.usb-Feixiang_USB_HIFI_Audio-01.*";
-                "media.class" = "Audio/Sink";
-              }
-            ]
-            (
-              bitperfect
-              // {
-                "priority.session" = 1500;
-                "priority.driver" = 1500;
-                "audio.allowed-rates" = rates;
-              }
-            )
-          )
-        ];
-      };
-
-      # Disable suspend pops on all ALSA hardware
-      "99-disable-suspend" = {
-        "monitor.alsa.rules" = [
-          (rule [
-            { "node.name" = "~alsa_input.*"; }
-            { "node.name" = "~alsa_output.*"; }
-          ] { "session.suspend-timeout-seconds" = 0; })
         ];
       };
     };

@@ -66,9 +66,13 @@ Configured via `modules/audio/default.nix` (realtime, PipeWire, WirePlumber, PAM
 
 - **Musnix Integration**: Real-time audio kernel privileges, thread priority tuning, `rtcqs` system diagnostic tool.
 - **PipeWire Studio Tuning**:
-  - Sample Rate: **96,000 Hz** bit-perfect audio processing.
-  - Quantum Buffer: **256 samples** (~2.67 ms latency at 96kHz).
+  - Sample Rate: **48,000 Hz** (`modules/audio/default.nix`; 96 kHz remains in the allowed-rates list).
+  - Quantum Buffer: **128 samples** (~2.67 ms latency at 48 kHz).
   - Realtime Kit (`rtkit`) priority boosting (from `modules/desktop.nix`).
+- **Declared I/O** (`hosts/yitaishi/audio.nix` inventory, `modules/audio/io.nix` rules):
+  - **Raw hardware**: Scarlett 4i4 pro-audio in/out (DAW/direct; hardware default sink), EMEET SmartCam S600 source, USB HIFI/SAVITECH duplex sink+source (bitperfect sink, priority 1500, not default), Navi 31 HDMI/DP and both HDA controllers named and held Off while they expose no nodes, USB2.0-BT dongle present with no Bluetooth audio nodes.
+  - **App channels**: `scarlett_in1` (mono AUX0), `easyeffects_sink`, `easyeffects_source`. EasyEffects 8 defaults `processAllOutputs` and `processAllInputs` to true, so desktop streams move onto those virtual nodes. EasyEffects input is pinned to `scarlett_in1`; playback stays pinned to Scarlett pro-output. WirePlumber default source is `scarlett_in1`, not the 6-ch Scarlett pro-input. After rebuild, `wpctl clear-default` so a saved Scarlett `pro-input-0` selection does not override `scarlett_in1`.
+  - **Raw MIDI**: WirePlumber `Midi-Bridge`; Launchkey ports keep ALSA names `Launchkey MK4 25 MIDI In` and `Launchkey MK4 25 DAW In`; Scarlett 4i4 MIDI keeps ALSA client `Scarlett 4i4 4th Gen` port `Scarlett 4i4 4th Gen MIDI 1`.
 
 ### 4.2 Production Tools & Plugin Ecosystem
 
@@ -78,7 +82,7 @@ Configured via `modules/audio/default.nix` (realtime, PipeWire, WirePlumber, PAM
 - **Synthesizers & Processors**: Vital, Surge-XT, Helm, Odin2, Dexed, Cardinal, Stochas, Fluidsynth, LSP-Plugins suite, Calf Studio Gear, Dragonfly Reverb, Guitarix, ToneLib, Neural Amp Modeler LV2, ChowDSP.
 - **Guitar Rig**: Rustortion (standalone, VST3, CLAP), Amp Locker 1.6.0 (standalone, VST3, LV2), KPP (Kapitonov Plugins Pack: tubeAmp profiler and pedals).
 - **Windows Amp Compatibility**: AmpliTube 5 runs from a dedicated `yi` Wine prefix, bridges its VST3 into REAPER with yabridge, and uses WineASIO over PipeWire JACK in standalone mode.
-- **MIDI Controller**: Novation Launchkey Mk4 25 — port layout, REAPER HUI control surface, firmware updates: [MIDI Controllers](../audio/midi-controllers.md).
+- **MIDI Controller**: Novation Launchkey Mk4 25 — port layout, REAPER HUI control surface, firmware updates: [MIDI Controllers](../audio/midi-controllers.md). Scarlett 4i4 MIDI uses ALSA port `Scarlett 4i4 4th Gen MIDI 1` on the same page.
 - **MIDI Reference Library (`~/Music/midi-library/`, read-only)**: `chords/` (ldrolez free-midi-chords), `drums-groove/` (Magenta Groove, GM-mapped), `piano-maestro/` (MAESTRO v3, CC BY-NC-SA), `songs-lakh-clean/` (Lakh `clean_midi`); `_user/` is writable for gated packs.
 - **Scaffolded Preset & Library Tree (`/home/yi` only)**:
   - `~/Audio/nam/`: Neural Amp Modeler (`.nam`) profiles.
@@ -137,7 +141,10 @@ ______________________________________________________________________
 - `hosts/yitaishi/power.nix`
 - `hosts/yitaishi/graphics.nix`
 - `hosts/yitaishi/gaming.nix`
+- `hosts/yitaishi/audio.nix`
 - `modules/audio/default.nix`
+- `modules/audio/io.nix`
+- `modules/audio/easyeffects.nix`
 - `modules/audio/plugins.nix`
 - `modules/audio/home.nix`
 - `modules/audio/amplitube.nix`
