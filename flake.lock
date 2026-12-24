@@ -512,11 +512,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798141412,
-        "narHash": "sha256-eGAPY6yb27AZXR6mhxa3N0S+d/BBq9xJVUF2RZz7knQ=",
+        "lastModified": 1798144684,
+        "narHash": "sha256-L7OAPVYDmtJ85EBIdgr3ZX9IdSB8bA2O1hQ8ZD6nJiA=",
         "owner": "ggml-org",
         "repo": "llama.cpp",
-        "rev": "0fd7adf8e96a15903f4d77e452b23c9eddfe1151",
+        "rev": "b3c478156041f545dc4f36a036e1a283ccac62b2",
         "type": "github"
       },
       "original": {
@@ -533,11 +533,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798067195,
-        "narHash": "sha256-2xlWwzNGMJlpNbSJlh1EVNi1hCF+Ppd+mLS6Ih8otF0=",
+        "lastModified": 1798147730,
+        "narHash": "sha256-kaAXKUAAtqNYkIb3HJeMvbA5V65EkLpBl/z9vE4rkoo=",
         "owner": "noctalia-dev",
         "repo": "luciole",
-        "rev": "4166078ef2d2053b29b4994a2b3a6aaf72327cff",
+        "rev": "a464c8ffe9d1814eccd499f53a93901bef4ddc02",
         "type": "github"
       },
       "original": {
@@ -733,15 +733,15 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1797460341,
-        "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
-        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "lastModified": 1798086939,
+        "narHash": "sha256-nb8H538OcYWve6GeqPcM8HzoQ0l0fCMwBp6xk1e0bmU=",
+        "rev": "6303457f2fb12eb269851596f8f82b0a5997de1d",
         "type": "tarball",
-        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst"
+        "url": "https://releases.nixos.org/nixos/unstable-small/nixos-27.05pre1151005.6303457f2fb1/nixexprs.tar.zst"
       },
       "original": {
         "type": "tarball",
-        "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
+        "url": "https://channels.nixos.org/nixos-unstable-small/nixexprs.tar.zst"
       }
     },
     "nixvim": {
@@ -1149,11 +1149,11 @@
         "xdg-desktop-portal-umbriel": "xdg-desktop-portal-umbriel"
       },
       "locked": {
-        "lastModified": 1798137308,
-        "narHash": "sha256-V03KsxfFRFVd0eDuISf2/sYF+k6d68u4vvVH1IEyqrY=",
+        "lastModified": 1798145250,
+        "narHash": "sha256-OK/rkGh3ZwxT32kuQaO84819mvOaA2hsGMfcEbmli0I=",
         "owner": "noctalia-dev",
         "repo": "umbriel",
-        "rev": "2a1dca70363223d87e0f5f18bcc4e02713fbb4eb",
+        "rev": "3ad800ce8ed6679142572e6ac1d449bd475b08d1",
         "type": "github"
       },
       "original": {

@@ -23,7 +23,7 @@
     };
 
   inputs = {
-    nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
+    nixpkgs.url = "https://channels.nixos.org/nixos-unstable-small/nixexprs.tar.zst";
 
     # Community mesa-git (Mesa main) + binary cache; used by yitaishi's
     # default mesa-git driver set.

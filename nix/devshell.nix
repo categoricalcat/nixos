@@ -87,7 +87,15 @@
         pkgs.podman-compose
         pkgs.podman-tui
         pkgs.skopeo
-        pkgs.fclones
+        # Crosstest reflink paths call listxattr; this builder sandbox returns
+        # EOPNOTSUPP. nixpkgs still runs those tests. Drop once it skips them
+        # or the sandbox filesystem supports user xattrs.
+        (pkgs.fclones.overrideAttrs (old: {
+          checkFlags = (old.checkFlags or [ ]) ++ [
+            "--skip=reflink::test::test_reflink_command_fills_file_with_content_not_ioctl_linux"
+            "--skip=reflink::test::test_reflink_command_works_with_files_too_large_anyos"
+          ];
+        }))
         pkgs.gdu
         pkgs.statix # Lints and suggestions for Nix
         pkgs.deadnix # Nix dead code locator
@@ -100,7 +108,8 @@
         config.treefmt.build.wrapper # Universal multi-file formatter (wrapped with flake config)
         pkgs.nixpkgs-hammering # Linter for Nixpkgs packages
         pkgs.nil # Nix language server
-        pkgs.nixd # Nix language server (with statix/deadnix support)
+        # Same LLVM 21 pin as the host overlay: perSystem pkgs omit host overlays.
+        (pkgs.nixd.override { llvmPackages = pkgs.llvmPackages_21; })
         pkgs.nixfmt # Official RFC-166 Nix formatter
         pkgs.direnv # Environment switcher for shell
         pkgs.nix-update # Swiss-knife for updating nix packages

@@ -82,5 +82,12 @@
         '')
       ];
     });
+
+    # nixd 2.9.4 still calls LLVM's 5-argument ParseCommandLineOptions.
+    # LLVM 23 inserted vfs::FileSystem* before EnvVar, so the env-var string
+    # is passed as the filesystem pointer and the build fails. nixpkgs master
+    # already pins this package to llvmPackages_21. Drop once pkgs.nixd builds
+    # against the default llvmPackages.
+    nixd = prev.nixd.override { llvmPackages = prev.llvmPackages_21; };
   })
 ]

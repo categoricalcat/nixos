@@ -53,11 +53,18 @@
           };
           mdformat = {
             enable = true;
-            plugins = ps: [
-              ps.mdformat-gfm
-              ps.mdformat-frontmatter
-              ps.mdformat-gfm-alerts
-            ];
+            plugins =
+              ps:
+              let
+                # These plugins still require flit_core<4; nixpkgs 27.05 default flit-core is 4.2.0.
+                # Drop once they build with flit-core 4 or nixpkgs pins flit-core_3.
+                flit3 = pkg: pkg.override { flit-core = ps.flit-core_3; };
+              in
+              [
+                ps.mdformat-gfm
+                (flit3 ps.mdformat-frontmatter)
+                (flit3 ps.mdformat-gfm-alerts)
+              ];
             settings.wrap = "keep";
           };
           yamlfmt = {

@@ -184,7 +184,11 @@
     align: left,
     inset: (x: 0.8125em, y: 0.375em),
     stroke: 0.75pt + base03,
-    fill: (_, y) => if y == 0 { base01 } else if calc.even(y) { base00 } else {
+    fill: (_, y) => if y == 0 {
+      base01
+    } else if calc.even(y) {
+      base00
+    } else {
       base01
     },
   )
@@ -221,7 +225,9 @@
               subtitle,
             ),
           )
-        } else { () },
+        } else {
+          ()
+        },
         ..if meta != none { (meta,) } else { () },
       ),
     )
