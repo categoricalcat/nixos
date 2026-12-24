@@ -57,6 +57,8 @@ in
         "https://cache.numtide.com"
         "https://pre-commit-hooks.cachix.org"
         "https://cache.thalheim.io"
+        "https://nix-cache.duxlabs.dev"
+        "https://seenix.cachix.org"
       ];
       trusted-public-keys = [
         "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
@@ -66,6 +68,8 @@ in
         "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g="
         "pre-commit-hooks.cachix.org-1:Pkk3Panw5AW24TOv6kz3PvLhlH8puAsJTBbOPmBo7Rc="
         "cache.thalheim.io-1:R7msbosLEZKrxk/lKxf9BTjOOH7Ax3H0Qj0/6wiHOgc="
+        "dux-1:lrBykuzHKu9F6WsCbK83C9/uOrfqUY1kflRZtrUcMF0="
+        "seenix.cachix.org-1:J3smIV60apuKqx9is7E+VWO1EQpLnaWVv4O37CxWkHY="
       ];
     };
   };

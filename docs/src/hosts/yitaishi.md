@@ -13,7 +13,7 @@ ______________________________________________________________________
 | **GPU / Acceleration**  | AMD Radeon RX 7900 XTX (24 GB VRAM, gfx1100, ROCm / HIP enabled)                                        |
 | **Kernel & Boot**       | `linuxPackages_latest` kernel rebuilt with `PREEMPT_RT` (musnix), Lanzaboote UEFI Secure Boot (`sbctl`) |
 | **Filesystems**         | Btrfs root (`2e6f5a45-d509-48fb-ac15-47788d92fd95`) with `@` and `@home` subvolumes                     |
-| **Mounted Drives**      | `/mnt/slowass` (XFS), `/mnt/jooj` (XFS), `/mnt/windows` (NTFS3 automount)                               |
+| **Mounted Drives**      | `/mnt/slowass` (XFS), `/mnt/jooj` (XFS), `/mnt/windows` (`ntfs-3g` automount)                           |
 | **Swap & Memory**       | 32 GiB DDR5 (2×16 GiB, 5600 MT/s); dedicated NVMe swap partition, no zram                               |
 | **Power Profile**       | Ultra-performance zero-power-saving policy (`tuned`, ASPM off, boost locked)                            |
 | **Secrets Integration** | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)                                         |

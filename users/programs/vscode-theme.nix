@@ -375,18 +375,38 @@ in
 
       ext_dir_for() {
         case "$1" in
-          cursor | nxd-cursor) echo "$HOME/.cursor/extensions" ;;
+          cursor) echo "$HOME/.cursor/extensions" ;;
           code) echo "$HOME/.vscode/extensions" ;;
           codium) echo "$HOME/.vscode-oss/extensions" ;;
           windsurf) echo "$HOME/.windsurf/extensions" ;;
           antigravity) echo "$HOME/.antigravity/extensions" ;;
-          antigravity-ide | antigravity-ide-fhs | nxd-antigravity) echo "$HOME/.antigravity-ide/extensions" ;;
+          antigravity-ide | antigravity-ide-fhs) echo "$HOME/.antigravity-ide/extensions" ;;
           antigravity-server) echo "$HOME/.antigravity-server/extensions" ;;
           antigravity-ide-server) echo "$HOME/.antigravity-ide-server/extensions" ;;
           code-server) echo "$HOME/.local/share/code-server/extensions" ;;
           openvscode-server) echo "$HOME/.openvscode-server/extensions" ;;
           *) echo "" ;;
         esac
+      }
+
+      # HM activation PATH is only extraActivationPath (home.emptyActivationPath).
+      resolve_bin() {
+        local name="$1" candidate
+        if candidate="$(command -v "$name" 2>/dev/null)"; then
+          printf '%s\n' "$candidate"
+          return 0
+        fi
+        for candidate in \
+          "/run/current-system/sw/bin/$name" \
+          "/etc/profiles/per-user/${config.home.username}/bin/$name" \
+          "$HOME/.nix-profile/bin/$name"
+        do
+          if [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+          fi
+        done
+        return 1
       }
 
       # cursor-server (remote sessions)
@@ -414,9 +434,10 @@ in
       done
 
       # generic vscode-based editors, best effort
-      for bin in cursor nxd-cursor code codium windsurf antigravity antigravity-ide antigravity-ide-fhs nxd-antigravity antigravity-server code-server openvscode-server; do
-        if command -v "$bin" >/dev/null 2>&1; then
-          run install_vsix "$bin" "$bin" "$(ext_dir_for "$bin")"
+      # nxd-* wrappers `nix run` GitHub flakes; use the packaged CLIs instead.
+      for bin in cursor code codium windsurf antigravity antigravity-ide antigravity-ide-fhs antigravity-server code-server openvscode-server; do
+        if resolved="$(resolve_bin "$bin")"; then
+          run install_vsix "$resolved" "$bin" "$(ext_dir_for "$bin")"
         fi
       done
     '';

@@ -87,7 +87,8 @@
 
     "/mnt/windows" = {
       device = "/dev/disk/by-uuid/8EBEC4C9BEC4AB53";
-      fsType = "ntfs3";
+      # ntfs3 double-unlocks in ntfs_readdir and panics; fixed in 7.3.11 (3bbf289036b5).
+      fsType = "ntfs-3g";
       options = [
         "rw"
         "uid=${toString config.users.users.yi.uid}"

@@ -7,12 +7,13 @@ BIN=/run/current-system/sw/bin
 # remaining args verbatim via "$@" (no eval). A hostile key can only run the
 # whitelisted reads below; everything else is rejected.
 #
-# Whitelisted: hostname, ip (read-only), networkctl, ping, systemctl, journalctl,
-# and cat/ls/readlink over the path allowlist.
+# Whitelisted: hostname, ip (read-only), networkctl, ping, systemctl,
+# systemd-analyze (read-only), journalctl, and cat/ls/readlink over the path
+# allowlist.
 
 # Path roots read-only commands may touch. /proc and /run stay tiny so
 # environ, fd, and runtime sockets outside current-system stay closed.
-ALLOWED_ROOTS=(/etc /proc/version /proc/uptime /proc/loadavg /proc/meminfo /var/log /nix/var/nix/profiles /nix/store /run/current-system)
+ALLOWED_ROOTS=(/etc /proc/version /proc/uptime /proc/loadavg /proc/meminfo /proc/cmdline /sys/class/drm /var/log /nix/var/nix/profiles /nix/store /run/current-system)
 
 deny() {
   echo "ai-gate: denied: $*" >&2
@@ -20,7 +21,7 @@ deny() {
 }
 
 path_ok() {
-  local p="$1" rp root
+  local p="$1" rp lex root
   case "$p" in
   /*) ;;
   *) deny "path not absolute: $p" ;;
@@ -36,6 +37,15 @@ path_ok() {
     "$root" | "$root"/*) return 0 ;;
     esac
   done
+  # DRM class entries are symlinks into /sys/devices/.../drm/.
+  lex=$("$BIN"/realpath -ms "$p")
+  case "$lex" in
+  /sys/class/drm | /sys/class/drm/*)
+    case "$rp" in
+    /sys/devices/*) return 0 ;;
+    esac
+    ;;
+  esac
   deny "path outside allowlist: $p"
 }
 
@@ -109,6 +119,25 @@ systemctl)
     exec "$BIN/systemctl" "$@"
     ;;
   *) deny "systemctl: bad subcommand: ${1:-}" ;;
+  esac
+  ;;
+systemd-analyze)
+  shift
+  subargs=()
+  for a in "$@"; do
+    case "$a" in
+    --root | --root=* | --image | --image=* | --host | --host=* | -H | -H?* | --machine | --machine=* | -M | -M?* | --generators | --generators=*)
+      deny "systemd-analyze: flag not allowed: $a"
+      ;;
+    -*) ;;
+    *) subargs+=("$a") ;;
+    esac
+  done
+  case "${subargs[0]:-time}" in
+  time | blame | critical-chain | plot | dot | dump | unit-files | unit-paths | exit-status | capability | syscall-filter | filesystems | architectures | smbios11 | chid | transient-settings | condition | compare-versions | image-policy | calendar | timestamp | timespan | security | has-tpm2 | identify-tpm2 | pcrs | nvpcrs)
+    exec "$BIN/systemd-analyze" --no-pager "$@"
+    ;;
+  *) deny "systemd-analyze: bad subcommand: ${subargs[0]:-}" ;;
   esac
   ;;
 journalctl)

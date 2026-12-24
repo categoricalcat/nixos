@@ -41,7 +41,7 @@ printf '%s: %s\n' '$1' "\$*"
 STUB
   chmod +x "$bin/$1"
 }
-for cmd in hostname ip networkctl ping systemctl journalctl cat ls readlink; do
+for cmd in hostname ip networkctl ping systemctl systemd-analyze journalctl cat ls readlink; do
   mk_stub "$cmd"
 done
 
@@ -120,6 +120,12 @@ expect_deny "ip bad subcommand" "bad subcommand" ip flush dev lo
 expect_deny "networkctl reconfigure" "bad subcommand" networkctl reconfigure eno1
 expect_deny "systemctl start" "bad subcommand" systemctl start nginx.service
 expect_deny "systemctl reboot" "bad subcommand" systemctl reboot
+expect_deny "systemd-analyze unit-shell" "bad subcommand" systemd-analyze unit-shell nginx.service
+expect_deny "systemd-analyze unit-gdb" "bad subcommand" systemd-analyze unit-gdb nginx.service
+expect_deny "systemd-analyze verify" "bad subcommand" systemd-analyze verify /etc/hostname
+expect_deny "systemd-analyze cat-config" "bad subcommand" systemd-analyze cat-config systemd/system.conf
+expect_deny "systemd-analyze --root" "flag not allowed" systemd-analyze --root=/tmp time
+expect_deny "systemd-analyze -H" "flag not allowed" systemd-analyze -H otherhost time
 expect_deny "journalctl -f" "follow is not allowed" journalctl -f
 expect_deny "journalctl --follow" "follow is not allowed" journalctl --follow
 expect_deny "journalctl short-option cluster" "follow is not allowed" journalctl -fu sshd
@@ -155,13 +161,23 @@ expect_allow "ping" "ping: 10.42.0.1" ping 10.42.0.1
 # Finding (frozen, fix separately): ping flags are unrestricted.
 expect_allow "ping with flags" "ping: -c1 -W2 10.42.0.1" ping -c1 -W2 10.42.0.1
 expect_allow "systemctl status" "systemctl: status nginx" systemctl status nginx
+expect_allow "systemd-analyze default time" "systemd-analyze: --no-pager" systemd-analyze
+expect_allow "systemd-analyze time" "systemd-analyze: --no-pager time" systemd-analyze time
+expect_allow "systemd-analyze blame" "systemd-analyze: --no-pager blame" systemd-analyze blame
+expect_allow "systemd-analyze critical-chain" "systemd-analyze: --no-pager critical-chain" systemd-analyze critical-chain
 expect_allow "journalctl prepends --no-pager" "journalctl: --no-pager -u sshd -n 50" journalctl -u sshd -n 50
 expect_allow "cat allowed path" "cat: /etc/hostname" cat /etc/hostname
 expect_allow "cat multiple allowed paths" "cat: /etc/hostname /proc/version" cat /etc/hostname /proc/version
+expect_allow "cat proc cmdline" "cat: /proc/cmdline" cat /proc/cmdline
+expect_allow "ls drm class" "ls: /sys/class/drm" ls /sys/class/drm
+expect_allow "cat drm connector status" "cat: /sys/class/drm/card0-DP-1/status" cat /sys/class/drm/card0-DP-1/status
 expect_allow "ls store path" "ls: /nix/store" ls /nix/store
 expect_allow "readlink run path" "readlink: /run/current-system" readlink /run/current-system
 expect_deny "cat proc environ" "path outside allowlist" cat /proc/1/environ
 expect_deny "cat run secrets" "path is protected/secret" cat /run/secrets/x
 expect_deny "ls /run" "path outside allowlist" ls /run
+expect_deny "ls /sys" "path outside allowlist" ls /sys
+expect_deny "cat drm resolved devices path" "path outside allowlist" cat /sys/devices/pci0000:00/0000:00:08.1/0000:05:00.0/drm/card0/card0-DP-1/status
+expect_deny "ls pstore archive" "path outside allowlist" ls /var/lib/systemd/pstore
 
 printf 'ai-gate: all matrix cases passed\n'

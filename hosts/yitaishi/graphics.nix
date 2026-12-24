@@ -25,9 +25,9 @@ in
     firmware = lib.mkBefore [ pkgs.linux-firmware ];
 
     amdgpu = {
-      # Plymouth is disabled; defer amdgpu + firmware load to Stage-2 to shrink
-      # the Lanzaboote UKI and remove GPU probing from serial Stage-1 initrd.
-      initrd.enable = false;
+      # Early KMS: load amdgpu in stage 1 so DP detect runs before greetd.
+      # Plymouth stays disabled. This grows the Lanzaboote UKI versus Stage-2.
+      initrd.enable = true;
 
       overdrive = {
         enable = true;
