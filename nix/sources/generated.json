@@ -244,6 +244,111 @@
         },
         "version": "latest"
     },
+    "llama-cpp": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "llama-cpp",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "ggml-org",
+            "repo": "llama.cpp",
+            "rev": "b13685",
+            "sha256": "sha256-YjQA8P0Lgvav4VGdQ21yCz5LUCIxKDJd8Xw0TYgCPN4=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "b13685"
+    },
+    "llama-cpp-glslang": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "llama-cpp-glslang",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "KhronosGroup",
+            "repo": "glslang",
+            "rev": "e1b562a8bed273a02f30b59b66a5d499793cede5",
+            "sha256": "sha256-Dg51nelPWj19Ug1Eo2NFerDoSxEB0mo8VWsRWkNgcn8=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "e1b562a8bed273a02f30b59b66a5d499793cede5"
+    },
+    "llama-cpp-shaderc": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "llama-cpp-shaderc",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "google",
+            "repo": "shaderc",
+            "rev": "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc",
+            "sha256": "sha256-T9+bpLgBQc3XmyMKL3l2Us6ZJ2d7LZJL/FpSCgA3OfE=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc"
+    },
+    "llama-cpp-spirv-headers": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "llama-cpp-spirv-headers",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "KhronosGroup",
+            "repo": "SPIRV-Headers",
+            "rev": "04fd3caa1e8267e4d95c806cad901181728e1006",
+            "sha256": "sha256-RFOwYoGsiGKwUWQqhq2cruLM5oZZPALShn2cR7aUwGw=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "04fd3caa1e8267e4d95c806cad901181728e1006"
+    },
+    "llama-cpp-spirv-tools": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "llama-cpp-spirv-tools",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "deepClone": false,
+            "fetchSubmodules": false,
+            "leaveDotGit": false,
+            "name": null,
+            "owner": "KhronosGroup",
+            "repo": "SPIRV-Tools",
+            "rev": "ef96ed763b43b59b33b31b362f09a02b729fa1c9",
+            "sha256": "sha256-EYMtZe3gcskWKgJ1VTS89poc/RyuzmcnJiOys5qfrwU=",
+            "sparseCheckout": [],
+            "type": "github"
+        },
+        "version": "ef96ed763b43b59b33b31b362f09a02b729fa1c9"
+    },
     "localtonet": {
         "cargoLock": null,
         "date": null,

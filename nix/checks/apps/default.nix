@@ -62,12 +62,14 @@
             ''
               export HOME="$TMPDIR" LLAMA_CACHE="$TMPDIR"
               python - <<'PY'
-              import configparser, json, os, subprocess
+              import configparser, json, os, struct, subprocess
 
-              def render(path):
-                  sock = os.path.basename(path) + ".sock"
+              def query(path, cache=None):
+                  suffix = "" if cache is None else "-" + os.path.basename(cache)
+                  sock = os.path.basename(path) + suffix + ".sock"
+                  env = os.environ if cache is None else os.environ | {"LLAMA_CACHE": cache}
                   with subprocess.Popen([os.environ["server"], "--host", sock, "--offline",
-                                         "--no-models-autoload", "--no-ui", "--models-preset", path]) as router:
+                                         "--no-models-autoload", "--no-ui", "--models-preset", path], env=env) as router:
                       try:
                           rows = json.loads(subprocess.check_output([
                               "curl", "-fs", "--retry", "5", "--retry-all-errors", "--retry-delay", "1",
@@ -75,14 +77,17 @@
                           ]))["data"]
                       finally:
                           router.terminate()
+                  return {row["id"]: row for row in rows}
+
+              def render(path):
                   result = configparser.ConfigParser()
-                  for row in rows:
-                      assert row["status"]["value"] == "unloaded", row["id"]
+                  for name, row in query(path).items():
+                      assert row["status"]["value"] == "unloaded", name
                       result.read_string(row["status"]["preset"])
                   return result
 
-              def check(base, trial, agent, rp, idle, cache):
-                  assert set(base.sections()) == {agent, rp}
+              def check(base, trial, agent, rp, idle, cache, extra=()):
+                  assert set(base.sections()) == {agent, rp, *extra}
                   for name in base.sections():
                       assert dict(base[name]) == dict(trial[name])
                       assert base[name].getint("sleep-idle-seconds") == idle
@@ -99,38 +104,208 @@
               local = render("${presets yifuwuqi false}")
               small = render("${presets yifuwuqi true}")
               check(local, small, "qwen3.5-9b", "starry-ocean-12b-uncensored", 300, 512)
-              mtp9 = "qwen3.5-9b-mtp"
-              assert all("override-tensor" not in small[name] and ("spec-type" not in small[name] or name == mtp9) for name in small.sections())
-              assert small[mtp9]["spec-type"] == "draft-mtp" and small[mtp9].getint("spec-draft-n-max") == 2
+              assert all("override-tensor" not in small[name] and "spec-type" not in small[name] for name in small.sections())
               assert set(small.sections()) - set(local.sections()) == (
-                  {"qwen3.5-9b-" + s for s in ("UD-Q4_K_XL", "Q4_K_M", "UD-Q5_K_XL", "mtp", "gemma4-12b-qat")}
+                  {"qwen3.5-9b-" + s for s in ("Q4_K_M", "Q5_K_M", "nullpo-heretic", "gemma4-12b-qat")}
                   | {"starry-ocean-12b-uncensored-" + s for s in ("i1-Q4_K_M", "i1-Q5_K_M", "hauhau-qat")}
               )
-              assert local["qwen3.5-9b"]["hf-repo"].endswith(":Q6_K")
+              assert local["qwen3.5-9b"]["hf-repo"] == "llmfan46/Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF:Q6_K"
               assert local["starry-ocean-12b-uncensored"]["hf-repo"].endswith(":i1-Q6_K")
-              assert small["qwen3.5-9b-UD-Q4_K_XL"]["hf-repo"].endswith(":UD-Q4_K_XL")
+              assert small["qwen3.5-9b-Q4_K_M"]["hf-repo"].endswith(":Q4_K_M")
+              assert small["qwen3.5-9b-nullpo-heretic"]["hf-repo"] == "mradermacher/Qwen3.5-9B-Heretic-ARA-v2-GGUF:Q6_K"
+              assert small["qwen3.5-9b-gemma4-12b-qat"]["hf-repo"] == "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF:Q4_0"
+              assert small["qwen3.5-9b-gemma4-12b-qat"].getint("top-k") == 64
               assert small["starry-ocean-12b-uncensored-i1-Q4_K_M"]["hf-repo"].endswith(":i1-Q4_K_M")
 
               workstation = render("${presets yitaishi false}")
               mtp = render("${presets yitaishi true}")
               qwen = "qwen4-35b-a3b"
-              check(workstation, mtp, qwen, "cyrogen-vesper-31b-uncensored", 900, 2048)
+              muse = "muse-glimmer-1.5"
+              check(workstation, mtp, qwen, "cyrogen-vesper-31b-uncensored", 900, 2048, (muse,))
               assert workstation[qwen]["load-mode"] == "mmap" and workstation[qwen]["lazy-mode"] == "on"
               assert workstation[qwen]["override-tensor"] == "per_layer_token_embd=CPU"
               assert workstation[qwen]["reasoning-effort"] == "xhigh"
               assert workstation[qwen].getint("ctx-size") == 98304
               assert workstation[qwen]["spec-type"] == "draft-mtp"
               assert workstation[qwen].getint("spec-draft-n-max") == 2
+              assert workstation[muse]["hf-repo"] == "synthetic0x/Muse-Glimmer-1.5-30B-Heretic-GGUF:Q4_K_M"
+              assert workstation[muse].getint("ctx-size") == 65536
+              assert workstation[muse].getfloat("temperature") == 1 and workstation[muse].getfloat("top-p") == 0.95
+              assert workstation[muse].getint("top-k") == 64 and workstation[muse].getfloat("min-p") == 0
+              assert workstation[muse]["reasoning"] == "on" and workstation[muse]["reasoning-effort"] == "high"
               assert set(mtp.sections()) - set(workstation.sections()) == (
                   {qwen + s for s in ("-no-mtp", "-mtp3", "-qwen38-27b")}
                   | {"cyrogen-vesper-31b-uncensored-" + s for s in ("artemis", "dark-orthia")}
+                  | {muse + s for s in ("-IQ4_XS", "-atomicchat", "-xylolabs")}
               )
               # Alternatives are other models: Qwen4's lookup-table and MTP flags must not leak in.
               assert not {"load-mode", "lazy-mode", "override-tensor", "spec-type", "spec-draft-n-max"} & set(mtp[qwen + "-qwen38-27b"])
+              assert mtp[qwen + "-qwen38-27b"]["hf-repo"] == "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF:RVN-Q4_K_M-multilingual"
+              assert mtp[qwen + "-qwen38-27b"]["hf-file"] == "RVN-Q4_K_M-multilingual.gguf"
+              assert mtp[qwen + "-qwen38-27b"].getint("ctx-size") == 65536
               assert dict(mtp[qwen + "-mtp3"]) == dict(workstation[qwen]) | {"spec-draft-n-max": "3"}
               assert dict(mtp[qwen + "-no-mtp"]) == {
                   k: v for k, v in workstation[qwen].items() if k not in ("spec-type", "spec-draft-n-max")
               }
+              assert mtp[muse + "-IQ4_XS"]["hf-repo"] == "synthetic0x/Muse-Glimmer-1.5-30B-Heretic-GGUF:IQ4_XS"
+              assert mtp[muse + "-atomicchat"]["hf-repo"] == "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF:IQ4_XS"
+              assert mtp[muse + "-xylolabs"]["hf-repo"] == "Xylolabs/Muse-Glimmer-1.5-30B-Uncensored-GGUF:Q4_K_M"
+
+              # Verify hf-file selects RVN-Q4_K_M-multilingual.gguf over its -mtp sibling offline.
+              def gguf(ctx):
+                  def s(v):
+                      b = v.encode()
+                      return struct.pack("<Q", len(b)) + b
+                  return (
+                      b"GGUF" + struct.pack("<IQQ", 3, 0, 2)
+                      + s("general.architecture") + struct.pack("<I", 8) + s("llama")
+                      + s("llama.context_length") + struct.pack("<II", 4, ctx)
+                  )
+
+              def check_qwen38_cache(tag, files, expected_ctx):
+                  cache = os.path.join(os.environ["TMPDIR"], "cache-" + tag)
+                  commit = "0" * 40
+                  repo_dir = os.path.join(cache, "models--0bserverx--Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF")
+                  os.makedirs(os.path.join(repo_dir, "refs"))
+                  snap = os.path.join(repo_dir, "snapshots", commit)
+                  os.makedirs(snap)
+                  with open(os.path.join(repo_dir, "refs", "main"), "w") as f:
+                      f.write(commit)
+                  for name, ctx in files:
+                      with open(os.path.join(snap, name), "wb") as f:
+                          f.write(gguf(ctx))
+                  rows = query("${presets yitaishi true}", cache)
+                  assert rows[qwen + "-qwen38-27b"].get("context_length") == expected_ctx
+
+              mtp_file = ("RVN-Q4_K_M-multilingual-mtp.gguf", 4096)
+              plain_file = ("RVN-Q4_K_M-multilingual.gguf", 16384)
+              check_qwen38_cache("mtp-only", [mtp_file], None)
+              check_qwen38_cache("mtp-first", [mtp_file, plain_file], 16384)
+              check_qwen38_cache("plain-first", [plain_file, mtp_file], 16384)
+              PY
+              touch "$out"
+            '';
+
+        # Verify llama-cache-prune removes only unused model repos/files for the host's active presets.
+        llama-cache-prune =
+          let
+            inherit (self.nixosConfigurations) yifuwuqi yitaishi;
+            prune = system: trial: lib.getExe (system.config.system.build.llamaCppCachePruneFor trial);
+          in
+          pkgs.runCommand "check-llama-cache-prune"
+            {
+              nativeBuildInputs = [ pkgs.python3 ];
+            }
+            ''
+              python - <<'PY'
+              import os, subprocess
+
+              def seed(path, dirs, files):
+                  for d in dirs:
+                      os.makedirs(os.path.join(path, d), exist_ok=True)
+                  for f in files:
+                      full = os.path.join(path, f)
+                      os.makedirs(os.path.dirname(full), exist_ok=True)
+                      with open(full, "w") as fh:
+                          fh.write("x")
+
+              def run(bin_path, cache, *args):
+                  return subprocess.run(
+                      [bin_path, *args],
+                      env=os.environ | {"LLAMA_CACHE": cache},
+                      text=True,
+                      capture_output=True,
+                  )
+
+              yitaishi_base = "${prune yitaishi false}"
+              yitaishi_trial = "${prune yitaishi true}"
+              yifuwuqi_base = "${prune yifuwuqi false}"
+
+              # 1. yitaishi (trial=false): invalid flag, dry-run, then --delete.
+              c1 = os.path.join(os.environ["TMPDIR"], "c1")
+              keep_dirs = [
+                  "models--Kainxkitsune--Cyrogen-Vesper-31B",
+                  "models--OS-Software--Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF",
+                  "models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF",
+                  ".locks",
+                  ".cache/mesa",
+              ]
+              unused_dirs = [
+                  "models--unsloth--Qwen4-35B-A3B-GGUF",
+                  "models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF-old",
+                  "models--llmfan46--Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF",
+                  "models--AtomicChat--Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+              ]
+              keep_files = [
+                  ".locks/a.lock",
+                  ".cache/mesa/shader",
+                  "README.txt",
+                  "Kainxkitsune_Cyrogen-Vesper-31B_Q4_K_M.gguf",
+              ]
+              unused_files = [
+                  "unsloth_Qwen4-35B-A3B-GGUF_Q4.gguf",
+                  "manifest=unsloth=Qwen4-35B-A3B-GGUF=Q4.json",
+              ]
+              seed(c1, keep_dirs + unused_dirs, keep_files + unused_files)
+              before = set(os.listdir(c1))
+
+              bad = run(yitaishi_base, c1, "--bogus")
+              assert bad.returncode == 2, bad
+              assert set(os.listdir(c1)) == before
+
+              dry = run(yitaishi_base, c1)
+              assert dry.returncode == 0, dry
+              assert set(os.listdir(c1)) == before
+              assert "skip       .locks" in dry.stdout
+              assert "skip       .cache" in dry.stdout
+              assert "skip       README.txt" in dry.stdout
+              assert "keep       models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF" in dry.stdout
+              assert "would rm   models--unsloth--Qwen4-35B-A3B-GGUF" in dry.stdout
+              assert "would rm   models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF-old" in dry.stdout
+
+              deleted = run(yitaishi_base, c1, "--delete")
+              assert deleted.returncode == 0, deleted
+              expected_c1 = {
+                  "models--Kainxkitsune--Cyrogen-Vesper-31B",
+                  "models--OS-Software--Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF",
+                  "models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF",
+                  "Kainxkitsune_Cyrogen-Vesper-31B_Q4_K_M.gguf",
+                  ".locks",
+                  ".cache",
+                  "README.txt",
+              }
+              assert set(os.listdir(c1)) == expected_c1, os.listdir(c1)
+
+              # 2. yitaishi (trial=true) preserves trialAlt repos while still pruning stale/other-host repos.
+              c2 = os.path.join(os.environ["TMPDIR"], "c2")
+              seed(c2, [
+                  "models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF",
+                  "models--AtomicChat--Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+                  "models--unsloth--Qwen4-35B-A3B-GGUF",
+                  "models--llmfan46--Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF",
+              ], [])
+              r2 = run(yitaishi_trial, c2, "--delete")
+              assert r2.returncode == 0, r2
+              assert set(os.listdir(c2)) == {
+                  "models--synthetic0x--Muse-Glimmer-1.5-30B-Heretic-GGUF",
+                  "models--AtomicChat--Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+              }, os.listdir(c2)
+
+              # 3. yifuwuqi (trial=false) keeps its two repos and prunes replaced unsloth Qwen3.5.
+              c3 = os.path.join(os.environ["TMPDIR"], "c3")
+              seed(c3, [
+                  "models--llmfan46--Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF",
+                  "models--mradermacher--G4-Starry-Ocean-12B-heretic-i1-GGUF",
+                  "models--unsloth--Qwen3.5-9B-GGUF",
+                  ".cache",
+              ], [])
+              r3 = run(yifuwuqi_base, c3, "--delete")
+              assert r3.returncode == 0, r3
+              assert set(os.listdir(c3)) == {
+                  "models--llmfan46--Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF",
+                  "models--mradermacher--G4-Starry-Ocean-12B-heretic-i1-GGUF",
+                  ".cache",
+              }, os.listdir(c3)
               PY
               touch "$out"
             '';
@@ -245,6 +420,8 @@
                   allowedModels:
                     - model: qwen3.5-9b
                       provider: local
+                    - model: muse-glimmer-1.5
+                      provider: yitaishi
                     - model: qwen4-35b-a3b
                       provider: yitaishi
                   enabled: true
@@ -288,19 +465,47 @@
               import { streamSimple } from "${adapter}/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js";
 
               const [{ config: { providers } }] = load(readFileSync("providers.yml", "utf8"));
-              assert.equal(providers.yitaishi.reasoning, "xhigh");
-              for (const [provider, levels] of Object.entries({ local: ["off", "high"], yitaishi: ["off", "low", "high", "xhigh"] })) {
-                const [model] = resolveRouteModels({ provider, ...providers[provider] }).models;
+              const routes = [
+                { provider: "local", id: "qwen3.5-9b", levels: ["off", "high"], wire: "boolean", omitted: false },
+                { provider: "yitaishi", id: "muse-glimmer-1.5", levels: ["low", "medium", "high", "xhigh"], wire: "effort", omitted: undefined },
+                { provider: "yitaishi", id: "qwen4-35b-a3b", levels: ["off", "low", "high", "xhigh"], wire: "effort", omitted: "off" },
+              ];
+              const capture = async (model, reasoning) => {
+                let body;
+                await streamSimple(model, { messages: [] }, {
+                  apiKey: "unused",
+                  ...(reasoning === undefined ? {} : { reasoning }),
+                  onPayload(payload) { body = payload; throw new Error("stop before dispatch"); },
+                  fetch: () => assert.fail("unexpected network call"),
+                }).result();
+                return body;
+              };
+              const byProvider = Object.fromEntries(
+                Object.entries(providers).map(([provider, cfg]) => [
+                  provider,
+                  new Map(resolveRouteModels({ provider, ...cfg }).models.map((m) => [m.id, m])),
+                ]),
+              );
+              for (const [provider, cfg] of Object.entries(providers)) {
+                assert.equal(cfg.reasoning, "high", provider + " default reasoning");
+                assert.deepEqual(
+                  [...byProvider[provider].keys()].toSorted(),
+                  routes.filter((r) => r.provider === provider).map((r) => r.id).toSorted(),
+                );
+              }
+              for (const { provider, id, levels, wire, omitted } of routes) {
+                const model = byProvider[provider].get(id);
+                assert.ok(model, provider + "/" + id + " missing");
                 assert.deepEqual(getSupportedThinkingLevels(model), levels);
+                assert.ok(levels.includes(providers[provider].reasoning), provider + "/" + id + " missing default");
+
+                const omittedBody = await capture(model, undefined);
+                if (wire === "boolean") assert.equal(omittedBody.chat_template_kwargs.enable_thinking, omitted);
+                else assert.equal(omittedBody.reasoning_effort, omitted);
+
                 for (const level of levels) {
-                  let body;
-                  await streamSimple(model, { messages: [] }, {
-                    apiKey: "unused",
-                    reasoning: level === "off" ? undefined : level,
-                    onPayload(payload) { body = payload; throw new Error("stop before dispatch"); },
-                    fetch: () => assert.fail("unexpected network call"),
-                  }).result();
-                  if (provider === "local") assert.equal(body.chat_template_kwargs.enable_thinking, level !== "off");
+                  const body = await capture(model, level === "off" ? undefined : level);
+                  if (wire === "boolean") assert.equal(body.chat_template_kwargs.enable_thinking, level !== "off");
                   else assert.equal(body.reasoning_effort, level);
                 }
               }

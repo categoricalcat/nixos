@@ -24,28 +24,8 @@ in
         host: p:
         let
           models = ai.toolModelsForHost host;
-        in
-        assert lib.assertMsg (models != { }) "dsh/patch.nix: no tool models in models.nix target ${host}";
-        lib.nameValuePair p.id {
-          displayName = p.name;
-          apiKeyEnv = "LLAMA_CPP_API_KEY";
-          api = "openai-completions";
-          inherit (p) baseURL;
-          # llama-server rejects the developer role and max_completion_tokens.
-          compat = {
-            supportsDeveloperRole = false;
-            maxTokensField = "max_tokens";
-          };
-          # Capability ceiling, not per-model `maxTokens`: a model-level cap stamps
-          # a fixed request max_tokens and makes compaction-basic subtract it on top
-          # of headroomTokens; provider-level defaultMaxTokens lets pi-ai's
-          # clampMaxTokensToContext fit max_tokens dynamically to remaining context
-          # up to this ceiling.
-          defaultMaxTokens = lib.foldl' lib.max 0 (lib.mapAttrsToList (_: m: m.maxOutputTokens) models);
-          reasoning = lib.findFirst (effort: effort != null) "high" (
-            lib.mapAttrsToList (_: m: m.reasoningEffort or null) models
-          );
-          models = lib.mapAttrsToList (
+          defaultReasoning = "high";
+          modelEntries = lib.mapAttrsToList (
             modelId: m:
             {
               id = modelId;
@@ -54,8 +34,9 @@ in
               input = [ "text" ];
             }
             // (
-              # pi-ai's qwen-chat-template sends a boolean only. Qwen4 needs
-              # reasoning_effort, including an explicit "off" to override xhigh.
+              # pi-ai's qwen-chat-template sends a boolean only. Models with
+              # explicit efforts use openai reasoning_effort (including an
+              # explicit "off" on Qwen4 to override its server-side xhigh default).
               if m ? reasoningEfforts then
                 {
                   compat.thinkingFormat = "openai";
@@ -72,6 +53,33 @@ in
                 }
             )
           ) models;
+          unsupported = map (m: m.id) (
+            builtins.filter (m: !(m.reasoningEfforts ? ${defaultReasoning})) modelEntries
+          );
+        in
+        assert lib.assertMsg (models != { }) "dsh/patch.nix: no tool models in models.nix target ${host}";
+        assert lib.assertMsg (unsupported == [ ])
+          "dsh/patch.nix: provider ${p.id} default reasoning '${defaultReasoning}' unsupported by: ${lib.concatStringsSep ", " unsupported}";
+        lib.nameValuePair p.id {
+          displayName = p.name;
+          apiKeyEnv = "LLAMA_CPP_API_KEY";
+          api = "openai-completions";
+          inherit (p) baseURL;
+          # llama-server rejects the developer role and max_completion_tokens.
+          compat = {
+            supportsDeveloperRole = false;
+            maxTokensField = "max_tokens";
+          };
+          # Capability ceiling, not per-model `maxTokens`: a model-level cap stamps
+          # a fixed request max_tokens and makes compaction-basic subtract it on top
+          # of headroomTokens; provider-level defaultMaxTokens lets pi-ai's
+          # clampMaxTokensToContext fit max_tokens dynamically to remaining context
+          # up to this ceiling.
+          defaultMaxTokens = lib.foldl' lib.max 0 (lib.mapAttrsToList (_: m: m.maxOutputTokens) models);
+          # Explicit route-wide DSH default independent of Nix attrset key order;
+          # validated above against every model on this provider.
+          reasoning = defaultReasoning;
+          models = modelEntries;
         }
       ) (if localOnly then { inherit (ai.llamaProviders) yifuwuqi; } else ai.llamaProviders);
     }

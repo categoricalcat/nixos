@@ -10,6 +10,14 @@ import { readJsonFile, readObjectFile } from "./json.ts";
 import { PT_BR_LANG_ID, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
 import { withWorkdir } from "./test-support.ts";
 
+const EXPECTED_MODELS = [
+  "cyrogen-vesper-31b-uncensored",
+  "muse-glimmer-1.5",
+  "qwen3.5-9b",
+  "qwen4-35b-a3b",
+  "starry-ocean-12b-uncensored",
+] as const;
+
 const compareKeys = (left: string, right: string): number =>
   left.localeCompare(right);
 
@@ -122,16 +130,43 @@ const main = (): void => {
     }
   }
 
+  const expectedPresetNames = EXPECTED_MODELS.flatMap((model) => [
+    `Nix - ${model}`,
+    `Nix - ${model}${PT_BR_PRESET_SUFFIX}`,
+  ]).toSorted(compareKeys);
   assert.deepEqual(
     Object.keys(presets).toSorted(compareKeys),
-    Object.keys(nixPresets).toSorted(compareKeys),
+    expectedPresetNames,
   );
-  assert.equal(Object.keys(presets).length, 8);
+  assert.deepEqual(
+    Object.keys(nixPresets).toSorted(compareKeys),
+    expectedPresetNames,
+  );
 
   for (const [name, presetFile] of Object.entries(presets)) {
     const actual = readObjectFile(String(presetFile), name);
     const original = readObjectFile(String(nixPresets[name]), `${name} nix`);
     assertPresetFile(name, actual, original, source);
+  }
+
+  for (const suffix of ["", PT_BR_PRESET_SUFFIX]) {
+    const muse = readObjectFile(
+      String(presets[`Nix - muse-glimmer-1.5${suffix}`]),
+      `muse${suffix}`,
+    );
+    assert.equal(muse["openai_max_context"], 65_536);
+    assert.equal(muse["openai_max_tokens"], 16_384);
+    assert.equal(muse["temperature"], 1);
+    assert.equal(muse["top_p"], 0.95);
+    assert.equal(muse["top_k"], 64);
+    assert.equal(muse["min_p"], 0);
+    assert.equal(muse["reasoning_effort"], "high");
+    assert.equal(muse["show_thoughts"], true);
+    assert.equal(muse["custom_prompt_post_processing"], "semi_tools");
+    assert.equal(
+      muse["custom_include_body"],
+      "top_k: 64\nmin_p: 0.0\nrepeat_penalty: 1",
+    );
   }
 
   withWorkdir("st-community-check-", (work) => {

@@ -14,7 +14,7 @@ let
     '';
 
     nxd-agent = pkgs.writeShellScriptBin "nxd-agent" ''
-      exec nix run github:numtide/nix-ai-tools#cursor-agent -- "$@"
+      exec nix run github:numtide/llm-agents.nix#grok -- "$@"
     '';
 
     nxd-opencode = pkgs.writeShellScriptBin "nxd-opencode" ''

@@ -150,6 +150,61 @@
       arch = "amd64";
     };
   };
+  llama-cpp = {
+    pname = "llama-cpp";
+    version = "b13685";
+    src = fetchFromGitHub {
+      owner = "ggml-org";
+      repo = "llama.cpp";
+      rev = "b13685";
+      fetchSubmodules = false;
+      sha256 = "sha256-YjQA8P0Lgvav4VGdQ21yCz5LUCIxKDJd8Xw0TYgCPN4=";
+    };
+  };
+  llama-cpp-glslang = {
+    pname = "llama-cpp-glslang";
+    version = "e1b562a8bed273a02f30b59b66a5d499793cede5";
+    src = fetchFromGitHub {
+      owner = "KhronosGroup";
+      repo = "glslang";
+      rev = "e1b562a8bed273a02f30b59b66a5d499793cede5";
+      fetchSubmodules = false;
+      sha256 = "sha256-Dg51nelPWj19Ug1Eo2NFerDoSxEB0mo8VWsRWkNgcn8=";
+    };
+  };
+  llama-cpp-shaderc = {
+    pname = "llama-cpp-shaderc";
+    version = "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc";
+    src = fetchFromGitHub {
+      owner = "google";
+      repo = "shaderc";
+      rev = "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc";
+      fetchSubmodules = false;
+      sha256 = "sha256-T9+bpLgBQc3XmyMKL3l2Us6ZJ2d7LZJL/FpSCgA3OfE=";
+    };
+  };
+  llama-cpp-spirv-headers = {
+    pname = "llama-cpp-spirv-headers";
+    version = "04fd3caa1e8267e4d95c806cad901181728e1006";
+    src = fetchFromGitHub {
+      owner = "KhronosGroup";
+      repo = "SPIRV-Headers";
+      rev = "04fd3caa1e8267e4d95c806cad901181728e1006";
+      fetchSubmodules = false;
+      sha256 = "sha256-RFOwYoGsiGKwUWQqhq2cruLM5oZZPALShn2cR7aUwGw=";
+    };
+  };
+  llama-cpp-spirv-tools = {
+    pname = "llama-cpp-spirv-tools";
+    version = "ef96ed763b43b59b33b31b362f09a02b729fa1c9";
+    src = fetchFromGitHub {
+      owner = "KhronosGroup";
+      repo = "SPIRV-Tools";
+      rev = "ef96ed763b43b59b33b31b362f09a02b729fa1c9";
+      fetchSubmodules = false;
+      sha256 = "sha256-EYMtZe3gcskWKgJ1VTS89poc/RyuzmcnJiOys5qfrwU=";
+    };
+  };
   mt-power-drum-kit = {
     pname = "mt-power-drum-kit";
     version = "2.1.5.3";

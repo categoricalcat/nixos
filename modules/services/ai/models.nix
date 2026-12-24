@@ -5,11 +5,13 @@
 #     -> Starry Ocean 12B (~9.11 GiB i1-Q6_K weights, 9786021504 B + ~0.4 GiB
 #        32k Q8 KV cache via 8 global-attention layers plus the fixed 1024-token
 #        cache for its 40 sliding-window layers)
-#     -> Qwen3.5 9B (unsloth Q6_K, 7.46 GB download)
+#     -> Qwen3.5 9B Ultra-Uncensored-Heretic (Q6_K, 7.36 GB download; uncensored Heretic build)
+#     -> Gemma 4 12B QAT heretic v3 (6.26 GiB Q4_0 trial alt)
 #   - yitaishi: Radeon RX 7900 XTX (24 GiB GDDR6)
 #     -> Qwen4-35B-A3B uncensored Heretic v3 (OS-Software UD-IQ4_XS, 20.52 GB
 #        main + 11.52 GB lookup table mapped on demand, not pinned in the
 #        workstation's 32 GiB RAM)
+#     -> Muse Glimmer 1.5 Heretic (synthetic0x Q4_K_M, 15.77 GiB, 64K text-only)
 #     -> Cyrogen Vesper 31B (~17.40 GiB Q4_K_M imatrix weights + ~1.74 GiB
 #        64k Q8 KV cache via 10 global-attention layers with shared K=V plus
 #        fixed 1024-token cache for its 50 sliding-window layers; ~3.07 GiB
@@ -58,37 +60,33 @@ let
   models = {
     ${defaultModelIds.opencodeResearch} = {
       targetHost = "yifuwuqi";
+      # Qwen3.5 9B Ultra-Uncensored-Heretic (Heretic v1.2 ARA over the official
+      # 9B base), Q6_K GGUF. Same Qwen template/tools/thinking and 64K budget
+      # as the censored base; 4/100 refusals and KL 0.0241 per the card's run.
+      # MTP is not included by this GGUF.
       tools = true;
       reasoning = true;
       contextLength = 65536;
       sampler = qwenSampler;
       llamaCpp = {
-        # Official censored Qwen3.5 9B base; unsloth standard K-quant Q6_K GGUF
-        # (the Dynamic variant is UD-Q6_K_XL).
-        hfRepo = "unsloth/Qwen3.5-9B-GGUF";
+        hfRepo = "llmfan46/Qwen3.5-9B-Ultra-Uncensored-Heretic-GGUF";
         quant = "Q6_K";
         trialQuants = [
-          "UD-Q4_K_XL"
           "Q4_K_M"
-          "UD-Q5_K_XL"
+          "Q5_K_M"
         ];
-        trialAlts = {
-          # Same quant from the MTP repo (7.68 GB), speculative decoding.
-          mtp = {
-            hfRepo = "unsloth/Qwen3.5-9B-MTP-GGUF";
-            quant = "Q6_K";
-            args = {
-              spec-type = "draft-mtp";
-              spec-draft-n-max = 2;
-            };
-          };
-          # Gemma 4 12B QAT, 6.72 GB. Gemma's recommended top-k is 64; its
-          # temperature 1.0 and top-p 0.95 already match qwenSampler.
-          gemma4-12b-qat = {
-            hfRepo = "unsloth/gemma-4-12B-it-qat-GGUF";
-            quant = "UD-Q4_K_XL";
-            args.top-k = 64;
-          };
+        # Latest direct-base Heretic v2.2 ARA build (NullpoLab), Q6_K; low
+        # adoption and unverified tool calls, so trial-only.
+        trialAlts.nullpo-heretic = {
+          hfRepo = "mradermacher/Qwen3.5-9B-Heretic-ARA-v2-GGUF";
+          quant = "Q6_K";
+        };
+        # Gemma 4 12B QAT heretic v3, 6.26 GiB Q4_0; uncensored replacement for
+        # the stock Gemma 4 QAT alt. Gemma card samples top-k=64.
+        trialAlts.gemma4-12b-qat = {
+          hfRepo = "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF";
+          quant = "Q4_0";
+          args.top-k = 64;
         };
       };
     };
@@ -178,19 +176,68 @@ let
         hfRepo = "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF";
         quant = "UD-IQ4_XS";
         trialMtpDepths = [ 3 ];
-        # Dense STEM alternative (GPQA Diamond 89.2 on Unsloth's table; slower than
-        # the A3B MoE). Qwen4's lookup-table and MTP extraArgs are not inherited.
-        # UD-Q4_K_XL is 17659407264 B (16.45 GiB); KV fit at 98k is unmeasured.
-        trialAlts.qwen38-27b = {
-          hfRepo = "unsloth/Qwen3.8-27B-GGUF";
-          quant = "UD-Q4_K_XL";
-        };
+        # Dense STEM alternative; slower than the A3B MoE. Qwen4's lookup-table
+        # and MTP extraArgs are not inherited. RVN Q4_K_M-multilingual is
+        # 16547400224 B (15.41 GiB); the 64K cap keeps ~2.13 GiB Q8 KV and
+        # buffers inside 24 GiB. `hf-file` disambiguates it from the repo's
+        # `RVN-Q4_K_M-multilingual-mtp.gguf` sibling, which matches `:tag` too.
+        trialAlts.qwen38-27b =
+          let
+            quant = "RVN-Q4_K_M-multilingual";
+          in
+          {
+            hfRepo = "0bserverx/Qwen3.8-27B-Heretic-Abliterated-Uncensored-GGUF";
+            inherit quant;
+            args = {
+              hf-file = "${quant}.gguf";
+              ctx-size = 65536;
+            };
+          };
         extraArgs = {
           load-mode = "mmap";
           lazy-mode = "on";
           override-tensor = "per_layer_token_embd=CPU";
           spec-type = "draft-mtp";
           spec-draft-n-max = 2;
+        };
+      };
+    };
+
+    "muse-glimmer-1.5" = {
+      targetHost = "yitaishi";
+      # Meta Muse Glimmer 1.5 (30B dense, released 2026-12-18), uncensored
+      # synthetic0x Heretic build. Q4_K_M is 15.77 GiB, so it fits the 24 GiB
+      # card at 64K with text-only (--no-mmproj); no DFlash-2 until the open
+      # Vulkan correctness issues settle. Meta's official weights are
+      # safety-aligned and are deliberately not used. Tool calling needs the
+      # b13685 llama.cpp package override.
+      tools = true;
+      reasoning = true;
+      reasoningEffort = "high";
+      reasoningEfforts = [
+        "low"
+        "medium"
+        "high"
+        "xhigh"
+      ];
+      contextLength = 65536;
+      sampler = qwenSampler // {
+        topK = 64;
+      };
+      llamaCpp = {
+        hfRepo = "synthetic0x/Muse-Glimmer-1.5-30B-Heretic-GGUF";
+        quant = "Q4_K_M";
+        trialQuants = [ "IQ4_XS" ];
+        # Most-adopted llama.cpp packaging; independent Report 013 flags benign
+        # loops/overruns and higher PPL, so trial-only.
+        trialAlts.atomicchat = {
+          hfRepo = "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF";
+          quant = "IQ4_XS";
+        };
+        # Newest publisher build (2026-12-24); self-reported metrics only.
+        trialAlts.xylolabs = {
+          hfRepo = "Xylolabs/Muse-Glimmer-1.5-30B-Uncensored-GGUF";
+          quant = "Q4_K_M";
         };
       };
     };
@@ -232,7 +279,8 @@ let
       cfgScale = "4.5";
       samplingMethod = "euler";
       prediction = "v";
-      promptPrefix = "masterpiece, best quality, newest, absurdres, highres, safe,";
+      # Uncensored model and prompt; no safety term in the prefix or negative.
+      promptPrefix = "masterpiece, best quality, newest, absurdres, highres,";
       negativePrompt = "worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, mammal, anthro, furry, ambiguous form, feral, semi-anthro";
       files = {
         # Full checkpoint (UNet + CLIP-L/G): the community GGUF conversions

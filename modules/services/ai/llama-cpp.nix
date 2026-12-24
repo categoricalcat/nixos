@@ -18,20 +18,13 @@ let
   ai = import ./models.nix { inherit lib; };
   localModels = ai.modelsForHost config.networking.hostName;
 
-  # Explicitly disable the unused GPU backend so hosts with global
-  # `nixpkgs.config.rocmSupport = true` (yitaishi) share the cached Vulkan-only
-  # derivation rather than compiling both HIP and Vulkan backends.
-  package =
-    if cfg.backend == "vulkan" then
-      pkgs.llama-cpp.override {
-        vulkanSupport = true;
-        rocmSupport = false;
-      }
-    else
-      pkgs.llama-cpp.override {
-        rocmSupport = true;
-        vulkanSupport = false;
-      };
+  # b13685 override lives in the llama.cpp package; `backend` keeps the unused
+  # GPU backend disabled so hosts with global `rocmSupport = true` (yitaishi)
+  # share the cached Vulkan-only derivation instead of compiling HIP too.
+  package = pkgs.callPackage ../../../packages/llama-cpp {
+    inherit (cfg) backend;
+    sources = pkgs.callPackage ../../../nix/sources.nix { };
+  };
 
   modelPresets =
     trial: name: m:
@@ -110,6 +103,41 @@ let
     );
   presetsFile = presetsFor cfg.enableTrialPresets;
 
+  reposFor =
+    trial:
+    lib.unique (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          _: m:
+          [ m.llamaCpp.hfRepo ]
+          ++ lib.optionals trial (lib.mapAttrsToList (_: alt: alt.hfRepo) (m.llamaCpp.trialAlts or { }))
+        ) localModels
+      )
+    );
+
+  # Prune unused Hugging Face model caches for this host's active presets.
+  # Dry run by default; `--delete` removes unused entries and restarts the router.
+  cachePruneFor =
+    trial:
+    let
+      reposFile = pkgs.writeText "llama-cache-prune-repos" (
+        lib.concatStringsSep "\n" (reposFor trial) + "\n"
+      );
+    in
+    pkgs.writeShellApplication {
+      name = "llama-cache-prune";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.systemd
+      ];
+      text = ''
+        export LLAMA_CACHE_REPOS_FILE=${reposFile}
+        ${builtins.readFile ../../../nix/scripts/llama-cache-prune.sh}
+      '';
+    };
+  cachePrune = cachePruneFor cfg.enableTrialPresets;
+
   tailscaleDeps = lib.optional (
     config.services.tailscale.enable
     && lib.any (addr: addr != "127.0.0.1" && addr != "::1") cfg.listenAddresses
@@ -170,9 +198,13 @@ in
     # Registers the RADV ICD under /run/opengl-driver so llama-server finds
     # the Vulkan driver without VK_DRIVER_FILES hacks.
     hardware.graphics.enable = true;
-    system.build.llamaCpp = package;
-    # A function so the presets check renders both trial settings from one host evaluation.
-    system.build.llamaCppPresetsFor = presetsFor;
+    environment.systemPackages = [ cachePrune ];
+    system.build = {
+      llamaCpp = package;
+      # Functions so checks render both trial settings from one host evaluation.
+      llamaCppPresetsFor = presetsFor;
+      llamaCppCachePruneFor = cachePruneFor;
+    };
 
     networking.firewall.extraInputRules = lib.mkIf (cfg.allowedClients != [ ]) ''
       iifname "${addresses.network.vpn.interface}" ip saddr { ${lib.concatStringsSep ", " cfg.allowedClients} } tcp dport ${toString addresses.services.llama-cpp.port} accept comment "allow llama-cpp clients over tailscale"

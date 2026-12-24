@@ -91,7 +91,7 @@ The implementation plan was retired on owner instruction. Rendered output, exter
 
 ## Limitations and Trust Boundaries
 
-- **Preselected runtime defaults**: [OpenCode](../../users/programs/opencode.nix) defaults to `local/qwen3.5-9b` globally and for `build` and `plan`. An explicit session selection takes precedence. Check the selected model before sending context; cloud use still requires per-task consent.
+- **Preselected runtime defaults**: [OpenCode](../../users/programs/opencode.nix) defaults to `local/qwen3.5-9b` globally and for `build` and `plan`. All local registry models are uncensored builds; the explicit-choice DeepSeek cloud route remains censored. An explicit session selection takes precedence. Check the selected model before sending context; cloud use still requires per-task consent.
 - **Bare checkouts**: Opening a clone on an unmanaged host without Home Manager or an explicit `handoff.ts` wrapper does not auto-load rules.
 - **Hosted / remote contexts**: Hosted Cloud Agents do not read local `~/.cursor/skills/` or `~/.agents/skills/` without explicit account sync; fresh subagents do not inherit parent-loaded skills.
 - **MCP availability and cache retention**: Firecrawl MCP ([`users/home/mcp.nix`](../../users/home/mcp.nix)) is local to `yifuwuqi`. Passing `maxAge: 0` controls freshness, not retention in the local SQLite cache ([`packages/firecrawl-mcp/cache.ts`](../../packages/firecrawl-mcp/cache.ts)).

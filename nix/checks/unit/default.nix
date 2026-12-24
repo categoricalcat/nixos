@@ -92,6 +92,22 @@ let
           "xhigh"
         ];
       };
+      testOpencodeMuseContext = {
+        expr = opencodeYitaishi."muse-glimmer-1.5".limit;
+        expected = {
+          context = 65536;
+          output = 32768;
+        };
+      };
+      testOpencodeMuseEfforts = {
+        expr = opencode.providers.yitaishi.models."muse-glimmer-1.5".capabilities.reasoning.effort;
+        expected = [
+          "low"
+          "medium"
+          "high"
+          "xhigh"
+        ];
+      };
       testImageWidth = {
         expr = (aiModels.imageModelsForHost "yitaishi").noobai.width;
         expected = 832;
