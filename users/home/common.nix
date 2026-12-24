@@ -72,7 +72,7 @@ in
           lib.optionalAttrs (builtins.pathExists "${src}/flake.nix") (
             (import "${src}/flake.nix").nixConfig or { }
           )
-        ) (lib.attrValues (removeAttrs inputs [ "self" ]));
+        ) (lib.attrValues (lib.filterAttrs (_: v: v ? outputs) (removeAttrs inputs [ "self" ])));
         # The nxd-agent wrapper runs this flake; it is not a flake input.
         # Other wrapper flakes currently have no nixConfig.
         unpinnedWrapperNixConfigs = [

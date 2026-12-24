@@ -4,13 +4,13 @@
   addresses,
   allAddresses,
   config,
+  inputs,
   lib,
   pkgs,
   systemdHardening,
   ...
 }:
 let
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
   inherit (config.yi.services.arr) mediaDir;
 in
 {
@@ -122,12 +122,12 @@ in
       };
 
       # Marinara supplies the prompt set; the Nix per-model presets keep
-      # their sampler/context tuning on top. Pinned with the nvfetcher sources.
+      # their sampler/context tuning on top. Pinned via flake.lock.
       sillytavern = {
         enable = true;
         presetBase = {
-          file = "${sources.sillytavern-settings.src}/Marinara's Essentials/Preset/Marinara's Spaghetti Recipe.json";
-          bias.file = "${sources.sillytavern-settings.src}/Marinara's Essentials/Logit Bias/Marinara's Logit Bias.json";
+          file = "${inputs.sillytavern-settings}/Marinara's Essentials/Preset/Marinara's Spaghetti Recipe.json";
+          bias.file = "${inputs.sillytavern-settings}/Marinara's Essentials/Logit Bias/Marinara's Logit Bias.json";
         };
       };
     };

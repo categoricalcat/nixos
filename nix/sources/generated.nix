@@ -256,18 +256,6 @@
       sha256 = "sha256-N42KQjiHYU7aDVej7BsuKMTZJ7tF40yGQE2wM8h4FBk=";
     };
   };
-  sillytavern-settings = {
-    pname = "sillytavern-settings";
-    version = "aefab4a9cc1194900b74df2ec802926c248465fc";
-    src = fetchFromGitHub {
-      owner = "SpicyMarinara";
-      repo = "SillyTavern-Settings";
-      rev = "aefab4a9cc1194900b74df2ec802926c248465fc";
-      fetchSubmodules = false;
-      sha256 = "sha256-w3Hj4zWclpSQOenAo6th7BkewzZdHD17cxhQ5G734Ek=";
-    };
-    date = "2026-01-29";
-  };
   slskd = {
     pname = "slskd";
     version = "latest";

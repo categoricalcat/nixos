@@ -7,8 +7,9 @@
 }:
 
 let
-  # `self` in the registry would tie every host closure to each repo commit.
-  flakes = removeAttrs inputs [ "self" ];
+  # `self` in the registry would tie every host closure to each repo commit,
+  # and `flake = false` source inputs are not flakes to mirror onto every host.
+  flakes = lib.filterAttrs (_: v: v ? outputs) (removeAttrs inputs [ "self" ]);
   launchers =
     (import ../packages/wrappers.nix {
       inherit pkgs inputs;

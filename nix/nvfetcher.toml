@@ -15,10 +15,6 @@ src.github = "ldrolez/free-midi-chords"
 src.prefix = "v0."
 fetch.url = "https://github.com/ldrolez/free-midi-chords/releases/download/v0.$ver/free-midi-chords-$ver.zip"
 
-[faudio]
-src.github = "Kron4ek/FAudio-Builds"
-fetch.url = "https://github.com/Kron4ek/FAudio-Builds/releases/download/$ver/faudio-$ver.tar.xz"
-
 [rustortion-standalone]
 src.github = "OpenSauce/rustortion"
 src.prefix = "v"
@@ -35,11 +31,6 @@ fetch.url = "https://github.com/OpenSauce/rustortion/releases/download/v$ver/Rus
 src.git = "https://github.com/robbert-vdh/yabridge.git"
 src.branch = "master"
 fetch.github = "robbert-vdh/yabridge"
-
-[sillytavern-settings]
-src.git = "https://github.com/SpicyMarinara/SillyTavern-Settings.git"
-src.branch = "main"
-fetch.github = "SpicyMarinara/SillyTavern-Settings"
 
 # --- PyPI packages ------------------------------------------------------------
 
@@ -70,6 +61,11 @@ src.cmd = "range=$(curl -fsSL https://registry.npmjs.org/@types/node/latest | jq
 fetch.url = "https://registry.npmjs.org/undici-types/-/undici-types-$ver.tgz"
 
 # --- Static / TOFU archives ---------------------------------------------------
+
+# Archived upstream repo (last release 20.07); avoid polling GitHub Releases.
+[faudio]
+src.manual = "20.07"
+fetch.url = "https://github.com/Kron4ek/FAudio-Builds/releases/download/$ver/faudio-$ver.tar.xz"
 
 [amp-locker]
 src.manual = "1.6.0"

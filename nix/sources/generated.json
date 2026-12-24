@@ -459,27 +459,6 @@
         },
         "version": "0.3.1"
     },
-    "sillytavern-settings": {
-        "cargoLock": null,
-        "date": "2026-01-29",
-        "extract": null,
-        "name": "sillytavern-settings",
-        "passthru": null,
-        "pinned": false,
-        "src": {
-            "deepClone": false,
-            "fetchSubmodules": false,
-            "leaveDotGit": false,
-            "name": null,
-            "owner": "SpicyMarinara",
-            "repo": "SillyTavern-Settings",
-            "rev": "aefab4a9cc1194900b74df2ec802926c248465fc",
-            "sha256": "sha256-w3Hj4zWclpSQOenAo6th7BkewzZdHD17cxhQ5G734Ek=",
-            "sparseCheckout": [],
-            "type": "github"
-        },
-        "version": "aefab4a9cc1194900b74df2ec802926c248465fc"
-    },
     "slskd": {
         "cargoLock": null,
         "date": null,

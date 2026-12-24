@@ -871,6 +871,7 @@
         "noctalia": "noctalia",
         "noctalia-plugins": "noctalia-plugins",
         "seenix": "seenix",
+        "sillytavern-settings": "sillytavern-settings",
         "smithay-spicy": "smithay-spicy",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
@@ -917,6 +918,23 @@
         "owner": "fzakaria",
         "ref": "main",
         "repo": "seenix",
+        "type": "github"
+      }
+    },
+    "sillytavern-settings": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1769685006,
+        "narHash": "sha256-w3Hj4zWclpSQOenAo6th7BkewzZdHD17cxhQ5G734Ek=",
+        "owner": "SpicyMarinara",
+        "repo": "SillyTavern-Settings",
+        "rev": "aefab4a9cc1194900b74df2ec802926c248465fc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SpicyMarinara",
+        "ref": "main",
+        "repo": "SillyTavern-Settings",
         "type": "github"
       }
     },

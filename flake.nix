@@ -142,5 +142,10 @@
       url = "github:losnoco/smithay/spicy-master";
       flake = false;
     };
+
+    sillytavern-settings = {
+      url = "github:SpicyMarinara/SillyTavern-Settings/main";
+      flake = false;
+    };
   };
 }
