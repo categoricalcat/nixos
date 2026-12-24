@@ -152,11 +152,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798090090,
-        "narHash": "sha256-ji/Lk1y0JLOlCnaLotwSqFl3OH9D2pAq7MgCddf8H80=",
+        "lastModified": 1798123634,
+        "narHash": "sha256-pwGv5x0iNpzBtiSu5gMcRp6Jgd41gxgWJr7k7U3AZx0=",
         "owner": "AvengeMedia",
         "repo": "DankMaterialShell",
-        "rev": "9d24443e62758617403b4727eee083f7a27af404",
+        "rev": "2b510ccd3a8e29f3707a7a99a4909526aafe1d9f",
         "type": "github"
       },
       "original": {
@@ -512,11 +512,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798114965,
-        "narHash": "sha256-eAjA4A0XVn/oatwZmQ5KxBnj4ilv/Nu3rODgQooyIGc=",
+        "lastModified": 1798124261,
+        "narHash": "sha256-DnNHYRf1ZIK6mq1YT+3QI2KCptXFv7MrjBzLsX5uQYM=",
         "owner": "ggml-org",
         "repo": "llama.cpp",
-        "rev": "3eb48dc7ea7bfedc76724ce88c37ac02825f268d",
+        "rev": "7c3a2127f64eb579177cd73ac1a3d83f01a1d545",
         "type": "github"
       },
       "original": {
@@ -1131,11 +1131,11 @@
         "xdg-desktop-portal-umbriel": "xdg-desktop-portal-umbriel"
       },
       "locked": {
-        "lastModified": 1798109701,
-        "narHash": "sha256-CyWCJlcW84PcWrUucxGfu42C7jL3lBmsDVNhupLHt3k=",
+        "lastModified": 1798122115,
+        "narHash": "sha256-oO2RiwyK1muXVPQmCJqyoD4yxrKELsd4J7u6YWAoe/8=",
         "owner": "noctalia-dev",
         "repo": "umbriel",
-        "rev": "61ecea07c795a75870e536cbb715995258ac5ca7",
+        "rev": "95e0edf9308f7ed136151b5f2dfe92695e790b9b",
         "type": "github"
       },
       "original": {
