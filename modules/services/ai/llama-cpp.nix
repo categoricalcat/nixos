@@ -7,6 +7,7 @@
 # its swap resident.
 {
   config,
+  inputs,
   lib,
   pkgs,
   addresses,
@@ -18,12 +19,9 @@ let
   ai = import ./models.nix { inherit lib; };
   localModels = ai.modelsForHost config.networking.hostName;
 
-  # b13685 override lives in the llama.cpp package; `backend` keeps the unused
-  # GPU backend disabled so hosts with global `rocmSupport = true` (yitaishi)
-  # share the cached Vulkan-only derivation instead of compiling HIP too.
   package = pkgs.callPackage ../../../packages/llama-cpp {
     inherit (cfg) backend;
-    sources = pkgs.callPackage ../../../nix/sources.nix { };
+    upstream = inputs.llama-cpp;
   };
 
   modelPresets =

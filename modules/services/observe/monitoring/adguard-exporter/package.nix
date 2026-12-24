@@ -6,16 +6,16 @@
 
 buildGoModule {
   pname = "adguard-exporter";
-  version = "1.3.0-unstable-2026-12-19";
+  version = "1.3.0-unstable-2026-12-23";
 
   src = fetchFromGitHub {
     owner = "znand-dev";
     repo = "adguardexporter";
-    rev = "dae058ed632d65b8adcc6d5abc7fe1ead721b8d7";
-    hash = "sha256-Cq2AlgRxDmGb/mDbCuZ372O1YsKFXk03wFWvY19PePs=";
+    rev = "5b0b3f3c8e455d6d5901c53edebac6676c606415";
+    hash = "sha256-p6zfRAx4VdKbH+rqZnd7+RrDo0orNJqJC7D+UV7avWQ=";
   };
 
-  vendorHash = "sha256-js6xO/Sv42saeq2W7MWt7q0As6BvjglgothrT/Fv47E=";
+  vendorHash = "sha256-DYoGWB7b705YPyZjnujwheGt7KybC04rB+DgeVBTYtU=";
 
   strictDeps = true;
 

@@ -11,7 +11,7 @@
     version = "1.6.0";
     src = fetchurl {
       url = "https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/AmpLockerLinux.zip";
-      sha256 = "sha256-DgzZZ4X/3eWdPAHVEUvcm4H3J+zurZF0xgdPi3Lh18w=";
+      sha256 = "sha256-YwFomxfqNkuggdGcItTYh7CHRTkMV0nEyvTg17//lUE=";
     };
   };
   cloudflared = {
@@ -54,8 +54,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:5e47d1a719148fca8e4f4d81e54e8833ebf08fb6ceca078e8c8f1c6ec125f1f3";
-      sha256 = "sha256-bD7xrdxj80wL1WmvW0XH+/ghLHed3Xdq8N9XtMawtYg=";
+      imageDigest = "sha256:5ea949a60c33ac44b646cb620c8a28ba8a24262b2afc86abce5c81cbe81bce1c";
+      sha256 = "sha256-pSGjw3sthGkK8MJFY3i36PWr4e+hBdjP6O3y/AGPO4g=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -133,8 +133,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468";
-      sha256 = "sha256-+iUaVK01UxB9fZ6M0ei2eeOEjkNdxI6mMAxBF2LH570=";
+      imageDigest = "sha256:d050761dc637462336d2eaf1e3e1b3edbe14f6c7c027236e9fa6d4d68d882591";
+      sha256 = "sha256-k7L27g/y1GDEPmkEZZMk7yFzNH2Im+VxsvPH5yUWG6I=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -148,61 +148,6 @@
       sha256 = "sha256-vgC71kM36hsD/89kfO0awc3ZqdyzqoM8TTYB0Jg2sv8=";
       finalImageTag = "latest";
       arch = "amd64";
-    };
-  };
-  llama-cpp = {
-    pname = "llama-cpp";
-    version = "b13685";
-    src = fetchFromGitHub {
-      owner = "ggml-org";
-      repo = "llama.cpp";
-      rev = "b13685";
-      fetchSubmodules = false;
-      sha256 = "sha256-YjQA8P0Lgvav4VGdQ21yCz5LUCIxKDJd8Xw0TYgCPN4=";
-    };
-  };
-  llama-cpp-glslang = {
-    pname = "llama-cpp-glslang";
-    version = "e1b562a8bed273a02f30b59b66a5d499793cede5";
-    src = fetchFromGitHub {
-      owner = "KhronosGroup";
-      repo = "glslang";
-      rev = "e1b562a8bed273a02f30b59b66a5d499793cede5";
-      fetchSubmodules = false;
-      sha256 = "sha256-Dg51nelPWj19Ug1Eo2NFerDoSxEB0mo8VWsRWkNgcn8=";
-    };
-  };
-  llama-cpp-shaderc = {
-    pname = "llama-cpp-shaderc";
-    version = "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc";
-    src = fetchFromGitHub {
-      owner = "google";
-      repo = "shaderc";
-      rev = "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc";
-      fetchSubmodules = false;
-      sha256 = "sha256-T9+bpLgBQc3XmyMKL3l2Us6ZJ2d7LZJL/FpSCgA3OfE=";
-    };
-  };
-  llama-cpp-spirv-headers = {
-    pname = "llama-cpp-spirv-headers";
-    version = "04fd3caa1e8267e4d95c806cad901181728e1006";
-    src = fetchFromGitHub {
-      owner = "KhronosGroup";
-      repo = "SPIRV-Headers";
-      rev = "04fd3caa1e8267e4d95c806cad901181728e1006";
-      fetchSubmodules = false;
-      sha256 = "sha256-RFOwYoGsiGKwUWQqhq2cruLM5oZZPALShn2cR7aUwGw=";
-    };
-  };
-  llama-cpp-spirv-tools = {
-    pname = "llama-cpp-spirv-tools";
-    version = "ef96ed763b43b59b33b31b362f09a02b729fa1c9";
-    src = fetchFromGitHub {
-      owner = "KhronosGroup";
-      repo = "SPIRV-Tools";
-      rev = "ef96ed763b43b59b33b31b362f09a02b729fa1c9";
-      fetchSubmodules = false;
-      sha256 = "sha256-EYMtZe3gcskWKgJ1VTS89poc/RyuzmcnJiOys5qfrwU=";
     };
   };
   mt-power-drum-kit = {
@@ -267,8 +212,8 @@
     version = "8-alpine";
     src = dockerTools.pullImage {
       imageName = "valkey/valkey";
-      imageDigest = "sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f";
-      sha256 = "sha256-qQK/BJRiCnm+yPYsrDfG+aR8/nOkmDX0qKCR7AO4Cog=";
+      imageDigest = "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1";
+      sha256 = "sha256-nyIOhh3yXWZ9QWKMIoSBi0IsaTR0OWYIids5UMsHKe4=";
       finalImageTag = "8-alpine";
       arch = "amd64";
     };
@@ -310,18 +255,6 @@
       url = "https://github.com/OpenSauce/rustortion/releases/download/v0.3.1/rustortion-standalone-x86_64-unknown-linux-gnu.tar.xz";
       sha256 = "sha256-N42KQjiHYU7aDVej7BsuKMTZJ7tF40yGQE2wM8h4FBk=";
     };
-  };
-  seenix = {
-    pname = "seenix";
-    version = "1246264c8a47d3563fc8965657e2f0c3b234ab22";
-    src = fetchFromGitHub {
-      owner = "fzakaria";
-      repo = "seenix";
-      rev = "1246264c8a47d3563fc8965657e2f0c3b234ab22";
-      fetchSubmodules = false;
-      sha256 = "sha256-hFiq63vsrPqnAkocniGWP92MLDqrTyntH/5nTj4oE+U=";
-    };
-    date = "2026-09-15";
   };
   sillytavern-settings = {
     pname = "sillytavern-settings";

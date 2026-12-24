@@ -1,5 +1,6 @@
 {
   self,
+  inputs,
   lib,
   ...
 }:
@@ -58,11 +59,15 @@
                 pkgs.python3
               ];
               server = lib.getExe' yifuwuqi.config.system.build.llamaCpp "llama-server";
+              sourceRev = inputs.llama-cpp.shortRev;
             }
             ''
               export HOME="$TMPDIR" LLAMA_CACHE="$TMPDIR"
               python - <<'PY'
               import configparser, json, os, struct, subprocess
+
+              version = subprocess.check_output([os.environ["server"], "--version"], stderr=subprocess.STDOUT, text=True)
+              assert f"commit {os.environ['sourceRev']})" in version, version
 
               def query(path, cache=None):
                   suffix = "" if cache is None else "-" + os.path.basename(cache)

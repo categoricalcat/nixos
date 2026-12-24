@@ -32,28 +32,11 @@ writeShellApplication {
   text = builtins.readFile ./update-hashes.sh;
 
   derivationArgs = {
-    postCheck = ''
-      "$target" --help >/dev/null
-
-      rc=0
-      "$target" --bogus-flag 2>/dev/null || rc=$?
-      [ "$rc" -eq 2 ]
-
-      fixture="$TMPDIR/fixture"
-      mkdir -p "$fixture/nix"
-      touch "$fixture/flake.nix"
-      cp ${../../nix/nvfetcher.toml} "$fixture/nix/nvfetcher.toml"
-
-      list_out=$(PATH="${lib.makeBinPath [ nix ]}:$PATH" HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/nix" "$target" --list --repo "$fixture")
-      ${lib.getExe gnugrep} -q '^unitypy ' <<<"$list_out"
-      ${lib.getExe gnugrep} -q '^amp-locker .*\[static\]$' <<<"$list_out"
-      ${lib.getExe gnugrep} -q '^amplitube .*\[static\]$' <<<"$list_out"
-      ${lib.getExe gnugrep} -q '^noobai-models ' <<<"$list_out"
-
-      rc=0
-      PATH="${lib.makeBinPath [ nix ]}:$PATH" HOME="$TMPDIR" NIX_STATE_DIR="$TMPDIR/nix" "$target" --repo "$fixture" soularr unknown-target 2>/dev/null || rc=$?
-      [ "$rc" -eq 2 ]
-    '';
+    nativeBuildInputs = [
+      gnugrep
+      nix
+    ];
+    postCheck = ''bash ${./check.sh} "$target" ${../../nix/nvfetcher.toml}'';
   };
 
   meta = {

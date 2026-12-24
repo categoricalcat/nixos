@@ -11,7 +11,7 @@ let
   flakes = removeAttrs inputs [ "self" ];
   launchers =
     (import ../packages/wrappers.nix {
-      inherit pkgs;
+      inherit pkgs inputs;
       antigravityCli = pkgs.antigravity-cli;
     }).launchers
       { nix = config.nix.package; };

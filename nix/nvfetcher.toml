@@ -101,37 +101,6 @@ fetch.url = "http://hog.ee.columbia.edu/craffel/lmd/clean_midi.tar.gz"
 src.cmd = "curl -fsSL https://pkgs.fluxer.com/desktop/stable/linux/x64/latest | jq -er .version"
 fetch.url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/$ver/appimage"
 
-[seenix]
-src.git = "https://github.com/fzakaria/seenix.git"
-src.branch = "main"
-fetch.github = "fzakaria/seenix"
-
-# --- llama.cpp and its bundled Shaderc build deps -----------------------------
-# Stable v1.2.0 (2026-12-16) predates Muse Glimmer 1.5; track the latest
-# pre-release build tag (b13685, 2026-12-24) until a stable release includes
-# the 1.5 tool parser and KV fixes. Shaderc/glslang/SPIRV revisions are the
-# exact commits in b13685's ggml/src/ggml-vulkan/cmake/shaderc/sources.json.
-[llama-cpp]
-src.github_tag = "ggml-org/llama.cpp"
-src.include_regex = "^b[0-9]+$"
-fetch.github = "ggml-org/llama.cpp"
-
-[llama-cpp-shaderc]
-src.manual = "b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc"
-fetch.github = "google/shaderc"
-
-[llama-cpp-glslang]
-src.manual = "e1b562a8bed273a02f30b59b66a5d499793cede5"
-fetch.github = "KhronosGroup/glslang"
-
-[llama-cpp-spirv-tools]
-src.manual = "ef96ed763b43b59b33b31b362f09a02b729fa1c9"
-fetch.github = "KhronosGroup/SPIRV-Tools"
-
-[llama-cpp-spirv-headers]
-src.manual = "04fd3caa1e8267e4d95c806cad901181728e1006"
-fetch.github = "KhronosGroup/SPIRV-Headers"
-
 # --- Container images ---------------------------------------------------------
 # fetch.force refreshes digest-only moves of a floating tag.
 

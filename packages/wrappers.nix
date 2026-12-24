@@ -1,4 +1,8 @@
-{ pkgs, antigravityCli }:
+{
+  pkgs,
+  inputs,
+  antigravityCli,
+}:
 let
   # Devshell PATH and flake packages. Launchers stay out: they re-enter `nxd`
   # and would shadow these inside the shell. Every `nxd-*` tool gets a launcher.
@@ -33,7 +37,9 @@ let
       builtins.readFile ../nix/scripts/nxd-commit-diff.sh
     );
 
-    seenix = pkgs.callPackage ./seenix { };
+    seenix = pkgs.callPackage ./seenix {
+      site = inputs.seenix.packages.${pkgs.stdenv.hostPlatform.system}.site;
+    };
   };
 in
 {

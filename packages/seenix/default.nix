@@ -1,17 +1,14 @@
 {
-  callPackage,
   coreutils,
   hostname,
   lib,
   nix,
   python3,
+  site,
   ty,
   writeShellApplication,
 }:
 
-let
-  sources = callPackage ../../nix/sources.nix { };
-in
 writeShellApplication {
   name = "seenix";
   runtimeInputs = [
@@ -23,13 +20,15 @@ writeShellApplication {
   # Deliberate eval-time store copy: the server script is a runtime asset.
   runtimeEnv = {
     SEENIX_SERVE_PY = "${./serve.py}";
-    SEENIX_REV = sources.seenix.version;
+    SEENIX_SITE = "${site}";
   };
   text = builtins.readFile ./seenix.sh;
   # postCheck keeps the wrapper's shellcheck. ty sees the stdlib interpreter.
   derivationArgs = {
     nativeBuildInputs = [ ty ];
     postCheck = ''
+      test -f ${site}/index.html
+      test -f ${site}/js.*/app.js
       ${lib.getExe ty} check --python ${lib.getExe python3} ${./serve.py}
     '';
   };

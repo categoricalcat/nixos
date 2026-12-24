@@ -6,6 +6,7 @@ usage() {
 Usage: update-hashes [options] [targets...]
 
 Concurrently update pinned upstream sources and hashes across this NixOS flake.
+Progress and elapsed times go to stderr. Results appear as jobs finish.
 
 Options:
   --flake            Run `nix flake update` first
@@ -13,7 +14,7 @@ Options:
   --include-static   Also refresh vendor CDN / static archives
   --list             List all declarative targets and exit
   --repo <path>      Path to flake root (default: auto-detect)
-  -v, --verbose      Show full logs for every job
+  -v, --verbose      Stream job logs with target labels to stderr
   -h, --help         Show this help text
 EOF
 }
@@ -193,6 +194,10 @@ while (($# > 0)); do
   shift
 done
 
+start=$SECONDS
+if ((! list_only)); then
+  echo "[start] setup" >&2
+fi
 repo=$(find_repo_root "$repo_arg")
 cd "$repo"
 
@@ -274,16 +279,92 @@ else
   fi
 fi
 
-if ((run_flake)); then
-  echo "Running nix flake update..."
-  nix flake update
-fi
-
+printf '[time] setup %ss\n' "$((SECONDS - start))" >&2
 tmpdir=$(mktemp -d)
-declare -a pids=() names=() logs=()
+declare -A jobs=() started=()
+timer=""
+failed=0
 
-trap 'rm -rf "$tmpdir"' EXIT
-trap 'if ((${#pids[@]} > 0)); then kill "${pids[@]}" 2>/dev/null || true; fi; exit 130' INT TERM
+stop_timer() {
+  if [[ -n "$timer" ]]; then
+    # A completed job can win before the timer has exec'd sleep and reset TERM.
+    kill -KILL "$timer" 2>/dev/null || true
+    wait "$timer" 2>/dev/null || true
+    timer=""
+  fi
+}
+
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+  local pid
+  trap '' INT TERM
+  stop_timer
+  for pid in "${!jobs[@]}"; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait
+  rm -rf "$tmpdir"
+  printf '[time] total %ss (exit %s)\n' "$((SECONDS - start))" "$1" >&2
+}
+
+trap 'cleanup "$?"' EXIT
+trap 'exit 130' INT TERM
+
+launch() {
+  local name="$1"
+  shift
+  printf '[start] %s\n' "$name" >&2
+  # Give each job a process group so cancellation also reaches its children.
+  set -m
+  (
+    set +m
+    if ((verbose)); then
+      "$@" 2>&1 | awk -v job="$name" '{ print "[" job "] " $0; fflush() }' >&2
+    elif [[ "$name" == flake ]]; then
+      "$@"
+    else
+      "$@" >"$tmpdir/$name.log" 2>&1
+    fi
+  ) &
+  jobs[$!]=$name
+  started[$!]=$SECONDS
+  set +m
+}
+
+wait_for_jobs() {
+  local pid name rc
+  while ((${#jobs[@]})); do
+    sleep 30 &
+    timer=$!
+    rc=0
+    wait -n -p pid "${!jobs[@]}" "$timer" || rc=$?
+    if [[ "$pid" == "$timer" ]]; then
+      timer=""
+      printf '[running] %s (%ss elapsed)\n' "${jobs[*]}" "$((SECONDS - start))" >&2
+      continue
+    fi
+    stop_timer
+    name=${jobs[$pid]}
+    printf '[time] %s %ss (exit %s)\n' "$name" "$((SECONDS - started[$pid]))" "$rc" >&2
+    unset 'jobs[$pid]' 'started[$pid]'
+    if [[ "$name" == flake ]]; then
+      return "$rc"
+    fi
+    if ((rc)); then
+      failed=1
+      echo "=== [error] $name ===" >&2
+      ((verbose)) || tail -n 30 "$tmpdir/$name.log" >&2
+    else
+      echo "[ok] $name"
+      ((verbose)) || summarize_ok "$name" "$tmpdir/$name.log"
+    fi
+  done
+}
+
+if ((run_flake)); then
+  launch flake nix flake update
+  wait_for_jobs
+fi
 
 if [[ -z "${GITHUB_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
   GITHUB_TOKEN=$(gh auth token 2>/dev/null || true)
@@ -298,16 +379,6 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
   )
   nv_key_args=(-k "$keyfile")
 fi
-
-launch() {
-  local name="$1"
-  shift
-  local log="$tmpdir/${#pids[@]}.log"
-  names+=("$name")
-  logs+=("$log")
-  ("$@" >"$log" 2>&1) &
-  pids+=("$!")
-}
 
 selected_nv=()
 force_nv=()
@@ -382,32 +453,5 @@ if [[ -n "${selected["noobai-models"]:-}" ]]; then
   launch "noobai-models" update_hf_lfs
 fi
 
-ok_indices=()
-err_indices=()
-for i in "${!pids[@]}"; do
-  if wait "${pids[$i]}"; then
-    ok_indices+=("$i")
-  else
-    err_indices+=("$i")
-  fi
-done
-
-for i in "${ok_indices[@]}"; do
-  echo "[ok] ${names[$i]}"
-  if ((verbose)); then
-    cat "${logs[$i]}"
-  else
-    summarize_ok "${names[$i]}" "${logs[$i]}"
-  fi
-done
-
-for i in "${err_indices[@]}"; do
-  echo "=== [error] ${names[$i]} ===" >&2
-  if ((verbose)); then
-    cat "${logs[$i]}" >&2
-  else
-    tail -n 30 "${logs[$i]}" >&2
-  fi
-done
-
-exit $((${#err_indices[@]} > 0 ? 1 : 0))
+wait_for_jobs
+exit "$failed"

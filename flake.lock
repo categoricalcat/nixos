@@ -152,11 +152,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798073267,
-        "narHash": "sha256-uQd6wX0zWYUvC7uFkUYAYaCH6YkyY2CoPxMkDRmXrws=",
+        "lastModified": 1798090090,
+        "narHash": "sha256-ji/Lk1y0JLOlCnaLotwSqFl3OH9D2pAq7MgCddf8H80=",
         "owner": "AvengeMedia",
         "repo": "DankMaterialShell",
-        "rev": "27f8c403a7e13238267a941cbebbb41aa3f5f00e",
+        "rev": "9d24443e62758617403b4727eee083f7a27af404",
         "type": "github"
       },
       "original": {
@@ -441,11 +441,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798047849,
-        "narHash": "sha256-2i31FPtlkkKcV4AMkHLDzn9FttfS43mB614vQ1CWMcY=",
+        "lastModified": 1798081427,
+        "narHash": "sha256-jG8yArUAT/y+3AZhlIkb5jQvKiLwk5zS7Osvq5U5FvY=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "ed41c13dd52700787c21d860c1a916e142d2bd44",
+        "rev": "46141248e1f027240150fe3c140c25ec66523efa",
         "type": "github"
       },
       "original": {
@@ -499,6 +499,30 @@
         "owner": "nix-community",
         "ref": "master",
         "repo": "lanzaboote",
+        "type": "github"
+      }
+    },
+    "llama-cpp": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798114965,
+        "narHash": "sha256-eAjA4A0XVn/oatwZmQ5KxBnj4ilv/Nu3rODgQooyIGc=",
+        "owner": "ggml-org",
+        "repo": "llama.cpp",
+        "rev": "3eb48dc7ea7bfedc76724ce88c37ac02825f268d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ggml-org",
+        "ref": "master",
+        "repo": "llama.cpp",
         "type": "github"
       }
     },
@@ -628,11 +652,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797957430,
-        "narHash": "sha256-mxEbvDM71YkPCQGufO6RPLfsL7vFPCm5AKk9u2aEMTM=",
+        "lastModified": 1798090153,
+        "narHash": "sha256-Wa4+ve8SIYgvjwkWizhZ7B68Cc9lyqrBnQV+hcZPfBY=",
         "owner": "niri-wm",
         "repo": "niri",
-        "rev": "c8c137d15ad550a5b955b6079d8cae53525df57a",
+        "rev": "7ad955d730e45ebe9eb1401e8101018522630cbb",
         "type": "github"
       },
       "original": {
@@ -835,6 +859,7 @@
         "home-manager": "home-manager_2",
         "impermanence": "impermanence",
         "lanzaboote": "lanzaboote",
+        "llama-cpp": "llama-cpp",
         "luciole": "luciole",
         "musnix": "musnix",
         "niri": "niri",
@@ -845,6 +870,7 @@
         "nixvim": "nixvim",
         "noctalia": "noctalia",
         "noctalia-plugins": "noctalia-plugins",
+        "seenix": "seenix",
         "smithay-spicy": "smithay-spicy",
         "sops-nix": "sops-nix",
         "stylix": "stylix",
@@ -870,6 +896,27 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "seenix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1789510618,
+        "narHash": "sha256-hFiq63vsrPqnAkocniGWP92MLDqrTyntH/5nTj4oE+U=",
+        "owner": "fzakaria",
+        "repo": "seenix",
+        "rev": "1246264c8a47d3563fc8965657e2f0c3b234ab22",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fzakaria",
+        "ref": "main",
+        "repo": "seenix",
         "type": "github"
       }
     },
@@ -1084,11 +1131,11 @@
         "xdg-desktop-portal-umbriel": "xdg-desktop-portal-umbriel"
       },
       "locked": {
-        "lastModified": 1797985316,
-        "narHash": "sha256-VNFhIosMEtl6HC85Cx6Tv5tXP0PuxiebYLVw5BBvmSk=",
+        "lastModified": 1798109701,
+        "narHash": "sha256-CyWCJlcW84PcWrUucxGfu42C7jL3lBmsDVNhupLHt3k=",
         "owner": "noctalia-dev",
         "repo": "umbriel",
-        "rev": "1a37972e1cef7e174cfb6ac561b09521b0f55502",
+        "rev": "61ecea07c795a75870e536cbb715995258ac5ca7",
         "type": "github"
       },
       "original": {

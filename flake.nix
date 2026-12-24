@@ -31,6 +31,17 @@
 
     flake-parts.url = "github:hercules-ci/flake-parts";
 
+    llama-cpp = {
+      url = "github:ggml-org/llama.cpp/master";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+
+    seenix = {
+      url = "github:fzakaria/seenix/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     deploy-rs = {
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";

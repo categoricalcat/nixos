@@ -46,7 +46,7 @@
       };
 
       wrappers = import ../packages/wrappers.nix {
-        inherit pkgs;
+        inherit pkgs inputs;
         antigravityCli = unfreePkgs.antigravity-cli;
       };
 

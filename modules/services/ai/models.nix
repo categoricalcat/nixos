@@ -210,7 +210,7 @@ let
       # card at 64K with text-only (--no-mmproj); no DFlash-2 until the open
       # Vulkan correctness issues settle. Meta's official weights are
       # safety-aligned and are deliberately not used. Tool calling needs the
-      # b13685 llama.cpp package override.
+      # llama.cpp parser from the upstream flake.
       tools = true;
       reasoning = true;
       reasoningEffort = "high";

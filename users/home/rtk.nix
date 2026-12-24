@@ -2,7 +2,7 @@
 # agent's hook and awareness text mirror what `rtk init -g` writes, sourced
 # from the packaged release so they track `pkgs.rtk`. OpenCode's plugin lives
 # next to the deny list it has to respect.
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   json = pkgs.formats.json { };
   awareness = "${pkgs.rtk.src}/hooks/rtk-awareness.md";
@@ -13,6 +13,24 @@ in
 
     file = {
       ".claude/RTK.md".source = awareness;
+      ".grok/RTK.md".source = awareness;
+
+      # Grok reads matcher groups here. Cursor's own hooks.json entries stay
+      # behind cursor_hook_entries and a non-symlink path.
+      ".grok/hooks/rtk.json".source = json.generate "grok-rtk-hooks.json" {
+        hooks.PreToolUse = [
+          {
+            matcher = "Bash";
+            hooks = [
+              {
+                type = "command";
+                command = "rtk hook claude";
+                timeout = 10;
+              }
+            ];
+          }
+        ];
+      };
 
       ".cursor/hooks.json".source = json.generate "cursor-hooks.json" {
         version = 1;
@@ -48,6 +66,16 @@ in
       };
       ".gemini/config/plugins/rtk/rules/AGENTS.md".source = awareness;
     };
+
+    # Grok refuses a symlinked ~/.cursor/hooks.json, while Home Manager links it.
+    activation.realizeCursorHooks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      hook="$HOME/.cursor/hooks.json"
+      if [ -L "$hook" ]; then
+        src="$(readlink -f "$hook")"
+        run rm -f "$hook"
+        run install -m 0644 "$src" "$hook"
+      fi
+    '';
   };
 
   programs.claude-code = {
