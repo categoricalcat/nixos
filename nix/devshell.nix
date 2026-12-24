@@ -144,6 +144,9 @@
             xdg.mime.enable = lib.mkForce false;
             programs = {
               home-manager.enable = lib.mkForce false;
+              # Devshells launch zsh; disabling fish prevents hm-session-vars.fish and
+              # /nonexistent-devshell-home fish config from leaking into devShells.
+              fish.enable = lib.mkForce false;
               zsh = {
                 # Resolve $HOME dynamically because $ZDOTDIR and devshell-gitconfig are read-only in /nix/store.
                 history.path = lib.mkForce "$HOME/.zsh_history";
@@ -162,12 +165,21 @@
         ];
       };
 
-      hmPackages = lib.filter (p: (lib.getName p) != "hm-session-vars.sh") hmShell.config.home.packages;
+      hmPackages = lib.filter (
+        p: !(lib.hasPrefix "hm-session-vars" (lib.getName p))
+      ) hmShell.config.home.packages;
 
       devZshCompletions = pkgs.buildEnv {
         name = "devshell-zsh-completions";
         paths = hmPackages ++ nixDevPkgs ++ [ pkgs.git ];
         pathsToLink = [ "/share/zsh" ];
+        ignoreCollisions = true;
+      };
+
+      devTerminfo = pkgs.buildEnv {
+        name = "devshell-terminfo";
+        paths = hmPackages;
+        pathsToLink = [ "/share/terminfo" ];
         ignoreCollisions = true;
       };
 
@@ -201,20 +213,26 @@
           hmShell.config.home.file.".gitconfig".text
       );
 
-      hmVars = hmShell.config.home.sessionVariables;
+      devHmVarExports = lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (name: val: "export ${name}=${lib.escapeShellArg (toString val)}") (
+          lib.filterAttrs (
+            name: val:
+            !(lib.elem name [
+              "TERMINFO"
+              "TERMINFO_DIRS"
+              "TMUX_TMPDIR"
+            ])
+            && !(lib.hasInfix hmShell.config.home.homeDirectory (toString val))
+          ) hmShell.config.home.sessionVariables
+        )
+      );
 
       mkShellEnvHook = targetHome: ''
         export RUST_SRC_PATH="${pkgs.rustPlatform.rustLibSrc}"
         export ZDOTDIR="${devZdotdir}"
-        export EDITOR="${hmVars.EDITOR}"
-        export VISUAL="${hmVars.VISUAL}"
-        export FZF_CTRL_R_COMMAND="${hmVars.FZF_CTRL_R_COMMAND}"
-        export FZF_DEFAULT_COMMAND="${hmVars.FZF_DEFAULT_COMMAND}"
-        export FZF_DEFAULT_OPTS="${hmVars.FZF_DEFAULT_OPTS}"
-        export MCFLY_INTERFACE_VIEW="${hmVars.MCFLY_INTERFACE_VIEW}"
-        export MCFLY_KEY_SCHEME="${hmVars.MCFLY_KEY_SCHEME}"
-        export LOCALE_ARCHIVE_2_27="${hmVars.LOCALE_ARCHIVE_2_27}"
-        export TERMINFO_DIRS="''${TERMINFO_DIRS:-/run/current-system/sw/share/terminfo}:${pkgs.kitty.terminfo}/share/terminfo"
+        ${devHmVarExports}
+        unset TERMINFO
+        export TERMINFO_DIRS="${devTerminfo}/share/terminfo:''${TERMINFO_DIRS:-/run/current-system/sw/share/terminfo}"
         # The dev CA is trusted host-wide (packages/dev-certs/module.nix); repeat
         # it here so `next dev` inside the devshell verifies it even when the
         # caller's environment came from somewhere other than a login shell.

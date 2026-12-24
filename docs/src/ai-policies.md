@@ -6,8 +6,8 @@ Canonical policy sources, user-scope delivery, headless handoff, verification, a
 
 - **Owner**: `yi` (repository maintainer; system activation, deployments, secrets, and Git commits remain user-controlled).
 - **Canonical package**: [`packages/ai-policies/`](../../packages/ai-policies/default.nix)
-  - Catalog and bodies: [`catalog.json`](../../packages/ai-policies/catalog.json), [`catalog.nix`](../../packages/ai-policies/catalog.nix), mandatory rules (`etiquette`, `code-quality`, `verbosity`), and task skills (`nixos`, `fp-check`) with their `references/`.
-  - Role prompts: [`prompts/research.md`](../../packages/ai-policies/prompts/research.md), [`prompts/orchestration.md`](../../packages/ai-policies/prompts/orchestration.md), and [`prompts/auto-maintenance.md`](../../packages/ai-policies/prompts/auto-maintenance.md).
+  - Catalog and bodies: [`catalog.json`](../../packages/ai-policies/catalog.json), [`catalog.nix`](../../packages/ai-policies/catalog.nix), mandatory rules (`etiquette`, `code-quality`, `verbosity`), and task skills (`nixos`, `fp-check`, `orchestration`) with their `references/`.
+  - Role prompts: [`prompts/research.md`](../../packages/ai-policies/prompts/research.md) and [`prompts/auto-maintenance.md`](../../packages/ai-policies/prompts/auto-maintenance.md).
   - Delivery and lifecycle: [`default.nix`](../../packages/ai-policies/default.nix), [`home.nix`](../../packages/ai-policies/home.nix) (imported via [`users/home/common.nix`](../../users/home/common.nix)), [`activate.sh`](../../packages/ai-policies/activate.sh), and [`handoff.ts`](../../packages/ai-policies/handoff.ts).
   - Verification: [`check.nix`](../../packages/ai-policies/check.nix) (the `ai-policies` check), [`delivery.test.ts`](../../packages/ai-policies/delivery.test.ts), [`handoff.test.ts`](../../packages/ai-policies/handoff.test.ts), [`scenarios.json`](../../packages/ai-policies/scenarios.json), [`scenarios.test.ts`](../../packages/ai-policies/scenarios.test.ts), and [`activation-test.sh`](../../packages/ai-policies/activation-test.sh).
   - Shared TypeScript preset: [`packages/eslint/tsconfig/node.json`](../../packages/eslint/tsconfig/node.json) extending [`packages/eslint/tsconfig/strictest.json`](../../packages/eslint/tsconfig/strictest.json) (`@tsconfig/strictest` 2.0.9).
@@ -18,26 +18,26 @@ Policies are generated programmatically into each managed user's home directory 
 
 ### Managed Recipients (8 Profiles)
 
-- **Orchestrator (`yifuwuqi`)**: `yi`, `workd` — receive user rules, skills, and orchestrator-only OpenCode/DSH instruction files and `.opencode/skills`.
-- **Clients (`yitaishi`, `yixiaoqing`)**: `yi`, `workd` — user rules and skills only; zero OpenCode/DSH files.
-- **WSL2 (`yichuang`)**: `yi` — user rules and skills only.
-- **Standalone (`flake.nix#homeConfigurations.yijia`)**: `yijia` — user rules and skills only (also previewed by `nix build .#ai-policies`).
+- **Orchestrator (`yifuwuqi`)**: `yi`, `workd` — receive user rules, skills (including `orchestration`), and orchestrator-only OpenCode/DSH instruction files and `.opencode/skills`.
+- **Clients (`yitaishi`, `yixiaoqing`)**: `yi`, `workd` — user rules and skills; zero OpenCode/DSH files.
+- **WSL2 (`yichuang`)**: `yi` — user rules and skills.
+- **Standalone (`flake.nix#homeConfigurations.yijia`)**: `yijia` — user rules and skills (also previewed by `nix build .#ai-policies`).
 - **`root`**: reduced admin Home Manager profile; no agent policy files.
 - **Edge router (`yirukou`)**: no Home Manager profiles.
 
 ### Native Runner Paths and Rendered Startup Sizes
 
-Measured on 2026-12-16 by `nix build --no-link .#checks.x86_64-linux.ai-policies`:
+Measured on 2026-12-24 by `nix build --no-link .#checks.x86_64-linux.ai-policies`:
 
-| Runner / Surface            | User-Scope Startup Path(s)     | Format / Activation                                                                                    | Rendered Startup Bytes | Scope               |
-| --------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------: | ------------------- |
-| Cursor / Grok Agents Window | `~/.cursor/rules/<rule>.mdc`   | MDC frontmatter `alwaysApply: true` + canonical body                                                   |                  7,844 | All 8 profiles      |
-| Claude Code                 | `~/.claude/rules/<rule>.md`    | Unscoped plain Markdown (no `paths:` frontmatter; keeps `@RTK.md` in `~/.claude/CLAUDE.md`)            |                  7,763 | All 8 profiles      |
-| Gemini CLI & Antigravity    | `~/.gemini/GEMINI.md`          | Single plain Markdown aggregate (\<= 24,000 B Antigravity limit); no modular `~/.gemini/config/rules/` |                  8,316 | All 8 profiles      |
-| Grok Terminal UI            | `~/.grok/AGENTS.md`            | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 8 profiles      |
-| Zed Agent                   | `~/.config/zed/AGENTS.md`      | Plain Markdown aggregate + skill index                                                                 |                  8,316 | All 8 profiles      |
-| OpenCode 2                  | `~/.config/opencode/AGENTS.md` | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (2) |
-| DeepSeek Harness (`dsh`)    | `~/.dsh/AGENTS.md`             | Aggregate + `prompts/orchestration.md`                                                                 |                  9,393 | `yifuwuqi` only (2) |
+| Runner / Surface            | User-Scope Startup Path(s)     | Format / Activation                                                                                   | Rendered Startup Bytes | Scope               |
+| --------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------: | ------------------- |
+| Cursor / Grok Agents Window | `~/.cursor/rules/<rule>.mdc`   | MDC frontmatter `alwaysApply: true` + canonical body                                                  |                  7,843 | All 8 profiles      |
+| Claude Code                 | `~/.claude/rules/<rule>.md`    | Unscoped plain Markdown (no `paths:` frontmatter; keeps `@RTK.md` in `~/.claude/CLAUDE.md`)           |                  7,762 | All 8 profiles      |
+| Gemini CLI & Antigravity    | `~/.gemini/GEMINI.md`          | Plain Markdown aggregate + skill index (\<= 24,000 B Antigravity limit); no `~/.gemini/config/rules/` |                  8,485 | All 8 profiles      |
+| Grok Terminal UI            | `~/.grok/AGENTS.md`            | Plain Markdown aggregate + skill index                                                                |                  8,485 | All 8 profiles      |
+| Zed Agent                   | `~/.config/zed/AGENTS.md`      | Plain Markdown aggregate + skill index                                                                |                  8,485 | All 8 profiles      |
+| OpenCode 2                  | `~/.config/opencode/AGENTS.md` | Plain Markdown aggregate + skill index                                                                |                  8,485 | `yifuwuqi` only (2) |
+| DeepSeek Harness (`dsh`)    | `~/.dsh/AGENTS.md`             | Plain Markdown aggregate + skill index                                                                |                  8,485 | `yifuwuqi` only (2) |
 
 Skill directories (`SKILL.md` + linked `references/`) are materialized with identical content and kebab-case Agent Skills IDs across `~/.agents/skills`, `~/.cursor/skills`, `~/.claude/skills`, `~/.gemini/config/skills`, and (on `yifuwuqi` only) `~/.opencode/skills`. Compatibility copies remain until overlapping skill-root precedence is verified live per runner.
 

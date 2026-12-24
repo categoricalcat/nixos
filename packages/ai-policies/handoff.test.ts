@@ -27,7 +27,7 @@ test("Git-free maintenance receives complete guidance before the log", () => {
   assert.match(repair, /Git-free/);
   assert.match(repair, /No Git commands/);
   assert.ok(!text.includes(read("fp-check/body.md")));
-  assert.ok(!text.includes(read("prompts/orchestration.md")));
+  assert.ok(!text.includes(read("orchestration/body.md")));
 });
 
 test("detached read-only task gets only the selected references once", () => {
@@ -36,8 +36,15 @@ test("detached read-only task gets only the selected references once", () => {
   assert.ok(text.includes(read("fp-check/references/verification.md")));
   assert.ok(!text.includes(read("fp-check/references/haskell.md")));
   assert.ok(!text.includes(read("nixos/body.md")));
+  assert.ok(!text.includes(read("orchestration/body.md")));
   assert.match(research, /read-only/);
   assert.match(research, /No shell, writes, scratch files/);
+});
+
+test("orchestration task skill can be requested explicitly in handoff", () => {
+  const text = handoff(research, ["orchestration"]);
+  assert.equal(text.split(read("orchestration/body.md")).length, 2);
+  assert.ok(!text.includes(read("nixos/body.md")));
 });
 
 test("missing handoff or unknown guidance stops before dispatch", () => {

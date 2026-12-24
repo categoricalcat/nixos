@@ -6,6 +6,7 @@
   },
   "tasks": {
     "nixos": "Author, debug or review Nix expressions, NixOS or Home Manager modules, packages, overlays and flakes. Not ordinary Linux administration.",
-    "fp-check": "Category theory, functional abstractions, formal specifications, property-based testing, dependent types and proof assistants. Not routine code or example tests."
+    "fp-check": "Category theory, functional abstractions, formal specifications, property-based testing, dependent types and proof assistants. Not routine code or example tests.",
+    "orchestration": "Delegate work across local yifuwuqi/yitaishi inference slots or detached workers. Not single-turn local work."
   }
 }

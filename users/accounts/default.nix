@@ -169,7 +169,12 @@ in
       ZSH_COMPDUMP = "$HOME/.zcomp/zcompdump-$HOST";
     };
 
-    pathsToLink = lib.mkIf config.programs.zsh.enable [ "/share/zsh" ];
+    pathsToLink =
+      lib.optionals config.programs.zsh.enable [ "/share/zsh" ]
+      ++ lib.optionals (
+        config.programs.fish.enable
+        || lib.any (u: u.programs.fish.enable or false) (lib.attrValues (config.home-manager.users or { }))
+      ) [ "/share/fish" ];
 
     etc."nixos".source =
       pkgs.runCommandLocal "etc-nixos" { }

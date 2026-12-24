@@ -17,13 +17,18 @@
   xdg.enable = true;
 
   home = {
-    # xterm-kitty terminfo follows the user to hosts without kitty, since
-    # TERM is no longer clobbered to xterm-256color.
-    packages = [ pkgs.kitty.terminfo ];
+    # Client terminfo follows the user to hosts without the GUI, since
+    # TERM is no longer clobbered to xterm-256color. Ghostty is the fallback
+    # terminal; servers still receive the client's TERM over SSH.
+    packages = [
+      pkgs.kitty.terminfo
+      pkgs.ghostty.terminfo
+    ];
 
     sessionVariables = lib.mkMerge [
       (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-        TERMINFO = "/run/current-system/sw/share/terminfo";
+        # Leave TERMINFO unset: ncurses stops there and ignores TERMINFO_DIRS,
+        # hiding user-profile xterm-kitty/xterm-ghostty entries.
         TERMINFO_DIRS = "${config.home.profileDirectory}/share/terminfo:/run/current-system/sw/share/terminfo";
       })
       {
@@ -41,6 +46,12 @@
 
   programs = {
     home-manager.enable = true;
+
+    fish = {
+      enable = true;
+      # Vendor completions load via /share/fish; skip per-package manpage scraping.
+      generateCompletions = false;
+    };
 
     zsh = {
       enable = true;

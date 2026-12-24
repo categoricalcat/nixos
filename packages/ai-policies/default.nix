@@ -59,20 +59,15 @@ linkFarm "ai-policies" (
     );
     ".claude/rules/${name}.md" = writeText "${name}.md" policy.body;
   }) rules
-  // lib.genAttrs [
-    ".gemini/GEMINI.md"
-    ".grok/AGENTS.md"
-    ".config/zed/AGENTS.md"
-  ] (_: writeText "agent-rules.md" markdown)
-  // lib.optionalAttrs orchestrator (
-    lib.genAttrs
-      [
-        ".config/opencode/AGENTS.md"
-        ".dsh/AGENTS.md"
-      ]
-      (
-        _:
-        writeText "orchestrator-AGENTS.md" (markdown + "\n" + builtins.readFile ./prompts/orchestration.md)
-      )
-  )
+  // lib.genAttrs (
+    [
+      ".gemini/GEMINI.md"
+      ".grok/AGENTS.md"
+      ".config/zed/AGENTS.md"
+    ]
+    ++ lib.optionals orchestrator [
+      ".config/opencode/AGENTS.md"
+      ".dsh/AGENTS.md"
+    ]
+  ) (_: writeText "agent-rules.md" markdown)
 )

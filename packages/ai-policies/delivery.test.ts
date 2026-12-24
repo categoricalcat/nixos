@@ -8,17 +8,21 @@ import catalog from "./catalog.json" with { type: "json" };
 
 const read = (file: string) => readFileSync(file, "utf8");
 const root = "packages/ai-policies";
-const rules = ["etiquette", "code-quality", "verbosity"];
-const tasks = ["fp-check", "nixos"];
+const rules = [
+  "etiquette",
+  ...Object.keys(catalog.mandatory).filter((name) => name !== "etiquette"),
+];
+const tasks = Object.keys(catalog.tasks);
 const skills = [...rules, ...tasks];
 const descriptions: Record<string, string> = {
   ...catalog.mandatory,
   ...catalog.tasks,
 };
 const skillNamePattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const runnerNamePattern =
+  /\b(?:opencode|dsh|deepseek-harness|claude code|cursor|grok|antigravity|gemini cli|zed)\b/i;
 const body = (name: string) => read(`${root}/${name}/body.md`);
 const references = globSync("*/references/*", { cwd: root });
-const orchestration = read(`${root}/prompts/orchestration.md`);
 const manifest = process.env["profilesPath"];
 if (!manifest) throw new Error("Expected a Home Manager policy manifest");
 const profiles: Record<string, Record<string, string>> = JSON.parse(
@@ -52,7 +56,6 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
     "aggregate must not carry frontmatter",
   );
   checkRules(common);
-  assert.ok(!common.includes(orchestration), "unexpected orchestrator text");
 
   for (const task of tasks) {
     assert.ok(common.includes(`[${task}](~/.agents/skills/${task}/SKILL.md)`));
@@ -64,7 +67,7 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
 
   if (isOrchestrator) {
     for (const path of [".config/opencode/AGENTS.md", ".dsh/AGENTS.md"]) {
-      assert.equal(get(path), `${common}\n${orchestration}`);
+      assert.equal(get(path), common);
     }
 
     copies.push(".opencode");
@@ -94,14 +97,18 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
 function checkRules(text: string) {
   for (const name of rules)
     assert.equal(text.split(body(name)).length, 2, name);
-  for (const name of tasks) assert.ok(!text.includes(body(name)));
+  for (const name of tasks)
+    assert.ok(!text.includes(body(name)), `task body leak: ${name}`);
 }
 
 function checkSkill(name: string, text: string, files: Map<string, string>) {
   const { content, description } = parseSkill(name, text);
   const expectedBody = body(name);
   assert.ok(content.startsWith(expectedBody), `body mismatch in ${name}`);
-  assert.ok(!content.includes(orchestration), `orchestration leak in ${name}`);
+  assert.ok(
+    !runnerNamePattern.test(content),
+    `runner-specific name in skill ${name}`,
+  );
   assert.equal(description, descriptions[name], `description drift: ${name}`);
 
   for (const [, target] of content.matchAll(
@@ -283,9 +290,17 @@ test("negative fixtures: wrong triggers, broken links, orphans and leaks", () =>
     (f) =>
       f.set(
         ".config/zed/AGENTS.md",
-        `${f.get(".config/zed/AGENTS.md") ?? ""}\n${orchestration}`,
+        `${f.get(".config/zed/AGENTS.md") ?? ""}\n${body("orchestration")}`,
       ),
-    /unexpected orchestrator text/,
+    /task body leak: orchestration/,
+  );
+  expectInvalid(
+    (f) =>
+      f.set(
+        ".agents/skills/orchestration/SKILL.md",
+        `${f.get(".agents/skills/orchestration/SKILL.md") ?? ""}\nUse OpenCode.\n`,
+      ),
+    /runner-specific name in skill orchestration/,
   );
 });
 
@@ -303,6 +318,10 @@ test("the package previews the standalone user home", () => {
   for (const reference of references) {
     const [name, ...target] = reference.split("/");
     assert.ok(name && body(name).includes(`](${target.join("/")})`));
+    assert.ok(
+      !runnerNamePattern.test(read(`${root}/${reference}`)),
+      `runner-specific name in ${reference}`,
+    );
   }
 });
 
