@@ -152,6 +152,9 @@ let
                 (lines [
                   "mkdir -p $out/bin"
                   "ln -s /run/booted-system/sw/bin/hydra-bridge $out/bin/hydra-bridge"
+                  # Without a trailing builtin (matching mkSystem/mkWrapper),
+                  # nix-2.35.6+1 intermittently kills this sandboxed builder with SIGKILL.
+                  "echo built $out"
                 ])
               ];
             };
