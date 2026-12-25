@@ -53,6 +53,7 @@ let
       ingress.ddrDoh
       ingress.ingressAllowlist
       ingress.authGate
+      ingress.edgeProxyHeaders
       ingress.vhostNaming
       networking.edgeNoTcp
       gang.deploySshPort

@@ -258,6 +258,33 @@ else
       in
       contractIssues "auth-gate" "yirukou" (violating ++ stale);
 
+    # --- edge-proxy-headers ----------------------------------------------------
+    # edge.nix disables recommendedProxySettings at http{} scope so internal
+    # /authelia-check and static gated locations do not redefine parent headers;
+    # every other proxied edge location must opt back in individually.
+    edgeProxyHeaders =
+      let
+        missing = lib.concatMap (
+          vname:
+          let
+            vhost = edgeVhosts.${vname};
+          in
+          if onMtlsListener vhost then
+            [ ]
+          else
+            lib.concatMap (
+              lname:
+              let
+                loc = vhost.locations.${lname};
+              in
+              lib.optional (
+                loc.proxyPass != null && !internal loc && !loc.recommendedProxySettings
+              ) "${vname}/${lname}"
+            ) (lib.attrNames vhost.locations)
+        ) (lib.attrNames edgeVhosts);
+      in
+      contractIssues "edge-proxy-headers" "yirukou" missing;
+
     # --- vhost-naming ----------------------------------------------------------
     # A service's hostname is its registry key, `<key>.<baseDomain>`: the gate,
     # its exemptions and every client URI key off that one name.

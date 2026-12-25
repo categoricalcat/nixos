@@ -108,12 +108,12 @@ in
       # static gated locations do not trigger gixy proxy_set_header_redefinition;
       # proxied locations opt into recommendedProxySettings individually.
       recommendedProxySettings = false;
-      # Public edge TLS 1.3 profile: PQ hybrids first, classical group fallbacks.
       appendHttpConfig = ''
         proxy_redirect off;
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
+        proxy_connect_timeout ${config.services.nginx.proxyTimeout};
+        proxy_send_timeout ${config.services.nginx.proxyTimeout};
+        proxy_read_timeout ${config.services.nginx.proxyTimeout};
+        # Public edge TLS 1.3 profile: PQ hybrids first, classical group fallbacks.
         ${config.yi.mtls.tls.edgeHttpConfig}
       '';
 
@@ -152,7 +152,7 @@ in
           serverName = "yirukou.local";
           forceSSL = false;
           locations."/".extraConfig = ''
-            types {} default_type text/plain;
+            default_type text/plain;
             return 200 "yirukou.local ok";
           '';
         };
@@ -162,7 +162,7 @@ in
           useACMEHost = allAddresses.baseDomain;
           forceSSL = true;
           extraConfig = ''
-            types {} default_type text/markdown;
+            default_type text/markdown;
             return 200 "${allAddresses.baseDomain} is ok";
           '';
         };

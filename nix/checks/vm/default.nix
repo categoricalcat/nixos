@@ -153,11 +153,12 @@
           let
             # nixpkgs vmTools initrdUtils omits libz.so.1 required by kmod 34.2;
             # disable zlib only in vmTools' kmod (the VM initrd uses .ko.xz modules).
+            # Drop once vmTools copies libz.so.* into initrdUtils.
             vmPkgs = pkgs.extend (
               _final: prev: {
                 vmTools = prev.vmTools.override {
                   kmod = prev.kmod.overrideAttrs (old: {
-                    mesonFlags = old.mesonFlags ++ [ (prev.lib.mesonEnable "zlib" false) ];
+                    mesonFlags = (old.mesonFlags or [ ]) ++ [ (prev.lib.mesonEnable "zlib" false) ];
                   });
                 };
               }
