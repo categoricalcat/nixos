@@ -255,11 +255,11 @@
             "arch": "amd64",
             "finalImageName": null,
             "finalImageTag": null,
-            "imageDigest": "sha256:c37c0921fe121f937331a662d2e2d566eed2f6e4a9e7bd6f1fb72584f4070143",
+            "imageDigest": "sha256:5597e303999745cac5d4e20aff56ddfa8f0191bc5993149286e6a59bbe178e13",
             "imageName": "localtonet/localtonet",
             "imageTag": "latest",
             "os": null,
-            "sha256": "sha256-YLw9xGPH05PMngpryEP77WcjlFiJZlw77L8ZTu7uNJA=",
+            "sha256": "sha256-PPrc53VelUUYOac81BA5ZWw5h/PTKxjel4jZBuDSd7Y=",
             "tlsVerify": null
         },
         "version": "latest"
