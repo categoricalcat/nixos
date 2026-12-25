@@ -1,7 +1,7 @@
 # DeepSeek Harness web UI, published like Opencode: loopback on yifuwuqi,
 # yirukou terminates TLS, Authelia is the gate, the local ingress preserves Host.
 #
-# 0.2.3-alpha.4 hardcodes a per-process browser token even behind a proxy, so the
+# 0.3.0-rc.4 hardcodes a per-process browser token even behind a proxy, so the
 # package patch below verifies a shared 256-bit `X-DSH-Ingress-Token` header
 # injected only by the mTLS-verified local ingress (`dsh-ingress-credential`),
 # keeping co-hosted loopback processes out while preserving Host/Origin checks.

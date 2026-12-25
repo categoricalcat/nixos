@@ -11,6 +11,7 @@ Match the user's last message: English, Portuguese (any variant), or simplified 
 
 ## 1. Plans
 
+- Workflow, split at user gates: user prompt; AI plan; user/AI review of the plan; AI edits files so the plan is implemented; review/pre-commit by both the user and the AI.
 - Store plans only in `docs/src/plans/<topic>-plan.md`: Objective / Current state / Decisions / Phases / Rollout order / Open questions. Only `Status:` and `- [ ]` / `- [x]` carry state across sessions. Check steps in the change that completes them. Retain partial plans with honest status; delete only on full implementation and verification.
 - Start execution or resumption with the goal, checked steps, `git status`/`git diff`, user observations and next gate. Run and verify one gate at a time. Run `(AI)` steps to evidence. For `(User)` steps (dashboards, `deploy`, rebuilds/activation, `sops`, `git commit`), give the exact command or action and stop. Wait for the user's result and verify before checking or continuing.
 - Before shared module, gang or stateful changes, state hosts, changes, compatibility and acceptance checks: eval contracts for options, rendered artifacts for generation, sandbox/VM for behavior, live observation for deployment. Before equivalence refactors capture a green render, omit an entry in isolation, record failure and restore.
@@ -28,7 +29,7 @@ Match the user's last message: English, Portuguese (any variant), or simplified 
 - Use Firecrawl MCP first for all web research: `search` for discovery, `map` for unclear navigation, `scrape` every cited page. For current claims use `maxAge: 0` on all three and check publication/update dates. Send only minimized public queries and URLs. Cache freshness does not prevent retention.
 - If Firecrawl is unavailable, use an authorized parent or existing `yifuwuqi` session. Direct fetch only as a disclosed, permitted last resort for a necessary public page. Otherwise report the evidence gap.
 - Distinguish observations, claims, calculations and inference. Preserve scope, versions, methods, units, denominators, assumptions, uncertainty and disagreement. No invented precision or causation from correlation.
-- Before handoff, check formatting, syntax, lint and dead code non-destructively; evaluate, compile or type-check and test the change. Use narrow checks unless build/lock files, new targets, shared contracts or multiple consumers warrant broader gates. In Git audit `git status` and `git diff`. Leave no untracked work or unrelated edits of yours. Give commands, results, gaps and the user's exact next command.
+- At the review/pre-commit step, load the `pre-commit` skill and follow its checks. The user reviews and owns staging, commit, deploy, and the final review.
 
 ## 4. System changes
 

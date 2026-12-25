@@ -1,5 +1,6 @@
-# Store-transfer deadlock fix for the Hydra coordinator and remote builder.
-# Declared here, not in the flake's overlay list, so other hosts stay unpatched.
+# Store-transfer deadlock and upload/import stall-timeout fixes for the Hydra
+# coordinator and remote builder. Declared here, not in the flake's overlay
+# list, so other hosts stay unpatched.
 {
   nixpkgs.overlays = [
     (
@@ -8,7 +9,10 @@
         patch =
           pkg:
           pkg.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [ ./store-transfer-deadlock.patch ];
+            patches = (old.patches or [ ]) ++ [
+              ./store-transfer-deadlock.patch
+              ./store-transfer-upload-timeout.patch
+            ];
           });
       in
       {

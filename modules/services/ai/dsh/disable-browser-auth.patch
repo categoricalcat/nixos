@@ -5,10 +5,10 @@
  
  import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 +import { readFileSync } from 'node:fs'
+ import { BROWSER_DEVICE_HINTS, readBrowserDeviceDetails } from '@deepseek-ai/dsh-device-hub/identity'
+ import type { BrowserDeviceKind, DeviceId, DeviceLogin } from '@deepseek-ai/dsh-device-hub/types'
  import type { PeerId } from '@deepseek-ai/dsh-typert-protocol'
- import { CONNECT_PATH } from '@deepseek-ai/dsh-client-connection'
- import type { ConnectionInteractions } from './types.ts'
-@@ -32,6 +33,18 @@
+@@ -33,6 +34,18 @@
  const STORED_SECRET_VERSION = 1
  const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/
  const PROCESS_LAUNCH_TOKENS = new WeakMap<object, string>()
@@ -27,25 +27,41 @@
  
  interface StoredSecretPayload {
    readonly version: typeof STORED_SECRET_VERSION
-@@ -409,12 +422,18 @@
-   }
+@@ -186,6 +199,15 @@
+   return actualBytes.byteLength === expectedBytes.byteLength && timingSafeEqual(actualBytes, expectedBytes)
+ }
  
-   /**
--   * Verify the authority-bound browser cookie on a Host request.
--   * @param request - request headers carrying Host and Cookie.
-+   * Verify either the local-ingress credential header or the authority-bound browser cookie.
-+   * @param request - request headers carrying Host and either X-DSH-Ingress-Token or Cookie.
-    * @param secure - whether the receiving listener uses TLS, including its default port.
--   * @returns true only for an unexpired cookie signed by this activation's loaded secret.
-+   * @returns true only when authenticated by the local ingress token or an unexpired signed cookie.
-    */
-   isAuthenticated(request: ConnectionTrustRequest, secure = false): boolean {
-+    if (INGRESS_TOKEN !== undefined) {
-+      const provided = header(request.headers, INGRESS_TOKEN_HEADER)
-+      return requestAudience(request.headers, secure) !== undefined
-+        && provided !== undefined
-+        && tokenMatches(provided, INGRESS_TOKEN)
-+    }
-     return this.authenticate(request, secure)?.version === COOKIE_PAYLOAD_VERSION
-   }
- 
++/** When the ingress credential is loaded, only that header authenticates. */
++export function ingressAuthenticated(request: ConnectionTrustRequest, secure: boolean): boolean | undefined {
++  if (INGRESS_TOKEN === undefined) return undefined
++  const provided = header(request.headers, INGRESS_TOKEN_HEADER)
++  return requestAudience(request.headers, secure) !== undefined
++    && provided !== undefined
++    && tokenMatches(provided, INGRESS_TOKEN)
++}
++
+ function cookieName(authority: string): string {
+   return COOKIE_PREFIX + encodeBase64Url(createHash('sha256').update(authority).digest())
+ }
+--- a/packages/host/authentication-token/src/index.ts
++++ b/packages/host/authentication-token/src/index.ts
+@@ -7,7 +7,7 @@
+ import { CONNECT_PATH } from '@deepseek-ai/dsh-client-connection'
+ import type { ConnectionTrustRequest, PeerScope } from '@deepseek-ai/dsh-client-connection'
+ import type {} from '@deepseek-ai/dsh-host-webserver'
+-import { BrowserAuth, browserDeviceIdentity } from './browser-auth.ts'
++import { BrowserAuth, browserDeviceIdentity, ingressAuthenticated } from './browser-auth.ts'
+ import { TokenLogins } from './login-management.ts'
+ import { TokenLoginPeers } from './login-peers.ts'
+ import { openLoginStore } from './login-store.ts'
+@@ -76,6 +76,10 @@
+   })
+   ctx.connection.authentication.register({
+     authenticate(request) {
++      const ingress = ingressAuthenticated(request, ctx.get('webServer')?.protocol === 'https:')
++      if (ingress !== undefined) {
++        return ingress ? ctx.connection.browserPeer : undefined
++      }
+       const secure = ctx.get('webServer')?.protocol === 'https:'
+       const browser = auth.authenticateBrowser(request, secure)
+       if (browser !== undefined) {
