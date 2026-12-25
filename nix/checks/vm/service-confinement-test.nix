@@ -246,21 +246,24 @@ in
     check_confined(central, "docs-watcher", "${pkgs.watchexec}/bin/watchexec")
     central.succeed(
         "curl --fail --silent --show-error http://127.0.0.1:${toString docsPort}/intro.html "
-        "| grep -q initial-docs-sentinel"
+        # grep -q exits on the first match and SIGPIPEs curl (exit 23) under
+        # pipefail, failing the assertion even on a match; plain grep reads to
+        # EOF so the pipeline reflects the match only.
+        "| grep initial-docs-sentinel >/dev/null"
     )
     central.succeed(
         "printf '# Intro\\n\\nrebuilt-docs-sentinel\\n' >/var/lib/gang-docs/src/src/intro.md"
     )
     central.wait_until_succeeds(
         "curl --fail --silent --show-error http://127.0.0.1:${toString docsPort}/intro.html "
-        "| grep -q rebuilt-docs-sentinel"
+        "| grep rebuilt-docs-sentinel >/dev/null"
     )
 
     check_confined(edge, "prometheus-adguard-exporter")
     edge.wait_for_open_port(9617)
     edge.wait_until_succeeds(
         "curl --fail --silent --show-error http://127.0.0.1:9617/metrics "
-        "| grep -q '^adguard_dns_queries_total 42'"
+        "| grep '^adguard_dns_queries_total 42' >/dev/null"
     )
 
     check_confined(edge, "goaccess", "${pkgs.goaccess}/bin/goaccess")
@@ -293,7 +296,7 @@ in
         "curl --fail --silent --show-error --get "
         "http://127.0.0.1:${toString lokiPort}/loki/api/v1/query_range "
         "--data-urlencode 'query={host=\"yifuwuqi\"}' "
-        "--data-urlencode 'limit=1' | grep -q '\"values\"'"
+        "--data-urlencode 'limit=1' | grep '\"values\"' >/dev/null"
     )
   '';
 }

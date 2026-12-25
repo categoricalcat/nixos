@@ -90,26 +90,13 @@
     # against the default llvmPackages.
     nixd = prev.nixd.override { llvmPackages = prev.llvmPackages_21; };
 
-    # Clang 22 made -Wincompatible-pointer-types an error. gnustep-base 1.29.0
-    # configure assigns @"..." to FooConstantString* under
-    # -fconstant-string-class=FooConstantString; Clang still types the literal
-    # as NSString*, so the test fails and unar cannot build. Cast matches the
-    # upstream libs-base workaround. Drop once gnustep-base carries that fix.
-    #
-    # Clang 23 rejects __block on Objective-C instance variables. gnustep-base
-    # 1.29.0 still puts BLOCK_SCOPE on NSBackgroundActivityScheduler's block
-    # ivar; BLOCK_SCOPE expands to __block. Upstream dropped that specifier
-    # because __block is only valid on locals. Drop once gnustep-base carries
-    # that fix.
-    gnustep-base = prev.gnustep-base.overrideAttrs (old: {
-      postPatch = (old.postPatch or "") + ''
-        substituteInPlace config/config.constant-string-class.m \
-          --replace-fail 'FooConstantString *string = @"Antonio Valente";' \
-          'FooConstantString *string = (FooConstantString *)@"Antonio Valente";'
-        substituteInPlace Headers/Foundation/NSBackgroundActivityScheduler.h \
-          --replace-fail 'BLOCK_SCOPE GSScheduledBlock _block;' \
-          'GSScheduledBlock _block;'
-      '';
-    });
+    # Clang 23 broke gnustep-base 1.29.0 twice: the -fconstant-string-class
+    # configure probe fails (so a source-level fixup in config/ is not enough)
+    # and __block on Objective-C instance variables is rejected. Pin the build
+    # to the clang 21 toolchain, as with nixd. Drop once gnustep-base builds
+    # under the default clang.
+    gnustep-base = prev.gnustep-base.override {
+      clangStdenv = prev.llvmPackages_21.stdenv;
+    };
   })
 ]
