@@ -283,7 +283,7 @@ in
                   default_type text/plain;
                   return 200 "local ok\n";
                 '';
-                "/grafana".proxyPass = "http://unix:/run/grafana/grafana.sock:/";
+                "/grafana/".proxyPass = "http://unix:/run/grafana/grafana.sock:/";
                 "/cred".extraConfig = ''
                   set $injected "missing";
                   include /run/opencode-ingress-credential/*.conf;
@@ -374,12 +374,12 @@ in
       )
       local.succeed(f"{mtls_curl} https://local.test:24120/ | grep -qx 'local ok'")
       local.succeed(f"{mtls_curl} https://local.test:24120/store-asset/asset.txt | grep -qx 'store asset ok'")
-      local.succeed(f"{mtls_curl} https://local.test:24120/grafana | grep -qx 'grafana ok'")
+      local.succeed(f"{mtls_curl} https://local.test:24120/grafana/ | grep -qx 'grafana ok'")
 
       # Prove RuntimeDirectoryPreserve=true keeps /run/grafana mounted across restarts.
       local.succeed("systemctl restart grafana-stub.service")
       local.wait_for_unit("grafana-stub.service")
-      local.wait_until_succeeds(f"{mtls_curl} https://local.test:24120/grafana | grep -qx 'grafana ok'")
+      local.wait_until_succeeds(f"{mtls_curl} https://local.test:24120/grafana/ | grep -qx 'grafana ok'")
 
       # Prove empty credential dir allows startup and reload sees later writes in-place.
       local.succeed(f"{mtls_curl} https://local.test:24120/cred | grep -qx 'missing'")

@@ -51,6 +51,8 @@ in
         useDHCP = false;
         firewall.enable = false;
       };
+      # Avoid python3.14-doc sphinx 9.2 failure (missing tools/static/search_scorer.js).
+      documentation.doc.enable = false;
       environment.systemPackages = [ pkgs.python3 ];
     };
 

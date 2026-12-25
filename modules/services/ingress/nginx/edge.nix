@@ -104,9 +104,18 @@ in
 
     services.nginx = {
       recommendedGzipSettings = true;
-      recommendedProxySettings = true;
+      # Keep proxy_set_header out of http{} so internal /authelia-check and
+      # static gated locations do not trigger gixy proxy_set_header_redefinition;
+      # proxied locations opt into recommendedProxySettings individually.
+      recommendedProxySettings = false;
       # Public edge TLS 1.3 profile: PQ hybrids first, classical group fallbacks.
-      appendHttpConfig = config.yi.mtls.tls.edgeHttpConfig;
+      appendHttpConfig = ''
+        proxy_redirect off;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+        ${config.yi.mtls.tls.edgeHttpConfig}
+      '';
 
       virtualHosts = {
         # One mTLS listener on the LAN address serves the machine-scrape paths;
@@ -143,7 +152,7 @@ in
           serverName = "yirukou.local";
           forceSSL = false;
           locations."/".extraConfig = ''
-            add_header Content-Type text/plain;
+            types {} default_type text/plain;
             return 200 "yirukou.local ok";
           '';
         };
@@ -153,7 +162,7 @@ in
           useACMEHost = allAddresses.baseDomain;
           forceSSL = true;
           extraConfig = ''
-            add_header Content-Type text/markdown;
+            types {} default_type text/markdown;
             return 200 "${allAddresses.baseDomain} is ok";
           '';
         };
@@ -165,6 +174,7 @@ in
           locations = authGate.locations // {
             "/" = {
               proxyPass = "http://127.0.0.1:${toString addresses.services.adguardhome.port}";
+              recommendedProxySettings = true;
               extraConfig = authGate.directives + restrictedProxyConfig;
             };
           };
@@ -176,6 +186,7 @@ in
           forceSSL = true;
           locations."/dns-query" = {
             proxyPass = dohProxy;
+            recommendedProxySettings = true;
             extraConfig = restrictedProxyConfig;
           };
         };
@@ -196,6 +207,7 @@ in
           locations = {
             "= /dns-query" = {
               proxyPass = dohProxy;
+              recommendedProxySettings = true;
               extraConfig = restrictTo allAddresses.ddrDohTrustedCidrs;
             };
             "/".return = 404;
@@ -217,6 +229,7 @@ in
             "/ws" = {
               proxyPass = "http://127.0.0.1:7890";
               proxyWebsockets = true;
+              recommendedProxySettings = true;
               extraConfig = ''
                 ${authGate.directives}
                 proxy_read_timeout 3600;
@@ -235,6 +248,7 @@ in
           locations = authGate.locations // {
             "/" = {
               proxyPass = "http://${yitaishi.network.tailscale.ipv4.host}:${toString sdCpp.port}";
+              recommendedProxySettings = true;
               extraConfig = ''
                 ${authGate.directives}
                 client_max_body_size 128M;

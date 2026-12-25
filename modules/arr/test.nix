@@ -94,6 +94,8 @@ in
         cores = 4;
         memorySize = 3072;
       };
+      # Avoid python3.14-doc sphinx 9.2 failure (missing tools/static/search_scorer.js).
+      documentation.doc.enable = false;
       # Bazarr's tzlocal warns on every start without /etc/localtime.
       time.timeZone = "UTC";
       networking = {

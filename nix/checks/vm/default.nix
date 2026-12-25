@@ -149,11 +149,25 @@
         # and machine-id stability before the router is ever touched. The
         # impermanence module rides the host's mkNixosHost wiring, so the
         # test receives it explicitly.
-        yirukou-storage = pkgs.testers.runNixOSTest (
-          import ../../../hosts/yirukou/storage/test.nix {
-            inherit (inputs) impermanence;
-          }
-        );
+        yirukou-storage =
+          let
+            # nixpkgs vmTools initrdUtils omits libz.so.1 required by kmod 34.2;
+            # disable zlib only in vmTools' kmod (the VM initrd uses .ko.xz modules).
+            vmPkgs = pkgs.extend (
+              _final: prev: {
+                vmTools = prev.vmTools.override {
+                  kmod = prev.kmod.overrideAttrs (old: {
+                    mesonFlags = old.mesonFlags ++ [ (prev.lib.mesonEnable "zlib" false) ];
+                  });
+                };
+              }
+            );
+          in
+          vmPkgs.testers.runNixOSTest (
+            import ../../../hosts/yirukou/storage/test.nix {
+              inherit (inputs) impermanence;
+            }
+          );
 
         # Prove the NFS server and client modules operate NFSv4.2-only
         # without rpcbind or v2/v3 statd (zero :111 listeners, TCP 2049 bound

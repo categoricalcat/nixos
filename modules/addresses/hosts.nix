@@ -51,7 +51,12 @@ let
         buildDirAvailThreshold
         storeAvailThreshold
         ;
-      systems = [ "x86_64-linux" ];
+      systems = [
+        "x86_64-linux"
+        # Steam/gamescope-wsi on yitaishi pulls uncached i686-linux derivations
+        # (e.g. glm); x86_64-linux builders execute them via extra-platforms.
+        "i686-linux"
+      ];
       supportedFeatures = [
         "nixos-test"
         "benchmark"

@@ -150,8 +150,8 @@ in
 
   # yirukou side: one vhost per domain, all upstreams to the yifuwuqi ingress
   # over mTLS. The ingress routes on the preserved Host header.
-  # recommendedProxySettings (enabled in the edge module) already
-  # includes the standard Host/X-Real-IP/X-Forwarded-* headers.
+  # edge.nix disables recommendedProxySettings at http{} scope, so each
+  # proxied location opts in for the standard Host/X-Real-IP/X-Forwarded-* set.
   mkRemoteVhosts =
     {
       allAddresses,
@@ -174,6 +174,7 @@ in
           "/" = {
             proxyPass = ingressUrl host;
             proxyWebsockets = websockets spec;
+            recommendedProxySettings = true;
             extraConfig = ''
               ${optionalString gated authGate.directives}
               ${extraFor spec}
