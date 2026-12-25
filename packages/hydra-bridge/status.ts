@@ -20,6 +20,7 @@ import {
   type HydraRunningStep,
   indexBuilds,
   isRecord,
+  isTransientFetchError,
   type NormalizedBuild,
   parseFlakeRevision,
   trimTrailingSlash,
@@ -424,25 +425,40 @@ export const waitForRevision = async (
     options.onProgress?.(message);
   };
 
+  const pollWithRetry = <T>(
+    label: string,
+    operation: () => Promise<T>,
+  ): Promise<T> =>
+    retryTransient(operation, {
+      deadline,
+      delayMs: () => pollMs,
+      maxAttempts: MAX_TRANSIENT_POLL_ERRORS,
+      onRetry: (attempt, error) => {
+        emitProgress(
+          `warning: transient error polling ${label} (${attempt}/${MAX_TRANSIENT_POLL_ERRORS}): ${formatErrorMessage(error)}`,
+        );
+      },
+    });
+
   while (true) {
-    const evaluations = await fetchJobsetEvaluations(
-      hydraBase,
-      options.project,
-      options.jobset,
+    const evaluations = await pollWithRetry("evals", () =>
+      fetchJobsetEvaluations(hydraBase, options.project, options.jobset),
     );
     const matching = evaluations.filter(
       (entry) => parseFlakeRevision(entry.flake) === targetRevision,
     );
 
     if (matching.length > 0) {
-      const resolved = await resolveEvaluationStep(
-        hydraBase,
-        publicHydra,
-        evaluations,
-        matching,
-        targetRevision,
-        expectedJobs,
-        options,
+      const resolved = await pollWithRetry("eval builds", () =>
+        resolveEvaluationStep(
+          hydraBase,
+          publicHydra,
+          evaluations,
+          matching,
+          targetRevision,
+          expectedJobs,
+          options,
+        ),
       );
 
       if (resolved !== null) return resolved;
@@ -450,10 +466,8 @@ export const waitForRevision = async (
         `waiting for Hydra builds of ${options.project}:${options.jobset} @ ${targetRevision.slice(0, 12)}`,
       );
     } else {
-      const jobsetState = await fetchJobsetState(
-        hydraBase,
-        options.project,
-        options.jobset,
+      const jobsetState = await pollWithRetry("jobset state", () =>
+        fetchJobsetState(hydraBase, options.project, options.jobset),
       );
       const failedEval = inspectMissingEvaluation(
         jobsetState,
@@ -573,19 +587,98 @@ const pollRunningProgress = async (
   onProgress(`queued in Hydra (${elapsedSeconds}s) — ${targetUrl}`);
 };
 
+const MAX_LOG_FETCH_ATTEMPTS = 3;
+const MAX_TRANSIENT_POLL_ERRORS = 5;
+
+const formatErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+interface RetryOptions {
+  deadline?: number;
+  delayMs: (attempt: number) => number;
+  maxAttempts: number;
+  onRetry: (attempt: number, error: unknown) => void;
+}
+
+const retryTransient = async <T>(
+  operation: () => Promise<T>,
+  options: RetryOptions,
+): Promise<T> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const isExpired =
+        options.deadline !== undefined && Date.now() >= options.deadline;
+
+      if (
+        isExpired ||
+        attempt >= options.maxAttempts ||
+        !isTransientFetchError(error)
+      ) {
+        throw error;
+      }
+
+      options.onRetry(attempt, error);
+      await delay(options.delayMs(attempt));
+    }
+  }
+};
+
+// Retry transient HTTP/socket errors (e.g. UND_ERR_SOCKET keep-alive closes)
+// and degrade to fallback when reading post-finish logs or step details.
+const runBestEffort = async <T>(
+  operation: () => Promise<T>,
+  fallback: T,
+  retryDelayMs: number,
+  warningLabel: string,
+  onProgress?: (message: string) => void,
+): Promise<T> => {
+  try {
+    return await retryTransient(operation, {
+      delayMs: (attempt) => retryDelayMs * attempt,
+      maxAttempts: MAX_LOG_FETCH_ATTEMPTS,
+      onRetry: () => {
+        // Only emit a warning if all attempts fail.
+      },
+    });
+  } catch (error) {
+    onProgress?.(
+      `warning: failed to fetch ${warningLabel}: ${formatErrorMessage(error)}`,
+    );
+    return fallback;
+  }
+};
+
 const finalizeFinishedBuild = async (
   hydraBase: string,
   targetUrl: string,
   build: HydraBuild,
   liveLog: LiveLogSession | null,
+  retryDelayMs: number,
+  onProgress?: (message: string) => void,
 ): Promise<WatchBuildResult> => {
   await liveLog?.waitForDrain(500);
   const streamedLive = liveLog?.hasReceivedOutput() ?? false;
   const buildStatus = build.buildstatus ?? null;
-  const log = streamedLive ? null : await fetchBuildLog(hydraBase, build.id);
+  const log = streamedLive
+    ? null
+    : await runBestEffort(
+        () => fetchBuildLog(hydraBase, build.id),
+        null,
+        retryDelayMs,
+        `log for build #${build.id}`,
+        onProgress,
+      );
   const failedSteps =
     !streamedLive && buildStatus !== 0 && log === null
-      ? await fetchFailedSteps(hydraBase, build.id)
+      ? await runBestEffort(
+          () => fetchFailedSteps(hydraBase, build.id),
+          [],
+          retryDelayMs,
+          `step details for build #${build.id}`,
+          onProgress,
+        )
       : [];
   const durationSeconds =
     typeof build.starttime === "number" &&
@@ -608,6 +701,24 @@ const finalizeFinishedBuild = async (
     target_url: targetUrl,
   };
 };
+
+const fetchBuildWithRetry = (
+  hydraBase: string,
+  buildId: number,
+  deadline: number,
+  pollMs: number,
+  onProgress?: (message: string) => void,
+): Promise<HydraBuild> =>
+  retryTransient(() => fetchBuild(hydraBase, buildId), {
+    deadline,
+    delayMs: () => pollMs,
+    maxAttempts: MAX_TRANSIENT_POLL_ERRORS,
+    onRetry: (attempt, error) => {
+      onProgress?.(
+        `warning: transient error polling build #${buildId} (${attempt}/${MAX_TRANSIENT_POLL_ERRORS}): ${formatErrorMessage(error)}`,
+      );
+    },
+  });
 
 export const watchBuild = async (
   options: WatchBuildOptions,
@@ -640,7 +751,13 @@ export const watchBuild = async (
 
   try {
     while (true) {
-      const build = await fetchBuild(hydraBase, options.buildId);
+      const build = await fetchBuildWithRetry(
+        hydraBase,
+        options.buildId,
+        deadline,
+        pollMs,
+        options.onProgress,
+      );
 
       if (build.finished === 1) {
         return await finalizeFinishedBuild(
@@ -648,6 +765,8 @@ export const watchBuild = async (
           targetUrl,
           build,
           liveLog,
+          Math.min(pollMs, 500),
+          options.onProgress,
         );
       }
 

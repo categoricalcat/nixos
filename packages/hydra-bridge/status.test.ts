@@ -641,3 +641,191 @@ test("extractRunningSteps parses Hydra running steps HTML and watchBuild streams
     server.close();
   }
 });
+
+const RETRY_FIXTURE_ROUTES: Record<
+  string,
+  (
+    bump: (key: string) => number,
+    accept: string | undefined,
+    destroySocket: () => void,
+    reply: (status: number, body?: string, contentType?: string) => void,
+  ) => void
+> = {
+  "/build/91": (bump, _accept, _destroy, reply) => {
+    if (bump("poll91") === 1) {
+      reply(502, "bad gateway");
+      return;
+    }
+
+    reply(
+      200,
+      JSON.stringify(makeBuild(91, "flaky-poll", 0, 1)),
+      "application/json",
+    );
+  },
+  "/build/91/log/raw": (bump, _accept, _destroy, reply) => {
+    if (bump("log91") === 1) {
+      reply(500, "unavailable");
+      return;
+    }
+
+    reply(200, "recovered log\n", "text/plain");
+  },
+  "/build/92": (_bump, _accept, _destroy, reply) => {
+    reply(
+      200,
+      JSON.stringify(makeBuild(92, "build-92", 0, 1)),
+      "application/json",
+    );
+  },
+  "/build/92/log/raw": (_bump, _accept, _destroy, reply) => {
+    reply(500, "unavailable");
+  },
+  // Simulates UND_ERR_SOCKET (server closes socket before sending headers).
+  "/build/93": (bump, _accept, destroy, reply) => {
+    if (bump("poll93") === 1) {
+      destroy();
+      return;
+    }
+
+    reply(
+      200,
+      JSON.stringify(makeBuild(93, "build-93", 0, 1)),
+      "application/json",
+    );
+  },
+  "/build/94": (bump, _accept, _destroy, reply) => {
+    bump("poll94");
+    reply(404, "missing");
+  },
+  "/build/95": (bump, _accept, _destroy, reply) => {
+    bump("poll95");
+    reply(503, "down");
+  },
+  "/build/96": (bump, accept, _destroy, reply) => {
+    bump("poll96");
+
+    if (accept === "application/json") {
+      reply(
+        200,
+        JSON.stringify(makeBuild(96, "failed-no-steps", 2, 1)),
+        "application/json",
+      );
+      return;
+    }
+
+    reply(500, "html down");
+  },
+};
+
+test("watchBuild tolerates transient poll/socket/log errors, degrades on log 500, and fails fast on 404 or exhaustion", async () => {
+  const counters: Record<string, number> = {};
+
+  const bump = (key: string): number => {
+    const next = (counters[key] ?? 0) + 1;
+    counters[key] = next;
+    return next;
+  };
+
+  const server = createServer((request, response) => {
+    const reply = (code: number, body = "", contentType?: string): void => {
+      response.writeHead(
+        code,
+        contentType === undefined ? undefined : { "Content-Type": contentType },
+      );
+      response.end(body);
+    };
+
+    const handler = RETRY_FIXTURE_ROUTES[request.url ?? ""];
+
+    if (handler === undefined) {
+      reply(404);
+      return;
+    }
+
+    handler(
+      bump,
+      request.headers.accept,
+      () => {
+        request.socket.destroy();
+      },
+      reply,
+    );
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    const hydraUrl = `http://127.0.0.1:${port}`;
+    const progress91: string[] = [];
+    const ok91 = await watchBuild({
+      buildId: 91,
+      hydraUrl,
+      onProgress: (message) => {
+        progress91.push(message);
+      },
+      pollMs: 10,
+      timeoutMs: 5000,
+    });
+    assert.equal(ok91.buildStatus, 0);
+    assert.equal(ok91.log, "recovered log\n");
+    assert.equal(counters["poll91"], 2);
+    assert.equal(counters["log91"], 2);
+    assert.ok(progress91.some((entry) => entry.includes("transient error")));
+
+    const progress92: string[] = [];
+    const ok92 = await watchBuild({
+      buildId: 92,
+      hydraUrl,
+      onProgress: (message) => {
+        progress92.push(message);
+      },
+      pollMs: 10,
+      timeoutMs: 5000,
+    });
+    assert.equal(ok92.buildStatus, 0);
+    assert.equal(ok92.log, null);
+    assert.ok(
+      progress92.some((entry) =>
+        entry.includes("warning: failed to fetch log for build #92"),
+      ),
+    );
+
+    const ok93 = await watchBuild({
+      buildId: 93,
+      hydraUrl,
+      pollMs: 10,
+      timeoutMs: 5000,
+    });
+    assert.equal(ok93.buildStatus, 0);
+    assert.equal(ok93.log, null);
+    assert.equal(counters["poll93"], 2);
+
+    await assert.rejects(
+      watchBuild({ buildId: 94, hydraUrl, pollMs: 10, timeoutMs: 5000 }),
+      /HTTP 404/,
+    );
+    assert.equal(counters["poll94"], 1);
+
+    await assert.rejects(
+      watchBuild({ buildId: 95, hydraUrl, pollMs: 10, timeoutMs: 5000 }),
+      /HTTP 503/,
+    );
+    assert.equal(counters["poll95"], 5);
+
+    const failed96 = await watchBuild({
+      buildId: 96,
+      hydraUrl,
+      pollMs: 10,
+      timeoutMs: 5000,
+    });
+    assert.equal(failed96.buildStatus, 2);
+    assert.deepEqual(failed96.failedSteps, []);
+    assert.equal(counters["poll96"], 2);
+  } finally {
+    server.close();
+  }
+});

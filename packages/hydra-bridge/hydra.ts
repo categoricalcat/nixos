@@ -87,6 +87,30 @@ export interface TriggerOptions {
 const REVISION_RE = /^[0-9a-f]{40}$/i;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
+export const isTransientFetchError = (error: unknown): boolean => {
+  if (error instanceof HttpError) {
+    return error.status === 429 || error.status >= 500;
+  }
+
+  // Only match network failures from fetch(); other TypeErrors indicate bugs.
+  if (error instanceof TypeError) return error.message === "fetch failed";
+
+  return (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "TimeoutError")
+  );
+};
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -260,7 +284,8 @@ export const httpRequest = async (
     response.status < 400;
 
   if (!isRedirectAllowed && !response.ok) {
-    throw new Error(
+    throw new HttpError(
+      response.status,
       `HTTP ${response.status} for ${init.method ?? "GET"} ${url}: ${text.slice(0, 200)}`,
     );
   }
@@ -337,7 +362,10 @@ export const fetchBuildLog = async (
   if (response.status === 404) return null;
 
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for GET ${url}`);
+    throw new HttpError(
+      response.status,
+      `HTTP ${response.status} for GET ${url}`,
+    );
   }
 
   return response.text();
