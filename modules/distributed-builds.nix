@@ -53,15 +53,18 @@ let
 
   sshHostConfig = lib.concatStringsSep "\n" (
     map (name: ''
-      Host ${name}
+      Match User nix-builder Host ${name}
         HostName ${hosts.${name}.network.vpn.ipv4.host}
         Port ${toString hosts.${name}.ssh.listenPort}
-        User nix-builder
         IdentityFile ${keys.paths.sshHostPqKey}
         IdentitiesOnly yes
         StrictHostKeyChecking yes
+        BatchMode yes
+        RequestTTY no
         ConnectTimeout 3
         ConnectionAttempts 1
+        ServerAliveInterval 15
+        ServerAliveCountMax 2
     '') builderNames
   );
 in
@@ -77,15 +80,14 @@ in
       fallback = true;
     }
     // lib.optionalAttrs localBuild.remoteBuilder {
-      # Keep below yifuwuqi's ~30 GiB trough during concurrent heavy builds
-      # and below Hydra's 20 GiB minimumDiskFree floor so auto-GC never holds
-      # /nix/var/nix/gc.lock across BuildResult NAR imports.
+      # Keep below yifuwuqi's ~30 GiB trough during concurrent heavy builds so
+      # auto-GC does not stall active store imports on /nix/var/nix/gc.lock.
       min-free = 15 * 1024 * 1024 * 1024;
       max-free = 35 * 1024 * 1024 * 1024;
     };
   };
 
-  programs.ssh.extraConfig = lib.mkAfter sshHostConfig;
+  programs.ssh.extraConfig = lib.mkIf (builderNames != [ ]) (lib.mkBefore sshHostConfig);
 
   users.users.nix-builder.openssh.authorizedKeys.keys = lib.optionals localBuild.remoteBuilder (
     lib.filter (k: k != null) (map (name: keys.hosts.${name}.sshPqPublicKey) clientNames)

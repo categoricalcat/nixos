@@ -5,9 +5,9 @@ let
 
   units =
     suffix: names: lib.concatMapStringsSep "|" (name: "${name}.${suffix}") (lib.splitString " " names);
-  dailyTimers = units "timer" "podman-auto-update recyclarr hydra-update-gc-roots postgresqlBackup-hydra";
+  dailyTimers = units "timer" "podman-auto-update recyclarr";
   weeklyTimers = units "timer" "nh-clean podman-prune fstrim";
-  maintenanceServices = units "service" "nh-clean podman-prune podman-auto-update fstrim recyclarr hydra-update-gc-roots hydra-cache-sync postgresqlBackup-hydra security-audit-cve restart-gluetun";
+  maintenanceServices = units "service" "nh-clean podman-prune podman-auto-update fstrim recyclarr security-audit-cve restart-gluetun";
   timerAge =
     timers: scale:
     "(time() - max by (host, name) (node_systemd_timer_last_trigger_seconds{name=~\"${timers}\"})) / ${toString scale}";

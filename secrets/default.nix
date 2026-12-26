@@ -30,7 +30,7 @@ let
     "ssh-pub-to-age" = ./scripts/identity/ssh-pub-to-age.sh;
     "register-keys" = ./scripts/identity/register-keys.sh;
     "ensure-ci-key" = ./scripts/ci/ensure-ci-key.sh;
-    "ensure-hydra-keys" = ./scripts/ci/ensure-hydra-keys.sh;
+    "ensure-nix-cache-key" = ./scripts/ci/ensure-nix-cache-key.sh;
     "sync-secrets" = ./scripts/sops/sync-secrets.sh;
     "setup-sops" = ./scripts/sops/setup-sops.sh;
     "bootstrap-disk" = ./scripts/disk/bootstrap-disk.sh;
@@ -88,16 +88,15 @@ let
           sops
         ]
       );
-  ensureHydraKeys =
-    constantApp "ensure-hydra-keys"
+  ensureNixCacheKey =
+    constantApp "ensure-nix-cache-key"
       ''
-        HYDRA_HOST="${registry.ci.deployHost}"
+        CACHE_HOST="${registry.ci.deployHost}"
       ''
       [
         coreutils
         jq
         nix
-        openssl
         sops
         util-linux
       ];
@@ -201,7 +200,7 @@ symlinkJoin {
     ])
     mtlsGenerate
     mtlsRotate
-    ensureHydraKeys
+    ensureNixCacheKey
   ];
   meta = {
     description = "Host identity, SOPS enrollment and disk bootstrap";

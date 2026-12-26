@@ -26,20 +26,12 @@ let
     inherit listenAddresses;
   };
 
-  # Hydra's builder default stops scheduling below 10% free (~90-100 GiB on
-  # these ~1 TB roots). The live store plus /persist media can stay below that
-  # while yifuwuqi's queue-runner 20 GiB floor is still safe, silently disabling
-  # the fallback while yitaishi is off overnight. Use 5% (~46 GiB on yifuwuqi);
-  # `minimumDiskFree` remains yifuwuqi's hard stop, and yitaishi has no queue
-  # runner, so 5% of its root is its only floor.
   mkNixBuild =
     {
       useRemoteBuilders ? true,
       remoteBuilder,
       maxJobs,
       speedFactor,
-      buildDirAvailThreshold ? 5.0,
-      storeAvailThreshold ? 5.0,
     }:
     {
       enable = true;
@@ -48,8 +40,6 @@ let
         remoteBuilder
         maxJobs
         speedFactor
-        buildDirAvailThreshold
-        storeAvailThreshold
         ;
       systems = [
         "x86_64-linux"
@@ -250,21 +240,6 @@ in
           proxy = {
             websockets = false;
             bodySize = "512M";
-          };
-        };
-        hydra = {
-          name = "Hydra";
-          group = "Infrastructure";
-          icon = "nixos.png";
-          desktopIcon = "distributor-logo-nixos.svg";
-          domain = "hydra.${baseDomain}";
-          port = 24204;
-          grpcPort = 24205;
-          restPort = 24206;
-          wsPort = 24207;
-          notifyMetricsPort = 24208;
-          proxy = {
-            longTimeouts = true;
           };
         };
         nix-cache = {

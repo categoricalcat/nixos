@@ -1,20 +1,19 @@
-# Disposable multi-VM CD integration test (Phase 4 step 2):
-# Exercises the real `ci/deploy.sh` (matching
-# `.forgejo/workflows/cd.yml` steps: gate -> dry-activate -> diff -> switch/boot)
-# against real Hydra, Forgejo, isolated signed Harmonia cache, `hydra-bridge`,
-# `deploy-rs` (`deploy` + `activate-rs` + `magicRollback`), and OpenSSH:
+# Disposable multi-VM CD integration test:
+# Exercises the real `ci/deploy.sh` (matching `.forgejo/workflows/cd.yml` steps:
+# gate -> dry-activate -> diff -> switch/boot) against `ci-bridge`, standalone
+# isolated signed Harmonia cache + ledger.json, `deploy-rs` (`deploy` +
+# `activate-rs` + `magicRollback`), and OpenSSH:
 # - Per-host failure isolation (`yixiaoqing` fails `deploy-yixiaoqing` and is
 #   blocked at gate while `yitaishi` and `yifuwuqi` proceed).
 # - Ordering invariant: `yifuwuqi` always runs LAST even when passed first.
 # - Dry activation, closure diff, live `switch`, `.drv` transfer to remote host,
 #   `boot` staging (without altering `/run/current-system`), and rollback.
-# - Stale or corrupt per-run state fails closed without Hydra, else is re-resolved.
+# - Stale or corrupt per-run state fails closed without ledger, else re-resolves.
 # - Zero new Nix builds during deployment on both runner and remote target.
-{ nixpkgs, hydraBridge }:
+{ ciBridge }:
 { pkgs, lib, ... }:
 let
-  inherit (import (nixpkgs + "/nixos/tests/hydra/common.nix")) baseConfig;
-  inherit (import ./hydra-common.nix { inherit pkgs lib; })
+  inherit (import ./ci-common.nix { inherit pkgs lib; })
     flakeLock
     nixModule
     lanModule
@@ -46,12 +45,12 @@ let
 
   # Lightweight self-contained flake (zero nixpkgs input) exposing the exact
   # nixosConfigurations + deploy.nodes + hydraJobs contract expected by
-  # `ci/deploy.sh`, `deploy-rs`, and `hydra-bridge`.
+  # `ci/deploy.sh`, `deploy-rs`, and `ci-bridge`.
   mkCdFlakeNix =
     tag:
     pkgs.writeText "cd-flake-${tag}.nix" ''
       {
-        description = "Hydra CD VM fixture (${tag})";
+        description = "CI CD VM fixture (${tag})";
         outputs = { self }:
           let
             rev = self.rev or "dirty";
@@ -142,8 +141,8 @@ let
               builder = "/bin/sh";
               args = [ "-c" "echo ok > $out" ];
             };
-            hydraBridgePkg = derivation {
-              name = "hydra-bridge-${tag}";
+            ciBridgePkg = derivation {
+              name = "ci-bridge-${tag}";
               system = "x86_64-linux";
               PATH = "/sandbox-bin";
               builder = "/bin/sh";
@@ -151,7 +150,7 @@ let
                 "-c"
                 (lines [
                   "mkdir -p $out/bin"
-                  "ln -s /run/booted-system/sw/bin/hydra-bridge $out/bin/hydra-bridge"
+                  "ln -s /run/booted-system/sw/bin/ci-bridge $out/bin/ci-bridge"
                   # Without a trailing builtin (matching mkSystem/mkWrapper),
                   # nix-2.35.6+1 intermittently kills this sandboxed builder with SIGKILL.
                   "echo built $out"
@@ -189,10 +188,10 @@ let
                 yixiaoqing = mkNode "192.168.1.3" brokenWrapper;
               };
             };
-            packages.x86_64-linux.hydra-bridge = hydraBridgePkg;
+            packages.x86_64-linux.ci-bridge = ciBridgePkg;
             hydraJobs = {
               contracts = contractsCheck;
-              package-hydra-bridge = hydraBridgePkg;
+              package-ci-bridge = ciBridgePkg;
               nixos-yifuwuqi = sysYifuwuqi;
               nixos-yitaishi = sysYitaishi;
               nixos-yixiaoqing = sysYixiaoqing;
@@ -216,67 +215,38 @@ let
   };
 in
 {
-  name = "hydra-cd";
+  name = "ci-cd";
   nodes = {
-    yifuwuqi =
-      { config, ... }:
-      {
-        imports = [
-          baseConfig
-          nixModule
-          (lanModule "192.168.1.1")
-          cacheCoordinator
-        ];
-        # Override baseConfig's 2048 MiB default: Hydra + PostgreSQL + Forgejo
-        # + Harmonia + sshd OOM-kill builders inside 2 GiB.
-        virtualisation.memorySize = lib.mkForce 4096;
-        # Expose coreutils inside the real Nix sandbox for zero-input fixture
-        # derivations without disabling sandboxing; CD runs with max-jobs = 0.
-        nix.settings.extra-sandbox-paths = [ "/sandbox-bin=${pkgs.coreutils}/bin" ];
-        networking = {
-          hostName = "yifuwuqi";
-          firewall.allowedTCPPorts = [ 2222 ];
-        };
-        services = {
-          openssh = {
-            enable = true;
-            ports = [ 2222 ];
-            settings.PermitRootLogin = "prohibit-password";
-          };
-          forgejo = {
-            enable = true;
-            database.type = "sqlite3";
-            settings = {
-              server = {
-                HTTP_ADDR = "127.0.0.1";
-                HTTP_PORT = 3001;
-                DOMAIN = "127.0.0.1";
-                ROOT_URL = "http://127.0.0.1:3001/";
-                START_SSH_SERVER = false;
-              };
-              service.DISABLE_REGISTRATION = true;
-              webhook.ALLOWED_HOST_LIST = "loopback";
-            };
-          };
-          hydra.extraConfig = ''
-            <webhooks>
-              <gitea>
-                secret = fixture-cd-hmac
-              </gitea>
-            </webhooks>
-          '';
-        };
-        environment.systemPackages = [
-          config.services.forgejo.package
-          pkgs.curl
-          pkgs.deploy-rs
-          pkgs.dix
-          pkgs.git
-          pkgs.jq
-          pkgs.openssh
-          hydraBridge
-        ];
+    yifuwuqi = {
+      imports = [
+        nixModule
+        (lanModule "192.168.1.1")
+        cacheCoordinator
+      ];
+      virtualisation.memorySize = 2048;
+      # Expose coreutils inside the real Nix sandbox for zero-input fixture
+      # derivations without disabling sandboxing; CD runs with max-jobs = 0.
+      nix.settings.extra-sandbox-paths = [ "/sandbox-bin=${pkgs.coreutils}/bin" ];
+      networking = {
+        hostName = "yifuwuqi";
+        firewall.allowedTCPPorts = [ 2222 ];
       };
+      services.openssh = {
+        enable = true;
+        ports = [ 2222 ];
+        settings.PermitRootLogin = "prohibit-password";
+      };
+      environment.systemPackages = [
+        pkgs.curl
+        pkgs.deploy-rs
+        pkgs.dix
+        pkgs.git
+        pkgs.jq
+        pkgs.nix-eval-jobs
+        pkgs.openssh
+        ciBridge
+      ];
+    };
 
     yitaishi = {
       imports = [
@@ -311,17 +281,8 @@ in
 
     start_all()
     yifuwuqi.wait_for_unit("multi-user.target")
-    yifuwuqi.wait_for_unit("postgresql.target")
-    yifuwuqi.wait_for_unit("hydra-init.service")
-    yifuwuqi.wait_for_unit("hydra-queue-runner.service")
-    yifuwuqi.wait_for_unit("hydra-evaluator.service")
-    yifuwuqi.wait_for_unit("hydra-server.service")
-    yifuwuqi.wait_for_unit("hydra-builder.service")
-    yifuwuqi.wait_for_unit("forgejo.service")
     yifuwuqi.wait_for_unit("sshd.service")
     yifuwuqi.wait_for_unit("harmonia.socket")
-    yifuwuqi.wait_for_open_port(3000)
-    yifuwuqi.wait_for_open_port(3001)
     yifuwuqi.wait_for_open_port(2222)
     yitaishi.wait_for_unit("multi-user.target")
     yitaishi.wait_for_unit("sshd.service")
@@ -332,12 +293,12 @@ in
         "nix key generate-secret --key-name nix-cache-cd-1 > /run/cache-keys/secret && "
         "chmod 0400 /run/cache-keys/secret && "
         "nix key convert-secret-to-public < /run/cache-keys/secret > /run/cache-keys/pub && "
-        "runuser -u hydra -- hydra-bridge init-cache --cache-db /var/lib/nix-cache/db.sqlite"
+        "runuser -u nix-builder -- ci-bridge init-cache --cache-db /var/lib/nix-cache/db.sqlite"
     )
     pub_key = yifuwuqi.succeed("cat /run/cache-keys/pub").strip()
     yitaishi.succeed(
         "mkdir -p /run/cache-keys && "
-        f"printf 'extra-substituters = http://192.168.1.1:5000\nextra-trusted-public-keys = {pub_key}\n' > /run/cache-keys/client-nix.conf && "
+        f"printf 'extra-substituters = http://192.168.1.1:5000\\nextra-trusted-public-keys = {pub_key}\\n' > /run/cache-keys/client-nix.conf && "
         "systemctl restart nix-daemon.service"
     )
 
@@ -350,80 +311,35 @@ in
     deploy_pub = yifuwuqi.succeed("cat /run/cd-ssh/id_deploy.pub").strip()
     yitaishi.succeed(
         "mkdir -p /root/.ssh && chmod 700 /root/.ssh && "
-        f"printf '%s\n' '{deploy_pub}' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"
+        f"printf '%s\\n' '{deploy_pub}' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"
     )
 
-    # Bootstrap Hydra admin + Forgejo repo + signed push webhook.
-    yifuwuqi.succeed("hydra-create-user admin --role admin --password admin")
-    yifuwuqi.succeed("printf 'admin\n' > /run/hydra-admin-pw")
-    yifuwuqi.wait_until_succeeds(
-        'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/machines | jq -e "length >= 1"'
-    )
-    yifuwuqi.succeed(
-        "su -l forgejo -c 'GITEA_WORK_DIR=/var/lib/forgejo forgejo admin user create --admin "
-        "--username yi --password totallysafe --email yi@localhost --must-change-password=false'"
-    )
-    api_token = yifuwuqi.succeed(
-        "curl -fsS -X POST http://yi:totallysafe@127.0.0.1:3001/api/v1/users/yi/tokens "
-        "-H 'Accept: application/json' -H 'Content-Type: application/json' "
-        "-d '{\"name\":\"cd-test\",\"scopes\":[\"all\"]}' | jq -r '.sha1'"
-    ).strip()
-    yifuwuqi.succeed(
-        "curl -fsS -X POST http://127.0.0.1:3001/api/v1/user/repos "
-        "-H 'Accept: application/json' -H 'Content-Type: application/json' "
-        f"-H 'Authorization: token {api_token}' "
-        "-d '{\"name\":\"nixos\",\"private\":false,\"auto_init\":false}'"
-    )
-    yifuwuqi.succeed(
-        "curl -fsS -X POST http://127.0.0.1:3001/api/v1/repos/yi/nixos/hooks "
-        "-H 'Accept: application/json' -H 'Content-Type: application/json' "
-        f"-H 'Authorization: token {api_token}' "
-        "-d '{\"type\":\"gitea\",\"active\":true,\"events\":[\"push\"],"
-        "\"config\":{\"url\":\"http://127.0.0.1:3000/api/push-gitea\","
-        "\"content_type\":\"json\",\"secret\":\"fixture-cd-hmac\"}}'"
-    )
-    yifuwuqi.succeed(
-        "hydra-bridge sync-jobsets --hydra-url http://127.0.0.1:3000 "
-        "--password-file /run/hydra-admin-pw --project nixos "
-        "--repo-url http://127.0.0.1:3001/yi/nixos --keep-nr 3 --check-interval 0 --branches develop"
-    )
-
-    def wait_eval_builds(expected_eval_count):
-        yifuwuqi.wait_until_succeeds(
-            f'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/jobset/nixos/develop/evals '
-            f'| jq -e ".evals | length >= {expected_eval_count}"'
+    def run_ci_and_publish(run_key):
+        rev = yifuwuqi.succeed("git -C /tmp/cd-repo rev-parse HEAD").strip()
+        ev = json.loads(
+            yifuwuqi.succeed(
+                f"runuser -u nix-builder -- ci-bridge eval "
+                f"--flake 'git+file:///tmp/cd-repo#hydraJobs' --workers 2 --max-memory-size 1024 "
+                f"--repo yi/nixos --rev {rev} --branch develop --event push --run-key {run_key}"
+            )
         )
-        ev_id = yifuwuqi.succeed(
-            'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/jobset/nixos/develop/evals '
-            '| jq -r ".evals[0].id"'
-        ).strip()
-        for job, want in (
-            ("contracts", 0),
-            ("package-hydra-bridge", 0),
-            ("nixos-yifuwuqi", 0),
-            ("nixos-yitaishi", 0),
-            ("nixos-yixiaoqing", 0),
-            ("deploy-yifuwuqi", 0),
-            ("deploy-yitaishi", 0),
-            ("deploy-yixiaoqing", 1),
-        ):
-            yifuwuqi.wait_until_succeeds(
-                f'curl -fsSL -H "Accept: application/json" http://127.0.0.1:3000/eval/{ev_id}/job/{job} '
-                '| jq -e ".finished == 1"'
+        for item in ev["matrix"]:
+            cmd = (
+                f"runuser -u nix-builder -- ci-bridge build "
+                f"--run-key {run_key} --job '{item['job']}' --drv '{item['drvPath']}' --local-slots 2"
             )
-            build = json.loads(
-                yifuwuqi.succeed(
-                    f'curl -fsSL -H "Accept: application/json" http://127.0.0.1:3000/eval/{ev_id}/job/{job}'
-                )
+            if item["job"] == "deploy-yixiaoqing":
+                yifuwuqi.fail(cmd)
+            else:
+                yifuwuqi.succeed(cmd)
+        pub = json.loads(
+            yifuwuqi.succeed(
+                f"runuser -u nix-builder -- ci-bridge publish "
+                f"--run-key {run_key} --allowed-branches main,develop --keep-per-branch 3"
             )
-            assert build["buildstatus"] == want, (
-                f"eval {ev_id}/{job}: expected buildstatus {want}, got {build['buildstatus']} ({build['drvpath']})"
-            )
-        yifuwuqi.succeed(
-            "runuser -u hydra -- hydra-bridge sync-cache --hydra-url http://127.0.0.1:3000 "
-            "--project nixos --jobsets develop --keep-nr 3"
         )
-        return ev_id
+        assert pub["allChecksGreen"] is True, pub
+        assert pub["failedJobs"] == 1, pub
 
     def count_daemon_builds(node):
         logs = node.succeed("journalctl -u nix-daemon.service -o cat --no-pager")
@@ -432,15 +348,15 @@ in
     def cd_env(state_file, gh_out):
         return (
             f"DEPLOY_REGISTRY_FILE=${testAddresses} "
-            f"DEPLOY_REPO=yi/nixos HYDRA_INTERNAL_URL=http://127.0.0.1:3000 "
+            f"DEPLOY_REPO=yi/nixos "
             f"NIX_CACHE_INTERNAL_URL=http://192.168.1.1:5000 "
+            f"NIX_CACHE_LEDGER=/var/lib/nix-cache/ledger.json "
             f"NIX_CACHE_PUBKEY_FILE=/run/cache-keys/pub "
-            f"HYDRA_PROJECT=nixos HYDRA_JOBSETS=develop "
             f"SSH_KEY=/run/cd-ssh/id_deploy "
             f"DEPLOY_STATE_FILE={state_file} GITHUB_OUTPUT={gh_out}"
         )
 
-    # --- Commit rev1: copy real ci/{deploy,lib}.sh into checkout & push ---
+    # --- Commit rev1: copy real ci/{deploy,lib}.sh into checkout & run CI ---
     yifuwuqi.succeed(
         "mkdir -p /tmp/cd-repo/ci && git -C /tmp/cd-repo init -b develop && "
         "git -C /tmp/cd-repo config user.name Yi && git -C /tmp/cd-repo config user.email yi@localhost && "
@@ -449,10 +365,10 @@ in
         "cp ${cdFlakeRev1} /tmp/cd-repo/flake.nix && cp ${flakeLock} /tmp/cd-repo/flake.lock && "
         "git -C /tmp/cd-repo add ci/deploy.sh ci/lib.sh flake.nix flake.lock && "
         "git -C /tmp/cd-repo commit -m 'rev1' && "
-        "git -C /tmp/cd-repo remote add origin http://yi:totallysafe@127.0.0.1:3001/yi/nixos.git && "
-        "git -C /tmp/cd-repo push -u origin develop"
+        "chown -R nix-builder:nix-builder /tmp/cd-repo && "
+        "git config --global --add safe.directory /tmp/cd-repo"
     )
-    wait_eval_builds(1)
+    run_ci_and_publish("run-1")
 
     # Snapshot build counts BEFORE CD runs — must not increase during CD!
     yifuwuqi_builds_before = count_daemon_builds(yifuwuqi)
@@ -506,20 +422,20 @@ in
     yifuwuqi.succeed(
         "cp ${cdFlakeRev2} /tmp/cd-repo/flake.nix && "
         "git -C /tmp/cd-repo add flake.nix && git -C /tmp/cd-repo commit -m 'rev2' && "
-        "git -C /tmp/cd-repo push origin develop"
+        "chown -R nix-builder:nix-builder /tmp/cd-repo"
     )
-    wait_eval_builds(2)
+    run_ci_and_publish("run-2")
 
     yifuwuqi_builds_before_2 = count_daemon_builds(yifuwuqi)
     yitaishi_builds_before_2 = count_daemon_builds(yitaishi)
 
-    # A stale (rev1) or corrupt state file is not trusted: without Hydra the gate
-    # fails closed, with Hydra it re-resolves.
+    # A stale (rev1) or corrupt state file is not trusted: without a valid ledger
+    # the gate fails closed, with the real ledger it re-resolves.
     yifuwuqi.succeed("cp /run/cd-state-1.json /run/cd-state-2.json && echo '{' > /run/cd-state-3.json")
     for state in ("/run/cd-state-2.json", "/run/cd-state-3.json"):
         env = f"cd /tmp/cd-repo && {cd_env(state, '/run/cd-out-2.txt')}"
         gate = "./ci/deploy.sh gate yitaishi yifuwuqi"
-        yifuwuqi.fail(f"{env} HYDRA_INTERNAL_URL=http://127.0.0.1:3999 {gate}")
+        yifuwuqi.fail(f"{env} NIX_CACHE_LEDGER=/run/missing-ledger.json {gate}")
         yifuwuqi.succeed(f"{env} {gate}")
     yifuwuqi.succeed(
         f"cd /tmp/cd-repo && {cd_env('/run/cd-state-2.json', '/run/cd-out-boot.txt')} "

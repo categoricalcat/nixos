@@ -1,0 +1,10 @@
+groups:
+  - name: nix-cache
+    rules:
+      - alert: NixCacheDown
+        expr: up{job="nix-cache"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Signed Nix binary cache (harmonia) is unavailable on {{ $labels.instance }}"

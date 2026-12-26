@@ -222,14 +222,14 @@ ______________________________________________________________________
 
 ## 7. Step 6: Post-Deployment Service Initialization
 
-### 7.1 Hydra CI & Signed Binary Cache (on `yifuwuqi`)
+### 7.1 Signed Binary Cache (on `yifuwuqi`)
 
 ```bash
-# 1. Mint & ingest Hydra/Harmonia credentials (as root from repo root)
-bash secrets/scripts/ci/ensure-hydra-keys.sh
+# 1. Mint & ingest the Harmonia signing key (as root from repo root)
+bash secrets/scripts/ci/ensure-nix-cache-key.sh
 
-# 2. Verify coordinator, local builder, and Harmonia units
-systemctl status hydra-server hydra-evaluator hydra-queue-runner hydra-builder harmonia hydra-cache-sync.timer
+# 2. Verify Harmonia and cache initialization units
+systemctl status harmonia nix-cache-init
 
 # 3. Verify signed cache endpoint
 curl -sf http://127.0.0.1:24209/nix-cache-info

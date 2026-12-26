@@ -55,7 +55,6 @@ let
     forgejo.description = "Git forge";
     goaccess.description = "Web analytics";
     grafana.description = "Metrics & logs";
-    hydra.description = "Nix CI";
     jellyfin = {
       description = "Media streaming";
       healthPath = "/health";

@@ -9,27 +9,24 @@
     { config, pkgs, ... }:
     {
       checks = {
-        # Pinned nixos/tests/hydra (Phase 2 steps 1–3 + Phase 3.2).
-        hydra-ci = pkgs.testers.runNixOSTest (
-          import ./hydra-ci-test.nix {
-            inherit (inputs) nixpkgs;
-            hydraBridge = config.packages.hydra-bridge;
+        # Forgejo Actions matrix CI + ssh-ng distributed builds + offline fallback.
+        ci-distributed-build = pkgs.testers.runNixOSTest (
+          import ./ci-distributed-build-test.nix {
+            ciBridge = config.packages.ci-bridge;
           }
         );
 
-        # Isolated Harmonia signed cache qualification (Phase 3.3).
-        hydra-cache = pkgs.testers.runNixOSTest (
-          import ./hydra-cache-test.nix {
-            inherit (inputs) nixpkgs;
-            hydraBridge = config.packages.hydra-bridge;
+        # Isolated Harmonia signed cache qualification (retention, GC, negative checks).
+        ci-cache = pkgs.testers.runNixOSTest (
+          import ./ci-cache-test.nix {
+            ciBridge = config.packages.ci-bridge;
           }
         );
 
-        # Manual CD with Hydra gate, deploy-rs, boot/rollback, and zero builds (Phase 4.2).
-        hydra-cd = pkgs.testers.runNixOSTest (
-          import ./hydra-cd-test.nix {
-            inherit (inputs) nixpkgs;
-            hydraBridge = config.packages.hydra-bridge;
+        # Manual CD with ledger gate, deploy-rs, boot/rollback, and zero builds.
+        ci-cd = pkgs.testers.runNixOSTest (
+          import ./ci-cd-test.nix {
+            ciBridge = config.packages.ci-bridge;
           }
         );
 

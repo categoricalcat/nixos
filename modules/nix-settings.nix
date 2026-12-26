@@ -19,7 +19,7 @@ let
 in
 {
   imports = [
-    ./services/ci/hydra/cache-client.nix
+    ./services/ci/nix-cache-client.nix
   ];
 
   environment = {

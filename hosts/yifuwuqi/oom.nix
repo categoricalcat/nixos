@@ -28,15 +28,16 @@ in
       # Local builds run here; client-side `nix eval` stays in the caller's
       # cgroup (user.slice, agent and runner units).
       nix-daemon.serviceConfig = {
-        MemoryHigh = "6G";
-        MemoryMax = "8G";
+        MemoryHigh = "8G";
+        MemoryMax = "10G";
       };
       opencode.serviceConfig = agentCaps;
       dsh.serviceConfig = agentCaps;
-      # Runner jobs' nix builds count against nix-daemon, not these caps.
+      # Runner jobs' nix-eval-jobs runs inside this cgroup (2 * 4608 MiB = 9 GiB
+      # budget); actual nix builds run in nix-daemon or remote builders.
       forgejo-runner-yifuwuqi.serviceConfig = {
-        MemoryHigh = "4G";
-        MemoryMax = "6G";
+        MemoryHigh = "9G";
+        MemoryMax = "11G";
       };
       postgresql.serviceConfig.ManagedOOMPreference = "avoid";
       llama-cpp.serviceConfig.ManagedOOMPreference = "avoid";

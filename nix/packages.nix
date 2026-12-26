@@ -17,7 +17,7 @@
       packages = {
         arr = pkgs.callPackage ../packages/arr { };
         torrent-indexer = pkgs.callPackage ../packages/arr/torrent-indexer.nix { };
-        hydra-bridge = pkgs.callPackage ../packages/hydra-bridge { };
+        ci-bridge = pkgs.callPackage ../packages/ci-bridge { };
         typst = pkgs.callPackage ../packages/typst { };
         zero-parades = pkgs.callPackage ../packages/zero-parades { };
         fluxer = pkgs.callPackage ../packages/fluxer { };

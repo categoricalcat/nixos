@@ -1,10 +1,14 @@
-// Isolated Harmonia SQLite DB and GC roots reconciler for retained Hydra closures.
+// Isolated Harmonia SQLite DB and GC root helpers.
 //
 // Computes transitive closures directly via a recursive CTE on the host Nix
 // SQLite database (read-only), avoiding nix-store subprocesses and nix-daemon
 // privileges, then updates Harmonia's private DB in place inside one atomic
 // transaction (journal_mode=DELETE keeps read-only Harmonia readers safe on
 // the same inode).
+//
+// GC root updates are split into `ensureGcRoots` (additive) and `pruneGcRoots`
+// (removal) so publishers enforce the crash-safe order:
+//   create GC roots -> sync db.sqlite -> atomic ledger rename -> prune old roots.
 
 import {
   chmodSync,
@@ -19,24 +23,7 @@ import {
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import {
-  compareCodeUnit,
-  extractOutputs,
-  fetchEvaluationBuilds,
-  fetchJobsetEvaluations,
-  type HydraBuild,
-  trimTrailingSlash,
-} from "./hydra.ts";
-
-export interface CacheSyncOptions {
-  cacheDatabasePath: string;
-  gcRootsDirectory: string;
-  hostDatabasePath: string;
-  hydraUrl: string;
-  jobsets: readonly string[];
-  keepNumber: number;
-  project: string;
-}
+import { compareCodeUnit } from "./common.ts";
 
 export interface CacheSyncStats {
   refs: number;
@@ -97,20 +84,26 @@ const CACHE_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS IndexDerivationOutputs on DerivationOutputs(path);
 `;
 
-const reconcileGcRoots = (
-  gcRootsDirectory: string,
+const desiredRootLinks = (
   rootPaths: ReadonlySet<string>,
-): number => {
-  mkdirSync(gcRootsDirectory, { recursive: true });
+): Map<string, string> => {
   const desired = new Map<string, string>();
 
   for (const rootPath of [...rootPaths].toSorted(compareCodeUnit)) {
     if (existsSync(rootPath)) desired.set(path.basename(rootPath), rootPath);
   }
 
-  for (const name of readdirSync(gcRootsDirectory)) {
-    if (!desired.has(name)) unlinkSync(path.join(gcRootsDirectory, name));
-  }
+  return desired;
+};
+
+// Additive only: creates missing or mismatched GC root symlinks without
+// deleting any existing roots (safe before syncing db.sqlite and ledger.json).
+export const ensureGcRoots = (
+  gcRootsDirectory: string,
+  rootPaths: ReadonlySet<string>,
+): number => {
+  mkdirSync(gcRootsDirectory, { recursive: true });
+  const desired = desiredRootLinks(rootPaths);
 
   for (const [name, target] of desired) {
     const linkPath = path.join(gcRootsDirectory, name);
@@ -134,6 +127,63 @@ const reconcileGcRoots = (
   return desired.size;
 };
 
+// Removes GC root symlinks not present in the retained root set.
+export const pruneGcRoots = (
+  gcRootsDirectory: string,
+  rootPaths: ReadonlySet<string>,
+): number => {
+  if (!existsSync(gcRootsDirectory)) return 0;
+
+  const desired = desiredRootLinks(rootPaths);
+  let removed = 0;
+
+  for (const name of readdirSync(gcRootsDirectory)) {
+    if (desired.has(name)) {
+      continue;
+    }
+
+    unlinkSync(path.join(gcRootsDirectory, name));
+    removed += 1;
+  }
+
+  return removed;
+};
+
+// Checks which candidate store paths are both registered in host ValidPaths
+// and currently present on disk.
+export const queryValidStorePaths = (
+  hostDatabasePath: string,
+  candidatePaths: Iterable<string>,
+): Set<string> => {
+  const uniqueCandidates = [...new Set(candidatePaths)].filter((candidate) =>
+    existsSync(candidate),
+  );
+  if (uniqueCandidates.length === 0) return new Set();
+
+  const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
+
+  try {
+    source.exec("PRAGMA busy_timeout = 5000");
+    source.exec(
+      "CREATE TEMP TABLE IF NOT EXISTS _check (path TEXT PRIMARY KEY); DELETE FROM _check;",
+    );
+    const insertCandidate = source.prepare(
+      "INSERT OR IGNORE INTO _check(path) VALUES (?)",
+    );
+
+    for (const candidate of uniqueCandidates) insertCandidate.run(candidate);
+
+    const rows = source
+      .prepare(
+        "SELECT v.path FROM ValidPaths v INNER JOIN _check c ON v.path = c.path",
+      )
+      .all() as { path: string }[];
+    return new Set(rows.map((row) => row.path));
+  } finally {
+    source.close();
+  }
+};
+
 export const initEmptyCacheDatabase = (cacheDatabasePath: string): void => {
   mkdirSync(path.dirname(cacheDatabasePath), { recursive: true });
   const database = new DatabaseSync(cacheDatabasePath);
@@ -150,11 +200,13 @@ export const initEmptyCacheDatabase = (cacheDatabasePath: string): void => {
 export const syncIsolatedCacheDatabase = (
   hostDatabasePath: string,
   cacheDatabasePath: string,
-  gcRootsDirectory: string,
   rootPaths: ReadonlySet<string>,
 ): CacheSyncStats => {
-  const rootsCount = reconcileGcRoots(gcRootsDirectory, rootPaths);
   mkdirSync(path.dirname(cacheDatabasePath), { recursive: true });
+
+  const existingRoots = [...rootPaths]
+    .toSorted(compareCodeUnit)
+    .filter((rootPath) => existsSync(rootPath));
 
   const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
   const target = new DatabaseSync(cacheDatabasePath);
@@ -163,7 +215,6 @@ export const syncIsolatedCacheDatabase = (
     source.exec("PRAGMA busy_timeout = 5000");
     target.exec(CACHE_SCHEMA_SQL);
 
-    // Compute exact transitive closure of existing roots inside SQLite.
     source.exec(
       "CREATE TEMP TABLE IF NOT EXISTS _roots (path TEXT PRIMARY KEY); DELETE FROM _roots;",
     );
@@ -171,9 +222,7 @@ export const syncIsolatedCacheDatabase = (
       "INSERT OR IGNORE INTO _roots(path) VALUES (?)",
     );
 
-    for (const rootPath of [...rootPaths].toSorted(compareCodeUnit)) {
-      if (existsSync(rootPath)) insertRoot.run(rootPath);
-    }
+    for (const rootPath of existingRoots) insertRoot.run(rootPath);
 
     source.exec(`
       CREATE TEMP TABLE IF NOT EXISTS _closure (id INTEGER PRIMARY KEY);
@@ -259,57 +308,11 @@ export const syncIsolatedCacheDatabase = (
 
     return {
       refs: referenceRows.length,
-      roots: rootsCount,
+      roots: existingRoots.length,
       valid_paths: validRows.length,
     };
   } finally {
     target.close();
     source.close();
   }
-};
-
-const collectBuildRoots = (
-  builds: readonly HydraBuild[],
-  rootPaths: Set<string>,
-): void => {
-  for (const build of builds) {
-    if (build.finished !== 1 || build.buildstatus !== 0) continue;
-
-    if (typeof build.drvpath === "string" && existsSync(build.drvpath)) {
-      rootPaths.add(build.drvpath);
-    }
-
-    const outputPaths = Object.values(extractOutputs(build));
-
-    for (const outputPath of outputPaths) {
-      if (existsSync(outputPath)) rootPaths.add(outputPath);
-    }
-  }
-};
-
-export const syncCache = async (
-  options: CacheSyncOptions,
-): Promise<CacheSyncStats> => {
-  const hydraBase = trimTrailingSlash(options.hydraUrl);
-  const rootPaths = new Set<string>();
-
-  for (const jobset of options.jobsets) {
-    const evaluations = await fetchJobsetEvaluations(
-      hydraBase,
-      options.project,
-      jobset,
-    );
-
-    for (const evaluation of evaluations.slice(0, options.keepNumber)) {
-      const builds = await fetchEvaluationBuilds(hydraBase, evaluation.id);
-      collectBuildRoots(builds, rootPaths);
-    }
-  }
-
-  return syncIsolatedCacheDatabase(
-    options.hostDatabasePath,
-    options.cacheDatabasePath,
-    options.gcRootsDirectory,
-    rootPaths,
-  );
 };

@@ -1,29 +1,27 @@
-# Disposable VM qualification test for the isolated signed Harmonia CI cache
-# (Phase 3 step 3):
+# Disposable VM qualification test for the isolated signed Harmonia CI cache:
 # - Fresh client store with builds disabled (`max-jobs = 0`, `builders = ""`)
 #   and ONLY `http://192.168.1.1:5000` enabled fetches full signed system,
 #   wrapper, package, and shell closures plus `.drv` closures before and after
 #   `nix-collect-garbage`.
-# - Verifies rollback retention (`keepnr = 3`: rev2..rev4 kept) and reclamation
-#   of expired rev1 from both the isolated SQLite DB (404) and host `/nix/store`.
-# - Negative checks: wrong signing key rejected, missing reference rejected,
-#   and unrelated local/bot-only host `/nix/store` paths return 404 (never
-#   signed or served).
-{ nixpkgs, hydraBridge }:
+# - Verifies rollback retention (`keep-per-branch = 3`: rev2..rev4 kept, rev1
+#   reclaimed from isolated DB (404) and host `/nix/store`), plus preservation
+#   of the latest all-green run on `develop` even after 3 consecutive failures.
+# - Verifies I1 cache isolation: PR events and non-allowed branches are refused;
+#   unrelated local/bot host store paths return 404; wrong signing key and
+#   missing transitive reference fail closed.
+{ ciBridge }:
 { pkgs, lib, ... }:
 let
-  inherit (import (nixpkgs + "/nixos/tests/hydra/common.nix")) baseConfig;
-  inherit (import ./hydra-common.nix { inherit pkgs lib; })
+  inherit (import ./ci-common.nix { inherit pkgs lib; })
     flakeLock
     nixModule
     lanModule
     cacheCoordinator
-    hydraPutJobset
     ;
 
   mkRevFlake =
-    revTag:
-    pkgs.runCommand "hydra-cache-flake-${revTag}" { } ''
+    revTag: breakCheck:
+    pkgs.runCommand "ci-cache-flake-${revTag}" { } ''
       mkdir "$out"
       cat > "$out/flake.nix" <<'EOF'
       {
@@ -41,8 +39,12 @@ let
             sys = mkDrv "cache-system-${revTag}" "echo system-${revTag} ''${pkg} > ''$out";
             wrapper = mkDrv "cache-wrapper-${revTag}" "echo wrapper-${revTag} ''${sys} > ''$out";
             shell = mkDrv "cache-shell-${revTag}" "echo shell-${revTag} ''${pkg} > ''$out";
+            check = mkDrv "cache-check-${revTag}" ${
+              if breakCheck then ''"echo broken >&2; exit 1"'' else ''"echo ok-${revTag} > ''$out"''
+            };
           in {
             hydraJobs = {
+              contracts = check;
               package-demo = pkg;
               nixos-demo = sys;
               deploy-demo = wrapper;
@@ -54,25 +56,29 @@ let
       cp ${flakeLock} "$out/flake.lock"
     '';
 
-  rev1 = mkRevFlake "rev1";
-  rev2 = mkRevFlake "rev2";
-  rev3 = mkRevFlake "rev3";
-  rev4 = mkRevFlake "rev4";
+  rev1 = mkRevFlake "rev1" false;
+  rev2 = mkRevFlake "rev2" false;
+  rev3 = mkRevFlake "rev3" false;
+  rev4 = mkRevFlake "rev4" false;
+  devGreen = mkRevFlake "dev0" false;
+  devBad1 = mkRevFlake "devbad1" true;
+  devBad2 = mkRevFlake "devbad2" true;
+  devBad3 = mkRevFlake "devbad3" true;
 in
 {
-  name = "hydra-cache";
+  name = "ci-cache";
   nodes = {
     coordinator = {
       imports = [
-        baseConfig
         nixModule
         (lanModule "192.168.1.1")
         cacheCoordinator
       ];
       environment.systemPackages = [
-        hydraPutJobset
-        hydraBridge
+        pkgs.jq
+        pkgs.nix-eval-jobs
         pkgs.sqlite
+        ciBridge
       ];
     };
 
@@ -95,17 +101,10 @@ in
 
     start_all()
     coordinator.wait_for_unit("multi-user.target")
-    coordinator.wait_for_unit("postgresql.target")
-    coordinator.wait_for_unit("hydra-init.service")
-    coordinator.wait_for_unit("hydra-queue-runner.service")
-    coordinator.wait_for_unit("hydra-evaluator.service")
-    coordinator.wait_for_unit("hydra-server.service")
-    coordinator.wait_for_unit("hydra-builder.service")
-    coordinator.wait_for_open_port(3000)
     coordinator.wait_for_unit("harmonia.socket")
     client.wait_for_unit("multi-user.target")
 
-    # Verify Hydra's keep-outputs / keep-derivations settings are active.
+    # Verify standalone keep-outputs / keep-derivations settings are active.
     nix_cfg = coordinator.succeed("nix config show")
     assert "keep-outputs = true" in nix_cfg
     assert "keep-derivations = true" in nix_cfg
@@ -123,48 +122,76 @@ in
 
     # Verify init-cache creates a readable empty DB so harmonia starts cleanly on cold boot.
     coordinator.succeed(
-        "runuser -u hydra -- hydra-bridge init-cache --cache-db /var/lib/nix-cache/db.sqlite"
+        "runuser -u nix-builder -- ci-bridge init-cache --cache-db /var/lib/nix-cache/db.sqlite"
     )
     assert client.succeed(
         "curl -s -o /dev/null -w '%{http_code}' http://192.168.1.1:5000/nix-cache-info"
     ).strip() == "200"
 
-    coordinator.succeed("hydra-create-user admin --role admin --password admin")
-    coordinator.wait_until_succeeds(
-        'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/machines | jq -e "length >= 1"'
-    )
-
-    # Build 4 sequential revisions (keepnr = 3 -> rev2..rev4 retained, rev1 expires).
-    rev_builds = {}
-    for idx, (tag, path) in enumerate([
-        ("rev1", "${rev1}"),
-        ("rev2", "${rev2}"),
-        ("rev3", "${rev3}"),
-        ("rev4", "${rev4}"),
-    ], start=1):
-        coordinator.succeed(f"hydra-put-jobset main path:{path} 0 3")
-        coordinator.wait_until_succeeds(
-            f'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/jobset/ci/main/evals '
-            f'| jq -e ".evals | length >= {idx}"'
+    def run_ci_cycle(flake_path, branch, event, run_key, sha_char, allow_fail=False):
+        sha = sha_char * 40
+        ev = json.loads(
+            coordinator.succeed(
+                f"runuser -u nix-builder -- ci-bridge eval "
+                f"--flake 'path:{flake_path}#hydraJobs' --workers 2 --max-memory-size 1024 "
+                f"--repo yi/nixos --rev {sha} --branch {branch} --event {event} --run-key {run_key}"
+            )
         )
-        ev_id = coordinator.succeed(
-            'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/jobset/ci/main/evals '
-            '| jq -r ".evals[0].id"'
-        ).strip()
-        for job in ("package-demo", "nixos-demo", "deploy-demo", "shell-demo"):
-            coordinator.wait_until_succeeds(
-                f'curl -fsSL -H "Accept: application/json" http://127.0.0.1:3000/eval/{ev_id}/job/{job} '
-                '| jq -e ".finished == 1 and .buildstatus == 0"'
+        for item in ev["matrix"]:
+            cmd = (
+                f"runuser -u nix-builder -- ci-bridge build "
+                f"--run-key {run_key} --job '{item['job']}' --drv '{item['drvPath']}' --local-slots 2"
             )
-        builds = {
-            b["job"]: b
-            for b in json.loads(
-                coordinator.succeed(
-                    f'curl -fsS -H "Accept: application/json" http://127.0.0.1:3000/eval/{ev_id}/builds'
-                )
+            if allow_fail:
+                coordinator.succeed(f"{cmd} || true")
+            else:
+                coordinator.succeed(cmd)
+        return ev
+
+    # I1 negative checks: pull_request and non-allowed branch refused before touching cache.
+    run_ci_cycle("${rev1}", "develop", "pull_request", "pr-blocked", "a")
+    coordinator.fail("runuser -u nix-builder -- ci-bridge publish --run-key pr-blocked --allowed-branches main,develop")
+    coordinator.fail("test -e /var/lib/nix-cache/ledger.json")
+
+    run_ci_cycle("${rev1}", "feature/nope", "push", "branch-blocked", "b")
+    coordinator.fail("runuser -u nix-builder -- ci-bridge publish --run-key branch-blocked --allowed-branches main,develop")
+    coordinator.fail("test -e /var/lib/nix-cache/ledger.json")
+
+    # Clean up un-published test run gcroots so rev1 can be collected after expiry below.
+    coordinator.succeed("rm -rf /nix/var/nix/gcroots/ci-runs/pr-blocked /nix/var/nix/gcroots/ci-runs/branch-blocked")
+
+    # Build + publish 4 sequential revisions on main (keep-per-branch = 3 -> rev2..rev4 kept, rev1 expires).
+    rev_manifests = {}
+    for tag, path, ch in [
+        ("rev1", "${rev1}", "1"),
+        ("rev2", "${rev2}", "2"),
+        ("rev3", "${rev3}", "3"),
+        ("rev4", "${rev4}", "4"),
+    ]:
+        ev = run_ci_cycle(path, "main", "push", f"main-{tag}", ch)
+        pub = json.loads(
+            coordinator.succeed(
+                f"runuser -u nix-builder -- ci-bridge publish --run-key main-{tag} "
+                f"--allowed-branches main,develop --keep-per-branch 3"
             )
-        }
-        rev_builds[tag] = builds
+        )
+        assert pub["allChecksGreen"] is True, pub
+        rev_manifests[tag] = ev["manifest"]["jobs"]
+
+    # Build + publish 1 green baseline on develop followed by 3 broken runs -> green baseline stays pinned!
+    dev0_ev = run_ci_cycle("${devGreen}", "develop", "push", "dev-0", "5")
+    coordinator.succeed(
+        "runuser -u nix-builder -- ci-bridge publish --run-key dev-0 --allowed-branches main,develop --keep-per-branch 3"
+    )
+    for idx, (path, ch) in enumerate([("${devBad1}", "6"), ("${devBad2}", "7"), ("${devBad3}", "8")], start=1):
+        run_ci_cycle(path, "develop", "push", f"dev-bad-{idx}", ch, allow_fail=True)
+        pub = json.loads(
+            coordinator.succeed(
+                f"runuser -u nix-builder -- ci-bridge publish --run-key dev-bad-{idx} "
+                f"--allowed-branches main,develop --keep-per-branch 3"
+            )
+        )
+        assert pub["allChecksGreen"] is False, pub
 
     # Create unrelated local developer path and bot-only sandbox path in host /nix/store.
     local_dev = coordinator.succeed(
@@ -175,14 +202,6 @@ in
         "nix-build --no-out-link -E "
         "'derivation { name = \"bot-only-sandbox\"; system = \"x86_64-linux\"; builder = \"/bin/sh\"; args = [\"-c\" \"echo bot-only > $out\"]; }'"
     ).strip()
-
-    # Sync isolated Harmonia SQLite DB + GC roots (keepnr = 3).
-    sync_stats = json.loads(
-        coordinator.succeed(
-            "hydra-bridge sync-cache --hydra-url http://127.0.0.1:3000 --project ci --jobsets main --keep-nr 3"
-        )
-    )
-    assert sync_stats["roots"] > 0 and sync_stats["valid_paths"] > 0, sync_stats
 
     def hash_part(store_path):
         return os.path.basename(store_path).split("-", 1)[0]
@@ -199,11 +218,10 @@ in
     # --- Pre-GC client fetch (fresh store, builds disabled, ONLY proposed cache) ---
     for tag in ("rev2", "rev3", "rev4"):
         for job in ("package-demo", "nixos-demo", "deploy-demo", "shell-demo"):
-            out_p = rev_builds[tag][job]["buildoutputs"]["out"]["path"]
+            out_p = rev_manifests[tag][job]["outputs"]["out"]
             client.succeed(client_fetch("/tmp/fresh-pre-gc", out_p))
             assert tag in client.succeed(f"cat /tmp/fresh-pre-gc{out_p}")
-        # Verify .drv availability for CD on deploy-demo wrapper.
-        drv_p = rev_builds[tag]["deploy-demo"]["drvpath"]
+        drv_p = rev_manifests[tag]["deploy-demo"]["drvPath"]
         client.succeed(client_fetch("/tmp/fresh-pre-gc", drv_p, drv=True))
         client.succeed(f"test -f /tmp/fresh-pre-gc{drv_p}")
 
@@ -211,7 +229,7 @@ in
     for forbidden in (
         local_dev,
         bot_only,
-        rev_builds["rev1"]["nixos-demo"]["buildoutputs"]["out"]["path"],
+        rev_manifests["rev1"]["nixos-demo"]["outputs"]["out"],
     ):
         hp = hash_part(forbidden)
         code = client.succeed(
@@ -221,37 +239,32 @@ in
         client.fail(client_fetch("/tmp/fresh-neg", forbidden))
 
     # --- Negative check: wrong signature key rejected ---
-    rev4_sys = rev_builds["rev4"]["nixos-demo"]["buildoutputs"]["out"]["path"]
+    rev4_sys = rev_manifests["rev4"]["nixos-demo"]["outputs"]["out"]
     client.fail(client_fetch("/tmp/fresh-wrong-sig", rev4_sys, key=wrong_pub))
 
-    # --- Run Hydra GC roots cleanup + nix-collect-garbage on coordinator ---
-    # hydra-update-gc-roots retains roots younger than 24h (ctime < now - 86400);
-    # advance the VM clock past that grace window to exercise real reclamation.
-    coordinator.succeed("date -s '+25 hours'")
-    coordinator.succeed("runuser -u hydra -- hydra-update-gc-roots")
-    coordinator.succeed(
-        "hydra-bridge sync-cache --hydra-url http://127.0.0.1:3000 --project ci --jobsets main --keep-nr 3"
-    )
+    # --- Run nix-collect-garbage on coordinator ---
     coordinator.succeed("nix-collect-garbage")
 
     # Expired rev1 output must be reclaimed from host /nix/store (no GC root left).
-    rev1_sys = rev_builds["rev1"]["nixos-demo"]["buildoutputs"]["out"]["path"]
+    rev1_sys = rev_manifests["rev1"]["nixos-demo"]["outputs"]["out"]
     coordinator.fail(f"test -e '{rev1_sys}'")
 
-    # --- Post-GC client fetch into a SECOND fresh store: retained rev2..rev4 intact ---
+    # --- Post-GC client fetch into a SECOND fresh store: retained rev2..rev4 & dev0 baseline intact ---
     for tag in ("rev2", "rev3", "rev4"):
         for job in ("package-demo", "nixos-demo", "deploy-demo", "shell-demo"):
-            out_p = rev_builds[tag][job]["buildoutputs"]["out"]["path"]
+            out_p = rev_manifests[tag][job]["outputs"]["out"]
             client.succeed(client_fetch("/tmp/fresh-post-gc", out_p))
             assert tag in client.succeed(f"cat /tmp/fresh-post-gc{out_p}")
-        drv_p = rev_builds[tag]["deploy-demo"]["drvpath"]
+        drv_p = rev_manifests[tag]["deploy-demo"]["drvPath"]
         client.succeed(client_fetch("/tmp/fresh-post-gc", drv_p, drv=True))
         client.succeed(f"test -f /tmp/fresh-post-gc{drv_p}")
 
+    dev0_sys = dev0_ev["manifest"]["jobs"]["nixos-demo"]["outputs"]["out"]
+    client.succeed(client_fetch("/tmp/fresh-post-gc", dev0_sys))
+    assert "dev0" in client.succeed(f"cat /tmp/fresh-post-gc{dev0_sys}")
+
     # --- Negative check: missing reference rejected ---
-    # Remove rev4's transitive dependency (`cache-lib-rev4`) from isolated cache DB
-    # while leaving `nixos-demo` intact -> client closure fetch must fail closed.
-    rev4_pkg = rev_builds["rev4"]["package-demo"]["buildoutputs"]["out"]["path"]
+    rev4_pkg = rev_manifests["rev4"]["package-demo"]["outputs"]["out"]
     rev4_lib = coordinator.succeed(
         f"nix-store -q --references '{rev4_pkg}'"
     ).strip().splitlines()[0]

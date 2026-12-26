@@ -152,7 +152,7 @@ in
 
         ruleFiles = [
           ./rules/crypto.yml
-          ./rules/hydra.yml
+          ./rules/nix-cache.yml
         ];
 
         scrapeConfigs = [
@@ -160,15 +160,6 @@ in
           (mkCentralIngressJob "loki" "/loki/metrics")
           (mkCentralIngressJob "grafana" "/grafana/metrics")
           probeScrapeConfig
-        ]
-        ++ lib.optionals (config.yi.services.hydra.enable or false) [
-          (mkCentralScrapeJob "hydra-queue-runner" "127.0.0.1:${toString centralHost.services.hydra.restPort}"
-            { }
-          )
-          (mkCentralScrapeJob "hydra-notify"
-            "127.0.0.1:${toString centralHost.services.hydra.notifyMetricsPort}"
-            { }
-          )
         ]
         ++ lib.optionals (config.yi.services.nixCache.enable or false) [
           (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })

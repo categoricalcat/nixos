@@ -36,9 +36,9 @@ Configured in `hosts/yichuang/configuration.nix`:
 
 ______________________________________________________________________
 
-## 3. Hydra CI Build Target
+## 3. CI Build Target
 
-`yichuang` is included in `hydraJobs` (`nixos-yichuang`), ensuring that the WSL2 system closure is continuously evaluated, built by Hydra, and published to the signed `nix-cache.aset.love` binary cache on every commit.
+`yichuang` is included in `hydraJobs` (`nixos-yichuang`), ensuring that the WSL2 system closure is continuously evaluated, built by Forgejo Actions CI, and published to the signed `nix-cache.aset.love` binary cache on every commit.
 
 ______________________________________________________________________
 

@@ -13,7 +13,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import { initEmptyCacheDatabase, syncIsolatedCacheDatabase } from "./cache.ts";
+import {
+  ensureGcRoots,
+  initEmptyCacheDatabase,
+  pruneGcRoots,
+  queryValidStorePaths,
+  syncIsolatedCacheDatabase,
+} from "./cache.ts";
 
 const seedHostDatabase = (
   hostDatabasePath: string,
@@ -57,8 +63,8 @@ const seedHostDatabase = (
   }
 };
 
-test("syncIsolatedCacheDatabase computes transitive closure, excludes unrelated paths, and prunes expired roots", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "hydra-bridge-cache-"));
+test("syncIsolatedCacheDatabase computes transitive closure, excludes unrelated paths, and splits additive/prune GC roots", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ci-bridge-cache-"));
 
   try {
     const store = path.join(root, "store");
@@ -77,10 +83,17 @@ test("syncIsolatedCacheDatabase computes transitive closure, excludes unrelated 
     const gcRootsDirectory = path.join(root, "gcroots");
     seedHostDatabase(hostDatabasePath, paths);
 
+    const valid = queryValidStorePaths(hostDatabasePath, [
+      paths.ci,
+      path.join(store, "missing-path"),
+    ]);
+    assert.deepEqual(valid, new Set([paths.ci]));
+
+    const addedRoots = ensureGcRoots(gcRootsDirectory, new Set([paths.ci]));
+    assert.equal(addedRoots, 1);
     const stats = syncIsolatedCacheDatabase(
       hostDatabasePath,
       cacheDatabasePath,
-      gcRootsDirectory,
       new Set([paths.ci]),
     );
     assert.deepEqual(stats, { refs: 2, roots: 1, valid_paths: 3 });
@@ -104,15 +117,20 @@ test("syncIsolatedCacheDatabase computes transitive closure, excludes unrelated 
       const gcRootLink = path.join(gcRootsDirectory, path.basename(paths.ci));
       assert.ok(lstatSync(gcRootLink).isSymbolicLink());
 
-      // Expire root -> pruned from isolated DB and GC roots.
-      const pruned = syncIsolatedCacheDatabase(
+      // Additive ensureGcRoots with empty set keeps existing root until pruneGcRoots runs.
+      assert.equal(ensureGcRoots(gcRootsDirectory, new Set()), 0);
+      assert.ok(lstatSync(gcRootLink).isSymbolicLink());
+
+      // Sync empty set, then prune -> old root removed only at the final step.
+      const prunedStats = syncIsolatedCacheDatabase(
         hostDatabasePath,
         cacheDatabasePath,
-        gcRootsDirectory,
         new Set(),
       );
-      assert.deepEqual(pruned, { refs: 0, roots: 0, valid_paths: 0 });
+      assert.deepEqual(prunedStats, { refs: 0, roots: 0, valid_paths: 0 });
+      assert.equal(pruneGcRoots(gcRootsDirectory, new Set()), 1);
       assert.deepEqual(readdirSync(gcRootsDirectory), []);
+
       const count = (
         check.prepare("SELECT count(*) AS n FROM ValidPaths").get() as {
           n: number;
@@ -128,7 +146,7 @@ test("syncIsolatedCacheDatabase computes transitive closure, excludes unrelated 
 });
 
 test("initEmptyCacheDatabase creates a world-readable empty Nix store schema", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "hydra-bridge-init-"));
+  const root = mkdtempSync(path.join(tmpdir(), "ci-bridge-init-"));
 
   try {
     const cacheDatabasePath = path.join(root, "nested", "db.sqlite");

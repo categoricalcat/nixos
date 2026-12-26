@@ -86,7 +86,6 @@ let
     chrony = "upstream chrony";
     exporter = "upstream prometheus exporter";
     fstrim = "upstream fstrim timer";
-    hydra = "upstream Hydra CI";
     lastlog = "upstream util-linux lastlog import";
     nginx = "upstream nginx sandbox; confinement lives in modules/services/ingress/nginx";
     nscd = "upstream nscd";
@@ -236,16 +235,6 @@ in
       fwupd-refresh = "upstream fwupd refresh timer";
       grafana = "upstream grafana";
       homepage-dashboard = "upstream homepage-dashboard";
-      hydra-builder = reason.hydra;
-      hydra-check-space = reason.hydra;
-      hydra-compress-logs = reason.hydra;
-      hydra-evaluator = reason.hydra;
-      hydra-notify = reason.hydra;
-      hydra-queue-runner = reason.hydra;
-      hydra-send-stats = reason.hydra;
-      hydra-server = reason.hydra;
-      hydra-update-gc-roots = reason.hydra;
-      hydra-ws = reason.hydra;
       jellyfin = "upstream jellyfin";
       lastlog2-import = reason.lastlog;
       nfs-server = "upstream nfs-server; our module only sets nfsd policy";
@@ -304,7 +293,6 @@ in
       docker = "upstream docker daemon; container namespaces and a real /dev";
       inherit (reason) fstrim;
       greetd = "upstream greetd";
-      hydra-builder = reason.hydra;
       lactd = "upstream LACT";
       lastlog2-import = reason.lastlog;
       nordvpnd = "upstream NordVPN daemon";

@@ -10,10 +10,8 @@ RUNNER_HOST="yifuwuqi"
 EDGE_HOST="yirukou"
 DEPLOY_REGISTRY_FILE="${DEPLOY_REGISTRY_FILE:-modules/addresses.nix}"
 DEPLOY_REPO="${DEPLOY_REPO:-yi/nixos}"
-HYDRA_INTERNAL_URL="${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}"
 NIX_CACHE_INTERNAL_URL="${NIX_CACHE_INTERNAL_URL:-http://127.0.0.1:24209}"
-HYDRA_PROJECT="${HYDRA_PROJECT:-nixos}"
-HYDRA_JOBSETS="${HYDRA_JOBSETS:-main,develop}"
+NIX_CACHE_LEDGER="${NIX_CACHE_LEDGER:-/var/lib/nix-cache/ledger.json}"
 
 OWN_STATE_FILE=0
 if [ "${DEPLOY_STATE_FILE:-}" = "" ]; then
@@ -117,7 +115,7 @@ if [ "$SSH_KEY" != "" ]; then
 fi
 SSH_ROOT_OPTS=(-T -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
 
-hydra_cache_pubkey() {
+ci_cache_pubkey() {
   if [ "${NIX_CACHE_PUBKEY_FILE:-}" != "" ]; then
     tr -d '\r\n' <"$NIX_CACHE_PUBKEY_FILE"
   elif [ "${NIX_CACHE_PUBKEY:-}" != "" ]; then
@@ -127,29 +125,29 @@ hydra_cache_pubkey() {
   fi
 }
 
-# Build-disabled Nix options for Hydra CD: never fall back to compiling in CD.
-hydra_nix_opts() {
+# Build-disabled Nix options for CD: never fall back to compiling in CD.
+ci_nix_opts() {
   local pubkey
-  pubkey=$(hydra_cache_pubkey)
-  HYDRA_NIX_OPTS=(
+  pubkey=$(ci_cache_pubkey)
+  CI_NIX_OPTS=(
     --option max-jobs 0
     --option builders ""
     --option narinfo-cache-negative-ttl 0
     --option extra-substituters "$NIX_CACHE_INTERNAL_URL"
   )
   if [ "$pubkey" != "" ]; then
-    HYDRA_NIX_OPTS+=(--option extra-trusted-public-keys "$pubkey")
+    CI_NIX_OPTS+=(--option extra-trusted-public-keys "$pubkey")
   fi
 }
 
 # Resolve one per-run result keyed by repository, revision, and host via
-# the signed, CI-built hydra-bridge package for HEAD (builds disabled).
+# the signed, CI-built ci-bridge package for HEAD (builds disabled).
 resolve_targets() {
   local sha status
   sha=$(git rev-parse HEAD 2>/dev/null || true)
   status=$(git status --porcelain 2>/dev/null || true)
   if [ "$sha" = "" ] || [ "$status" != "" ]; then
-    echo "::error::Hydra CD gate requires a clean Git revision" >&2
+    echo "::error::CI CD gate requires a clean Git revision" >&2
     exit 1
   fi
 
@@ -163,13 +161,13 @@ resolve_targets() {
   fi
 
   local pubkey
-  pubkey=$(hydra_cache_pubkey)
+  pubkey=$(ci_cache_pubkey)
   if [ "$pubkey" = "" ]; then
-    echo "::error::NIX_CACHE_PUBKEY or NIX_CACHE_PUBKEY_FILE is required for Hydra CD" >&2
+    echo "::error::NIX_CACHE_PUBKEY or NIX_CACHE_PUBKEY_FILE is required for CI CD" >&2
     exit 1
   fi
 
-  local list_nix="" t expected_file checks_file hosts_csv eval_json hydra_bridge_out
+  local list_nix="" t expected_file checks_file hosts_csv eval_json ci_bridge_out
   for t in "${targets[@]}"; do
     list_nix+="\"$t\" "
   done
@@ -187,14 +185,12 @@ resolve_targets() {
     IFS=,
     printf '%s' "${targets[*]}"
   )
-  hydra_nix_opts
-  hydra_bridge_out=$(nix build --no-link --print-out-paths "${HYDRA_NIX_OPTS[@]}" .#hydra-bridge)
-  "$hydra_bridge_out/bin/hydra-bridge" resolve-cd \
-    --hydra-url "$HYDRA_INTERNAL_URL" \
+  ci_nix_opts
+  ci_bridge_out=$(nix build --no-link --print-out-paths "${CI_NIX_OPTS[@]}" .#ci-bridge)
+  "$ci_bridge_out/bin/ci-bridge" resolve-cd \
+    --ledger "$NIX_CACHE_LEDGER" \
     --cache-url "$NIX_CACHE_INTERNAL_URL" \
     --public-key "$pubkey" \
-    --project "$HYDRA_PROJECT" \
-    --jobsets "$HYDRA_JOBSETS" \
     --repo "$DEPLOY_REPO" \
     --rev "$sha" \
     --hosts "$hosts_csv" \
@@ -213,9 +209,9 @@ target_field() {
 }
 
 gate() {
-  local target="$1" sha ok reason eval_id new_system
+  local target="$1" sha ok reason run_id new_system
   sha=$(git rev-parse HEAD 2>/dev/null || true)
-  echo "::group::Verify Hydra CD gate for $target"
+  echo "::group::Verify CI CD gate for $target"
   if ! jq -e --arg repo "$DEPLOY_REPO" --arg rev "$sha" \
     '.repository == $repo and .revision == $rev and (.hosts | type == "object")' \
     "$DEPLOY_STATE_FILE" >/dev/null 2>&1; then
@@ -227,12 +223,12 @@ gate() {
   if [ "$ok" != "true" ]; then
     reason=$(jq -r --arg h "$target" '.hosts[$h].reason // "unknown reason"' "$DEPLOY_STATE_FILE")
     echo "::endgroup::"
-    echo "::error::Hydra CD gate blocked $target: $reason" >&2
+    echo "::error::CI CD gate blocked $target: $reason" >&2
     exit 1
   fi
   new_system=$(target_field "$target" toplevel)
-  eval_id=$(target_field "$target" evalId)
-  ci_ok "Hydra CD gate passed" "for $(ci_tint '1;36' "$target") (eval #$eval_id, $new_system)"
+  run_id=$(target_field "$target" runId)
+  ci_ok "CI CD gate passed" "for $(ci_tint '1;36' "$target") (run $run_id, $new_system)"
   echo "::endgroup::"
 }
 
@@ -252,8 +248,8 @@ dry_activate() {
   local target="$1" new_system
   echo "::group::Dry-activate $target"
   new_system=$(target_field "$target" toplevel)
-  hydra_nix_opts
-  nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_system"
+  ci_nix_opts
+  nix build --no-link "${CI_NIX_OPTS[@]}" "$new_system"
   [ "$target" = "$(uname -n)" ] || copy_to "$target" "$new_system"
   ssh "${SSH_KEY_ARGS[@]}" "${SSH_ROOT_OPTS[@]}" root@"${HOST_IP[$target]}" \
     'IFS= read -r sys; export PATH="/run/current-system/sw/bin:$PATH"; "$sys/bin/switch-to-configuration" dry-activate' \
@@ -281,8 +277,8 @@ push_derivers() {
   local target="$1" drv="$2"
   [ "$target" = "$(uname -n)" ] && return 0
   echo "::group::Push derivation closure to $target"
-  hydra_nix_opts
-  if nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${HYDRA_NIX_OPTS[@]}" "$drv" &&
+  ci_nix_opts
+  if nix copy --derivation --from "$NIX_CACHE_INTERNAL_URL" "${CI_NIX_OPTS[@]}" "$drv" &&
     copy_to "$target" --derivation "$drv"; then
     ci_ok "Derivation closure pushed" "for $target"
   else
@@ -309,9 +305,9 @@ deploy_action() {
   if [ "${#SSH_KEY_ARGS[@]}" -gt 0 ]; then
     deploy_ssh_opts=(--ssh-opts "${SSH_ROOT_OPTS[*]} ${SSH_KEY_ARGS[*]}")
   fi
-  hydra_nix_opts
-  nix build --no-link "${HYDRA_NIX_OPTS[@]}" "$new_wrapper" "$new_system"
-  deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" "${flags[@]}" ".#$target" -- "${HYDRA_NIX_OPTS[@]}"
+  ci_nix_opts
+  nix build --no-link "${CI_NIX_OPTS[@]}" "$new_wrapper" "$new_system"
+  deploy --skip-checks --no-progress "${deploy_ssh_opts[@]}" "${flags[@]}" ".#$target" -- "${CI_NIX_OPTS[@]}"
   ci_ok "$ok" "for ${target}${note} ($new_system)"
   echo "::endgroup::"
 }

@@ -10,6 +10,7 @@ repair_prompt=packages/ai-policies/prompts/auto-maintenance.md
 prompt_file="${AUTO_MAINTENANCE_PROMPT_FILE:-$repair_prompt}"
 drop_to_none="${AUTO_MAINTENANCE_DROP_TO_NONE:-/run/wrappers/bin/drop-to-none}"
 agent_cmd="${AUTO_MAINTENANCE_AGENT:-auto-maintenance-dsh}"
+eval_lock="${EVAL_LOCK_FILE:-/var/lib/nix-builder/eval.lock}"
 # Forgejo CI executes these as nix-builder, outside the Nix sandbox, as soon as
 # the bot branch is pushed.
 protected_paths='^(\.forgejo|\.gitea|\.github|ci|nix)(/|$)|^flake\.nix$'
@@ -48,10 +49,18 @@ sandbox() {
 }
 
 verify() {
-  sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --eval-workers 2 && return 0
-  # Failed: a plain eval adds the full error trace to the repair prompt.
-  sandbox -- nix flake check --no-build
-  return 1
+  mkdir -p "$(dirname "$eval_lock")"
+  local rc=0
+  (
+    flock -x 9
+    if sandbox -- nix-fast-build --flake ".#hydraJobs" --skip-cached --eval-workers 2 9>&-; then
+      exit 0
+    fi
+    # Failed: a plain eval adds the full error trace to the repair prompt.
+    sandbox -- nix flake check --no-build 9>&-
+    exit 1
+  ) 9>"$eval_lock" || rc=$?
+  return "$rc"
 }
 
 assert_no_protected_paths() {

@@ -63,7 +63,7 @@ in
                   { config, ... }: config.packages.torrent-indexer
                 );
               };
-              hydra.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.hydra-bridge);
+              nixCache.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.ci-bridge);
               sillytavern.tools = withSystem "x86_64-linux" ({ config, ... }: config.packages.sillytavern);
             };
           }

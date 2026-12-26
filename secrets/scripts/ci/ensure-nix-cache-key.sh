@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Mint and ingest Hydra CI + isolated Harmonia cache secrets into SOPS.
-# Idempotent: preserves existing keys unless --rotate is passed.
+# Mint and ingest the isolated Harmonia cache Ed25519 signing key into SOPS.
+# Idempotent: preserves the existing key unless --rotate is passed.
 # Never prints secret values; writes only the Ed25519 cache public key to
 # secrets/keys/nix-cache.pub and syncs /persist/keys/sops/secrets.yaml.
 #
 # Usage (as root on yifuwuqi from repo root):
-#   bash secrets/scripts/ci/ensure-hydra-keys.sh [--rotate]
+#   bash secrets/scripts/ci/ensure-nix-cache-key.sh [--rotate]
 set -euo pipefail
 
-HYDRA_HOST="${HYDRA_HOST:-yifuwuqi}"
+CACHE_HOST="${CACHE_HOST:-yifuwuqi}"
 CACHE_KEY_NAME="${CACHE_KEY_NAME:-nix-cache.aset.love-1}"
 SOPS_FILE="secrets/secrets.yaml"
 PUB_OUT="secrets/keys/nix-cache.pub"
@@ -34,8 +34,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 host=$(hostname)
-if [ "$host" != "$HYDRA_HOST" ]; then
-  echo "-> refused: Hydra secrets must be minted on $HYDRA_HOST (current host: $host)" >&2
+if [ "$host" != "$CACHE_HOST" ]; then
+  echo "-> refused: cache signing key must be minted on $CACHE_HOST (current host: $host)" >&2
   exit 1
 fi
 
@@ -52,7 +52,7 @@ fi
 export SOPS_AGE_KEY_FILE=/persist/keys/sops/age-pq.key
 unset SOPS_AGE_KEY
 
-tmp_dir="/run/hydra-keys"
+tmp_dir="/run/nix-cache-key"
 cleanup() {
   if [ -d "$tmp_dir" ]; then
     local f
@@ -76,31 +76,6 @@ set_secret_from_file() {
   local extract="$1" file="$2"
   sops set "$SOPS_FILE" "$extract" "$(jq -Rs 'sub("\r?\n$"; "")' <"$file")"
 }
-
-ensure_token() {
-  local name="$1" mode="$2" extract="[\"tokens\"][\"$1\"]"
-  if [ "$rotate" = "false" ] && has_secret "$extract"; then
-    echo "-> tokens/$name ok (already present)"
-    return 0
-  fi
-  local f="$tmp_dir/$name"
-  umask 077
-  case "$mode" in
-  hex32) openssl rand -hex 32 >"$f" ;;
-  pw24) openssl rand -base64 24 | tr '+/' '-_' | tr -d '=\n' >"$f" ;;
-  *)
-    echo "unknown token mode: $mode" >&2
-    exit 1
-    ;;
-  esac
-  echo "-> ingesting tokens/$name into $SOPS_FILE"
-  set_secret_from_file "$extract" "$f"
-}
-
-ensure_token "hydra-builder" "hex32"
-ensure_token "hydra-webhook" "hex32"
-ensure_token "hydra-admin-password" "pw24"
-ensure_token "hydra-trigger-password" "pw24"
 
 cache_extract='["keys"]["nix-cache-signing"]'
 cache_priv="$tmp_dir/nix-cache-signing"
@@ -126,6 +101,4 @@ echo "   $pub_value"
 echo "-> syncing $SOPS_FILE to /persist/keys/sops/secrets.yaml"
 install -d -m 0700 -o root -g root /persist/keys/sops
 install -m 0600 -o root -g root "$SOPS_FILE" /persist/keys/sops/secrets.yaml
-
-echo "-> done. yitaishi's hydra-builder needs the same file; after minting or rotating, sync it:"
-echo "   ssh -p 24212 root@100.69.0.4 'install -m 0600 -o root -g root /dev/stdin /persist/keys/sops/secrets.yaml' < $SOPS_FILE"
+echo "-> done."

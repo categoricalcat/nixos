@@ -9,6 +9,13 @@
 let
   services = allAddresses.hosts.yifuwuqi.services;
   keys = import ../../../secrets/keys.nix;
+  remoteBuilderProbes = lib.concatStringsSep "," (
+    lib.mapAttrsToList (_: host: "${host.network.vpn.ipv4.host}:${toString host.ssh.listenPort}") (
+      lib.filterAttrs (
+        name: host: name != "yifuwuqi" && host.nixBuild.enable && host.nixBuild.remoteBuilder
+      ) allAddresses.hosts
+    )
+  );
   nftSet = values: lib.concatStringsSep ", " values;
   privateDestinationSubnets = nftSet allAddresses.privateDestinations.ipv4;
   privateDestinationSubnets6 = nftSet allAddresses.privateDestinations.ipv6;
@@ -105,11 +112,12 @@ in
             pkgs.dix
             pkgs.deploy-rs
             config.nix.package
-            config.yi.services.hydra.package
-            # ci.yml's audit job calls these by name. The runner PATH is hostPackages,
-            # not a nix shell, and flake-checker needs the real clock.
+            config.yi.services.nixCache.package
+            # ci.yml's audit/eval/build jobs call these by name. The runner PATH is
+            # hostPackages, not a nix shell, and flake-checker needs the real clock.
             pkgs.flake-checker
             pkgs.trivy
+            pkgs.nix-eval-jobs
             pkgs.nix-fast-build
             # Headless dsh bound to yifuwuqi's local Qwen3.5 9B preset for ci/auto-maintenance.sh.
             # Outer drop-to-none + bwrap owns kernel isolation, so dsh skips nested bwrap.
@@ -156,9 +164,9 @@ in
             })
           ];
           settings = {
-            # Runs audit, Hydra eval/log-watcher matrix jobs (HTTP polling only, no
-            # local Nix compilation), manual CD, and auto-maintenance; Hydra is the
-            # sole Nix CI scheduler.
+            # Runs audit, eval, split per-job build matrix (offloading via ssh-ng
+            # to remote builders with 2-slot local fallback), publish, manual CD,
+            # and auto-maintenance.
             runner = {
               capacity = 8;
               labels = [ "native:host" ];
@@ -194,10 +202,9 @@ in
         # Nix builds need full system access — chroot, mount, /nix/store writes,
         # and process namespacing.
         environment = {
-          # Hydra and Harmonia bind loopback behind local ingress; the runner is on-host.
-          HYDRA_INTERNAL_URL = "http://127.0.0.1:${toString services.hydra.port}";
-          HYDRA_WS_INTERNAL_URL = "ws://127.0.0.1:${toString services.hydra.wsPort}";
+          # Harmonia binds loopback behind local ingress; the runner is on-host.
           NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:${toString services.nix-cache.port}";
+          REMOTE_BUILDER_PROBES = remoteBuilderProbes;
         };
         serviceConfig = {
           DynamicUser = lib.mkForce false;

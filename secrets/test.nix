@@ -44,7 +44,7 @@ in
   defaults =
     { config, pkgs, ... }:
     let
-      hydraBridge = pkgs.callPackage ../packages/hydra-bridge { };
+      ciBridge = pkgs.callPackage ../packages/ci-bridge { };
     in
     {
       _module.args.allAddresses = allAddresses;
@@ -110,18 +110,18 @@ in
       systemd = {
         tmpfiles.rules = [ "d /var/lib/nix-cache 0755 root root -" ];
         services = {
-          hydra-cache-init = {
+          nix-cache-init = {
             before = [ "harmonia.service" ];
             wantedBy = [ "multi-user.target" ];
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;
-              ExecStart = "${pkgs.lib.getExe hydraBridge} init-cache --cache-db /var/lib/nix-cache/db.sqlite";
+              ExecStart = "${pkgs.lib.getExe ciBridge} init-cache --cache-db /var/lib/nix-cache/db.sqlite";
             };
           };
           harmonia = {
-            after = [ "hydra-cache-init.service" ];
-            requires = [ "hydra-cache-init.service" ];
+            after = [ "nix-cache-init.service" ];
+            requires = [ "nix-cache-init.service" ];
             serviceConfig.ReadOnlyPaths = [ "/var/lib/nix-cache" ];
           };
         };
@@ -221,7 +221,7 @@ in
         assert owner == "root:root:400", f"secret rendered as {owner}"
         survivor.succeed(
             "systemctl reset-failed harmonia.service harmonia.socket"
-            " && systemctl restart harmonia.socket hydra-cache-init.service harmonia.service"
+            " && systemctl restart harmonia.socket nix-cache-init.service harmonia.service"
         )
         survivor.wait_for_unit("harmonia.service")
         survivor.wait_for_open_port(${toString nix-cache.port})
@@ -305,7 +305,7 @@ in
         assert decrypted == sign_key, "rekeyed secrets do not decrypt under the rebuilt identity"
         rebuilt.succeed(
             "systemctl reset-failed harmonia.service harmonia.socket"
-            " && systemctl restart harmonia.socket hydra-cache-init.service harmonia.service"
+            " && systemctl restart harmonia.socket nix-cache-init.service harmonia.service"
         )
         rebuilt.wait_for_unit("harmonia.service")
         rebuilt.wait_for_open_port(${toString nix-cache.port})

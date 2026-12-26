@@ -40,7 +40,7 @@ in
     ../../modules/services/ai/firecrawl.nix
     ../../modules/services/ai/opencode.nix
     ../../modules/services/ai/dsh
-    ../../modules/services/ci/hydra/coordinator.nix
+    ../../modules/services/ci/nix-cache.nix
     ../../modules/services/media/jellyfin.nix
     ../../modules/services/media/pinepods.nix
     ../../modules/services/observe/homepage
@@ -83,11 +83,6 @@ in
       valkey.enable = true;
       authelia.enable = true;
       forgejoRunner.enable = true;
-
-      hydra = {
-        enable = true;
-        ciTrigger.enable = true;
-      };
       nixCache.enable = true;
 
       arr = {
@@ -222,7 +217,6 @@ in
         ${addresses.services.postgresql.dataRoot} = "system";
         ${allAddresses.monitoring.dataRoot} = "system";
         ${config.virtualisation.containers.storage.rootful.settings.storage.graphroot} = "system";
-        "/var/lib/hydra" = "system";
         "/var/lib/nix-cache" = "system";
         ${config.services.forgejo.stateDir} = "system";
       };

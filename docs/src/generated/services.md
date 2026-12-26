@@ -13,7 +13,6 @@
 | yifuwuqi | gluetun | — | 8889 |
 | yifuwuqi | grafana | grafana.aset.love | — |
 | yifuwuqi | homepage | homepage.aset.love | 24082 |
-| yifuwuqi | hydra | hydra.aset.love | 24204 |
 | yifuwuqi | ingress | — | 24120 |
 | yifuwuqi | jellyfin | jellyfin.aset.love | 24096 |
 | yifuwuqi | jellyseerr | jellyseerr.aset.love | 24055 |

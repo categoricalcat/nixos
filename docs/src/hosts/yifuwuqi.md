@@ -28,7 +28,7 @@ ______________________________________________________________________
 
 - Visible RAM is 19.3 GiB with zram-only swap. On 2026-12-21 an uncapped nix eval (RSS 9294 MiB) plus Hydra `nix-eval-jobs` drove MemAvailable and SwapFree to 0 and the host unclean-rebooted. `systemd-oomd` was running with empty `/etc/systemd/oomd.conf` and `ManagedOOMMemoryPressure=auto`, so it did not kill.
 - `hosts/yifuwuqi/oom.nix` holds the whole policy. It enables oomd kill on `-.slice`, `system.slice`, and `user.slice` at a 60% memory-pressure limit. Swap kill stays off because zram with `swappiness=180` occupies swap during normal reclaim.
-- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 6G/8G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 4G/6G. `hydra-evaluator` keeps 10G/12G in `modules/services/ci/hydra/coordinator.nix`, next to the evaluator worker budget it bounds. `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
+- Caps (`MemoryHigh`/`MemoryMax`): `nix-daemon` 8G/10G, `opencode` and `dsh` 3G/4G, `forgejo-runner-yifuwuqi` 9G/11G (bounds `nix-eval-jobs`'s 2 × 4608 MiB budget). `postgresql` and `llama-cpp` set `ManagedOOMPreference=avoid`.
 - `MemoryMax` bounds RAM only: with `MemorySwapMax` unset a capped unit swaps into zram before its cgroup OOM-kills, so oomd is what stops a runaway. Client-side `nix eval` runs in its caller's cgroup, not under `nix-daemon`. Interactive Cursor/Grok sessions have no dedicated unit; `user.slice` oomd is their cover.
 
 ______________________________________________________________________
@@ -92,7 +92,7 @@ ______________________________________________________________________
 │                    yifuwuqi Data Storage                    │
 ├──────────────────────────────┬──────────────────────────────┤
 │ PostgreSQL 18 (Socket / VPN) │ databases: forgejo, grafana, │
-│                              │ authelia, hydra              │
+│                              │ authelia                     │
 ├──────────────────────────────┼──────────────────────────────┤
 │ Valkey (Redis fork)          │ DB 1: SearXNG rate limiter   │
 ├──────────────────────────────┼──────────────────────────────┤
@@ -106,7 +106,7 @@ ______________________________________________________________________
 ### 3.1 PostgreSQL 18 Server
 
 - High-performance database server (`services.postgresql`) bound to unix socket and local/VPN networks.
-- Databases provisioned: `forgejo`, `grafana`, `authelia` (via `postgresql.nix`), plus `hydra` owned solely by `hydra-init`. Superuser `yi` provisioned with full ownership.
+- Databases provisioned: `forgejo`, `grafana`, `authelia` (via `postgresql.nix`). Superuser `yi` provisioned with full ownership.
 
 ### 3.2 Valkey In-Memory Key-Value Store
 
@@ -125,15 +125,14 @@ ______________________________________________________________________
 
 ## 4. Binary Cache & CI/CD Pipeline
 
-### 4.1 Hydra CI & Signed Binary Cache (`Harmonia`)
+### 4.1 Signed Binary Cache (`Harmonia`)
 
-- **Hydra Coordinator (`hydra.aset.love`)**: Binds `127.0.0.1:24204` (UI/API behind Authelia on `yirukou`), `127.0.0.1:24207` (`hydra-ws` live logs), and `100.69.0.6:24205` (Tailscale gRPC queue runner authenticated with `tokens/hydra-builder`). Evaluates `main` and `develop` flake jobsets (`max_concurrent_evals = 1`, `evaluator_workers = 2`, `evaluator_max_memory_size = 4608`, `keepnr = 3`), dispatches builds across `yitaishi` (`speedFactor: 360`) and local `yifuwuqi` (`speedFactor: 240`), and backs up its PostgreSQL database via `postgresqlBackup-hydra.timer`.
-- **Isolated Harmonia Cache (`nix-cache.aset.love`)**: Binds `127.0.0.1:24209` behind `yifuwuqi` local ingress (read-only, LAN/tailnet-restricted). Serves only CI-approved closures indexed by `hydra-cache-sync.timer` into `/var/lib/nix-cache/db.sqlite` and signed with `keys/nix-cache-signing` (`secrets/keys/nix-cache.pub`).
+- **Isolated Harmonia Cache (`nix-cache.aset.love`)**: Binds `127.0.0.1:24209` behind `yifuwuqi` local ingress (read-only, LAN/tailnet-restricted). Serves only CI-approved closures indexed by `ci-bridge publish` into `/var/lib/nix-cache/db.sqlite` and signed with `keys/nix-cache-signing` (`secrets/keys/nix-cache.pub`). `nix-cache-init.service` ensures the schema exists on cold boot, and `modules/services/ci/nix-cache.nix` retains `keep-outputs` and `keep-derivations` for `vulnix`.
 
 ### 4.2 Git Forge & Actions Runners
 
 - **Forgejo (`forgejo.aset.love`)**: Binds `127.0.0.1:24200` behind the local ingress, PostgreSQL backend, Git LFS, repository mirroring, Forgejo Actions enabled (12h task timeout).
-- **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Runs audits (`flake-checker`, `trivy`), Hydra trigger/wait (`hydra-bridge`), manual CD (`ci/deploy.sh`), and auto-maintenance (`bwrap` sandbox).
+- **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Runs audits (`flake-checker`, `trivy`), matrix CI (`ci-bridge eval`/`build`/`publish` offloading over `ssh-ng` to `yitaishi` with 2-slot local fallback), manual CD (`ci/deploy.sh`), and auto-maintenance (`bwrap` sandbox).
 - **Distributed Builder**: Pinned host keys in `secrets/keys.nix`, accepts up to 2 concurrent Nix build jobs.
 
 ______________________________________________________________________
@@ -238,7 +237,7 @@ ______________________________________________________________________
 - `hosts/yifuwuqi/networking/sysctl.nix`
 - `hosts/yifuwuqi/networking/interfaces/eno1.nix`
 - `hosts/yifuwuqi/networking/interfaces/enp4s0.nix`
-- `modules/services/ci/hydra/coordinator.nix`
+- `modules/services/ci/nix-cache.nix`
 - `modules/services/ci/forgejo.nix`
 - `modules/services/ai/llama-cpp.nix`
 - `modules/services/ai/sillytavern/`

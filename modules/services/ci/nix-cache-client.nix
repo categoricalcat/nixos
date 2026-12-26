@@ -17,7 +17,7 @@ in
   nix.settings = {
     substituters = lib.mkBefore [ "https://${nixCache.domain}" ];
     trusted-public-keys = lib.mkBefore [
-      (lib.strings.trim (builtins.readFile ../../../../secrets/keys/nix-cache.pub))
+      (lib.strings.trim (builtins.readFile ../../../secrets/keys/nix-cache.pub))
     ];
   };
 }

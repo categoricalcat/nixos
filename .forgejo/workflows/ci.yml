@@ -41,27 +41,13 @@ jobs:
             --skip-dirs .git \
             .
 
-  pr-check:
-    name: PR Check
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: native
-    timeout-minutes: 120
-    steps:
-      - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          github-server-url: http://127.0.0.1:24200
-          persist-credentials: false
-
-      - name: Evaluate contracts and build hydraJobs
-        run: nix-fast-build --flake .#hydraJobs --skip-cached --eval-workers 2
-
   eval:
     name: Eval
-    if: ${{ github.event_name != 'pull_request' }}
     runs-on: native
     timeout-minutes: 60
     outputs:
       items: ${{ steps.eval.outputs.items }}
+      run_key: ${{ steps.eval.outputs.run_key }}
     steps:
       - uses: https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -69,62 +55,45 @@ jobs:
           persist-credentials: false
 
       - id: eval
-        name: Trigger Hydra & await evaluation
+        name: Evaluate hydraJobs & filter locally cached outputs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          expected=$(mktemp)
           result=$(mktemp)
-          trap 'rm -f "$expected" "$result"' EXIT
+          trap 'rm -f "$result"' EXIT
 
-          nix eval --json .#hydraJobs --apply builtins.attrNames >"$expected"
+          rev=$(git rev-parse HEAD)
+          run_key="${RUN_ID:-local}-${RUN_ATTEMPT:-1}-${rev:0:12}"
 
-          hydra-bridge trigger \
-            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
-            --username forgejo-trigger \
-            --password-file /run/secrets/tokens/hydra-trigger-password \
-            --project nixos \
-            --branch "$GITHUB_REF_NAME"
+          ci-bridge eval \
+            --flake .#hydraJobs \
+            --workers 2 \
+            --max-memory-size 4608 \
+            --repo "$REPOSITORY" \
+            --rev "$rev" \
+            --branch "$REF_NAME" \
+            --event "$EVENT_NAME" \
+            --run-key "$run_key" >"$result"
 
-          set +e
-          hydra-bridge wait \
-            --eval-only \
-            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
-            --public-hydra-url "https://hydra.aset.love" \
-            --project nixos \
-            --jobset "$GITHUB_REF_NAME" \
-            --rev "$GITHUB_SHA" \
-            --expected-jobs "$expected" \
-            --timeout-seconds 3600 >"$result"
-          rc=$?
-          set -e
+          jq -r '
+            "Eval complete (\(.runKey))",
+            "Revision: \(.manifest.revision)",
+            "Jobs:     \(.totalJobs) total, \(.cachedCount) cached, \(.uncachedCount) to build"
+          ' "$result"
 
-          if [ -s "$result" ]; then
-            jq -r '
-              "Hydra Eval (\(.decision.state)) — \(.decision.description)",
-              "Revision:   \(.decision.rev)",
-              "Evaluation: \(.target_url)",
-              "Watching:   \(.watch_builds | length) changed/pending, \((.decision.builds | length) - (.watch_builds | length)) reused",
-              (if (.decision.missing | length) > 0 then
-                "", "Missing jobs: " + (.decision.missing | join(", "))
-               else empty end),
-              (if (.decision.mismatched | length) > 0 then
-                "", "Mismatched jobs: " + (.decision.mismatched | join(", "))
-               else empty end)
-            ' "$result"
-
-            # List known failures and other finished builds before long waits.
-            jq -r '
-              .decision.builds as $builds
-              | .watch_builds
-              | sort_by($builds[.job] | .finished != 1, .buildStatus == 0)
-              | "items=\(.)"
-            ' "$result" >>"$GITHUB_OUTPUT"
-          fi
-          exit "$rc"
+          {
+            printf 'run_key=%s\n' "$run_key"
+            printf 'items=%s\n' "$(jq -c '.matrix' "$result")"
+          } >>"$GITHUB_OUTPUT"
 
   build:
-    name: "Build ${{ matrix.job }} #${{ matrix.id }}"
+    name: "Build ${{ matrix.job }}"
     needs: eval
-    if: ${{ github.event_name != 'pull_request' && needs.eval.outputs.items != '[]' }}
+    if: ${{ needs.eval.outputs.items != '[]' }}
     runs-on: native
     timeout-minutes: 300
     strategy:
@@ -133,12 +102,53 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.eval.outputs.items || '[]') }}
     steps:
-      - name: Watch Hydra build
+      - name: Build derivation
         env:
-          BUILD_ID: ${{ matrix.id }}
+          DRV_PATH: ${{ matrix.drvPath }}
+          JOB_NAME: ${{ matrix.job }}
+          RUN_KEY: ${{ needs.eval.outputs.run_key }}
         run: |
-          hydra-bridge watch-build \
-            --hydra-url "${HYDRA_INTERNAL_URL:-http://127.0.0.1:24204}" \
-            --ws-url "${HYDRA_WS_INTERNAL_URL:-ws://127.0.0.1:24207}" \
-            --public-hydra-url "https://hydra.aset.love" \
-            --build-id "$BUILD_ID"
+          ci-bridge build \
+            --run-key "$RUN_KEY" \
+            --job "$JOB_NAME" \
+            --drv "$DRV_PATH" \
+            --remote-probe "${REMOTE_BUILDER_PROBES:-}" \
+            --local-slots 2
+
+  publish:
+    name: Publish Cache
+    needs: [eval, build]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && needs.eval.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure' || needs.build.result == 'skipped') }}
+    runs-on: native
+    timeout-minutes: 30
+    steps:
+      - name: Publish verified closures to Harmonia cache
+        env:
+          RUN_KEY: ${{ needs.eval.outputs.run_key }}
+        run: |
+          ci-bridge publish \
+            --run-key "$RUN_KEY" \
+            --allowed-branches main,develop \
+            --keep-per-branch 3
+
+  pr-check:
+    name: PR Check
+    needs: [audit, eval, build]
+    if: ${{ always() && !cancelled() }}
+    runs-on: native
+    timeout-minutes: 5
+    steps:
+      - name: Verify required CI jobs succeeded
+        env:
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          EVAL_RESULT: ${{ needs.eval.result }}
+        run: |
+          echo "audit=$AUDIT_RESULT eval=$EVAL_RESULT build=$BUILD_RESULT"
+          if [ "$AUDIT_RESULT" != "success" ] || [ "$EVAL_RESULT" != "success" ]; then
+            exit 1
+          fi
+          case "$BUILD_RESULT" in
+            success | skipped) ;;
+            *) exit 1 ;;
+          esac

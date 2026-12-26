@@ -1,6 +1,6 @@
 # CI/CD Pipeline & Actions Runners
 
-This document details the automated continuous integration, Hydra build scheduling, signed binary cache publication, and zero-compilation deployment pipeline running on `yifuwuqi` and `yitaishi`.
+This document details the automated continuous integration, Forgejo Actions matrix scheduling, `ssh-ng` distributed builds, signed binary cache publication, and zero-compilation deployment pipeline running on `yifuwuqi` and `yitaishi`.
 
 ______________________________________________________________________
 
@@ -8,42 +8,47 @@ ______________________________________________________________________
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│                   Git Push / Manual Trigger                 │
-│             (to main, develop, or workflow_dispatch)        │
+│        Git Push / Pull Request / Manual Dispatch            │
+│            (main, develop, PRs, workflow_dispatch)          │
 └──────────────────────────────┬──────────────────────────────┘
                                │
            ┌───────────────────┴───────────────────┐
            ▼                                       ▼
 ┌─────────────────────────┐             ┌─────────────────────┐
 │ Forgejo Job: Audit      │             │ Forgejo Job: Eval   │
-│ • flake-checker         │             │ • eval attrNames    │
-│ • trivy fs (HIGH/CRIT)  │             │ • hydra-bridge      │
-└─────────────────────────┘             │   trigger & wait    │
+│ • flake-checker         │             │ • flock(eval.lock)  │
+│ • trivy fs (HIGH/CRIT)  │             │ • ci-bridge eval    │
+└─────────────────────────┘             │   (nix-eval-jobs,   │
+                                        │   pre-substitute,   │
+                                        │   pin run gcroots)  │
                                         └──────────┬──────────┘
-                                                   │
+                                                   │ compact matrix JSON
 ┌──────────────────────────────────────────────────▼──────────┐
-│            Hydra Coordinator (`yifuwuqi`, :24204)           │
-│  • Single scheduler for all committed Nix CI (`hydraJobs`)  │
-│  • Evaluates locked flake (`2` workers, `4608 MiB` each)    │
-│  • Dispatches gRPC builds over Tailscale (`:24205`):        │
-│    - `yitaishi` preferred (`speedFactor: 360`, 16 jobs, kvm)│
-│    - `yifuwuqi` local fallback (`speedFactor: 240`, 2 jobs) │
-│  • Retains last 3 evaluations per branch (`keepnr = 3`)     │
+│     Forgejo Matrix: Build <job> (`fail-fast: false`, ×6)    │
+│  • `ci-bridge build` probes `yitaishi` SSH banner (15s TTL) │
+│    - online:  `nix build -L` offloads via `ssh-ng`          │
+│               (`yitaishi` preferred, 16 jobs, kvm)          │
+│    - offline: 2-slot `flock` fallback (`builders ""`,       │
+│               `max-jobs 1` on `yifuwuqi`)                   │
+│  • Prints `nix log <failed-drv>` on shared-dep failures     │
 └──────────────────────────────┬──────────────────────────────┘
-                               │
+                               │ (push / dispatch on main|develop ONLY)
 ┌──────────────────────────────▼──────────────────────────────┐
-│     Isolated Signed Harmonia Cache (`nix-cache.aset.love`)  │
-│  • `hydra-cache-sync.timer` indexes retained CI closures +  │
-│    `.drv`s from host Nix DB (read-only CTE) into            │
-│    `/var/lib/nix-cache/db.sqlite` & reconciles GC roots     │
+│    Forgejo Job: Publish Cache → Harmonia (`nix-cache`)      │
+│  • `flock(.publish.lock)` → `ci-bridge publish`:            │
+│    1. add new GC roots in `/nix/var/nix/gcroots/nix-cache`  │
+│    2. atomic single-tx CTE sync to `/var/lib/nix-cache/db`  │
+│    3. atomic rename of `/var/lib/nix-cache/ledger.json`     │
+│    4. prune expired roots + per-run gcroots                 │
+│  • Retains newest 3 runs/branch + latest all-green baseline │
 │  • Signs `.narinfo`s with `keys/nix-cache-signing`          │
 └──────────────────────────────┬──────────────────────────────┘
                                │ (manual workflow_dispatch)
 ┌──────────────────────────────▼──────────────────────────────┐
 │           Manual CD (`cd.yml` → `ci/deploy.sh`)             │
-│  • `hydra-bridge resolve-cd`: verifies exact SHA eval,      │
-│    matching `nixos-<host>` + `deploy-<host>` drv/out paths, │
-│    and `nix store verify` of the signed cache closure       │
+│  • `ci-bridge resolve-cd`: verifies exact SHA ledger run,   │
+│    all non-host checks green, matching `nixos-<host>` +     │
+│    `deploy-<host>` drv/out paths, and `nix store verify`    │
 │  • Zero compilation (`max-jobs 0`, `builders ""`)           │
 │  • Per-host isolation, `yifuwuqi` activated last            │
 └─────────────────────────────────────────────────────────────┘
@@ -55,29 +60,28 @@ ______________________________________________________________________
 
 The CI workflow runs on pushes and pull requests to `main` and `develop`, and manual `workflow_dispatch`:
 
-- **Concurrency**: Groups runs by `ci-${{ github.ref }}`; a newer run cancels the older one on every ref except `main`. A cancelled commit may never get a Hydra evaluation, and then `cd.yml` cannot deploy it.
+- **Concurrency**: Groups runs by `ci-${{ github.ref }}`; a newer run cancels the older one on every ref except `main`.
 - **`audit` (`Audit`)**: Runs `flake-checker` and `trivy fs --severity CRITICAL,HIGH` using the runner's `hostPackages` and local Trivy cache under `/var/lib/nix-builder/trivy-cache`.
-- **`pr-check` (`PR Check`, pull requests only)**: Runs `nix-fast-build --flake .#hydraJobs` on the runner, without Hydra; evaluating `hydraJobs` also evaluates the contracts.
-- **`eval` (`Eval`, not on pull requests)**:
-  - Lists declared job names from the clean checkout (`nix eval --json .#hydraJobs --apply builtins.attrNames` — all `checks`, 5 `nixos-<host>` systems, 4 `deploy-<host>` activatable wrappers, and 3 `shell-<name>` devShells).
-  - Triggers Hydra over loopback via `hydra-bridge trigger --username forgejo-trigger` (scoped strictly to the `eval-jobset` Hydra role via `/run/secrets/tokens/hydra-trigger-password`).
-  - Awaits the exact-SHA evaluation via `hydra-bridge wait --eval-only --expected-jobs` and verifies all declared jobs exist. The matrix uses `watch_builds` (`job`, `id`), listing known failures first, then new successes and pending builds. Reused successes are skipped; an empty list starts no watchers.
-- **`build` (`Build <job> #<id>`)**:
-  - Each matrix job runs `hydra-bridge watch-build --build-id <id>` with its own log, status and 300-minute timeout. It streams live over WebSocket when possible and fetches the recorded log if no live output arrived. A failure leaves sibling jobs running (`fail-fast: false`).
-  - `max-parallel: 6` requests up to six watchers per matrix on the eight-slot runner. This leaves room for audit or CD if enforced, without reserving slots. Watchers do no checkout, evaluation or compilation; Hydra schedules builds independently.
+- **`eval` (`Eval`)**:
+  - Acquires shared `/var/lib/nix-builder/eval.lock` (shared with `ci/auto-maintenance.sh` `verify()`) and runs `nix-eval-jobs --flake .#hydraJobs --workers 2 --max-memory-size 4608 --check-cache-status --shallow-cache-status --gc-roots-dir /nix/var/nix/gcroots/ci-runs/<run-key>`.
+  - Best-effort pre-substitutes upstream-cached outputs (`--keep-going --option max-jobs 0 --option builders ""`), pins reused local outputs into per-run GC roots, filters strictly on `/nix/var/nix/db/db.sqlite` validity, writes `/var/lib/nix-builder/ci-runs/<run-key>/manifest.json`, and emits compact matrix JSON (`[{"job","drvPath"}]`) for uncached jobs only.
+- **`build` (`Build <job>`)**:
+  - Each uncached job gets its own matrix log, status, and 300-minute timeout (`fail-fast: false`, `max-parallel: 6`).
+  - `ci-bridge build` checks a 15s-cached TCP/SSH-banner probe for `yitaishi`: when online, runs `nix build -L` (offloading via `ssh-ng://nix-builder@yitaishi`, retrying locally once on an SSH transport drop); when offline, acquires 1 of 2 `flock` slots (`local-slot-{0,1}.lock`) and runs locally with `--option builders "" --option max-jobs 1`.
+  - Records `/var/lib/nix-builder/ci-runs/<run-key>/results/<job>.json` and prints `nix log` for failed shared dependencies.
+- **`publish` (`Publish Cache`, pushes/dispatches on `main`/`develop` only)**:
+  - Runs even on partial host failures (when `eval == success`) so healthy hosts stay deployable while failed non-host checks still block CD. Never runs on pull requests.
+  - Under `flock(/var/lib/nix-cache/.publish.lock)`, verifies every succeeded job in `/nix/var/nix/db/db.sqlite`, retains the newest 3 runs per branch plus the latest all-checks-green baseline, adds new GC roots first, atomically updates `/var/lib/nix-cache/db.sqlite` and `/var/lib/nix-cache/ledger.json`, then prunes expired roots.
+- **`pr-check` (`PR Check`)**:
+  - Single stable terminal status gate (`needs: [audit, eval, build]`, `if: always() && !cancelled()`) for branch protection and `ci/auto-maintenance.sh`.
 
 ______________________________________________________________________
 
-## 3. Hydra Coordinator & Builders (`modules/services/ci/hydra/`)
+## 3. Isolated Harmonia Binary Cache (`modules/services/ci/nix-cache.nix`)
 
-- **Coordinator (`modules/services/ci/hydra/coordinator.nix`, `yifuwuqi`)**:
-  - `hydra-server` (`127.0.0.1:24204`), `hydra-ws` (`127.0.0.1:24207`), `hydra-queue-runner` (REST `127.0.0.1:24206`, gRPC `100.69.0.6:24205` with bearer-token auth and firewall restricted strictly to `yitaishi`), `hydra-evaluator` (`max_concurrent_evals = 1`, `evaluator_workers = 2`, `evaluator_max_memory_size = 4608`, `MemoryHigh = 10G`, `MemoryMax = 12G`), `hydra-notify` (`127.0.0.1:24208` metrics), and `postgresqlBackup-hydra.timer`.
-  - Declarative bootstrap: `hydra-bootstrap-admin` reconciles `admin` and `forgejo-trigger` (`eval-jobset` only) from SOPS; `hydra-sync-jobsets` reconciles project `nixos` and `main`/`develop` flake jobsets (`keepnr = 3`, `checkinterval = 0`).
-  - Isolated Harmonia cache (`127.0.0.1:24209`): reads only `/var/lib/nix-cache/db.sqlite` maintained by `hydra-cache-sync.timer` (recursive SQLite CTE over read-only `/nix/var/nix/db/db.sqlite`), never signing arbitrary host store paths.
-- **Builders**:
-  - `yifuwuqi` local `hydra-builder` (`speedFactor: 240`, `maxJobs: 2`, `kvm`, 5% store/build-dir thresholds).
-  - `yitaishi` remote `hydra-builder` (`modules/services/ci/hydra/builder.nix`, `speedFactor: 360`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds), preferred over Tailscale gRPC when online; if offline, builds fall back cleanly to `yifuwuqi`.
-  - The 5% thresholds are explicit: Hydra's 10% default is ~91 GiB on `yifuwuqi`'s 915 GiB root, which the live rooted store plus `/persist` media can make unreachable. `yifuwuqi`'s queue runner still stops at `minimumDiskFree = 20` GiB; `yitaishi` has no queue runner, so its 5% root threshold is its only floor.
+- **Cache Daemon (`yifuwuqi`, `127.0.0.1:24209`)**: `services.harmonia.cache` serves only `/var/lib/nix-cache/db.sqlite` (read-only), signed with `keys/nix-cache-signing`, behind `yifuwuqi`'s local ingress (`nix-cache.aset.love`).
+- **Bootstrap & Retention**: `nix-cache-init.service` runs `ci-bridge init-cache` before `harmonia.service` so cold boots always have a valid schema; `nix.settings.keep-outputs = true` and `keep-derivations = true` retain `.drv` closures for `vulnix`.
+- **Ownership**: `systemd-tmpfiles` maintains `nix-builder:nix-builder` ownership on `/var/lib/nix-cache`, `/nix/var/nix/gcroots/nix-cache`, `/nix/var/nix/gcroots/ci-runs` (1d auto-reap), and `/var/lib/nix-builder/{ci-runs,locks}`.
 
 ______________________________________________________________________
 
@@ -85,10 +89,10 @@ ______________________________________________________________________
 
 ### 4.1 Forgejo Native Runner (`modules/services/ci/forgejo-runner.nix`)
 
-- **Instance**: `forgejo-runner-yifuwuqi` running on `yifuwuqi` as `nix-builder:nogroup` (`labels = ["native:host"]`, `capacity = 8`, `restartIfChanged = false`).
+- **Instance**: `forgejo-runner-yifuwuqi` running on `yifuwuqi` as `nix-builder:nogroup` (`labels = ["native:host"]`, `capacity = 8`, `restartIfChanged = false`, `MemoryHigh = 9G` / `MemoryMax = 11G`).
 - **Server Connection**: `http://127.0.0.1:24200` (on-host loopback; `https://forgejo.aset.love` sits behind Authelia).
-- **Environment**: Injects `HYDRA_INTERNAL_URL = "http://127.0.0.1:24204"` and `NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:24209"`, plus `hydra-bridge`, `deploy-rs`, `dix`, `flake-checker`, `trivy`, and `nix-fast-build` (used by `PR Check` and `ci/auto-maintenance.sh`'s Git-free `bwrap` sandbox verification).
-- **Sandboxing Policy**: Untrusted auto-maintenance verification and AI repair drop privileges via `/run/wrappers/bin/drop-to-none` into a `bubblewrap` mount namespace without access to `/var/lib/nix-builder/.ssh/id_deploy`, `/run/secrets/tokens/hydra-trigger-password`, or `nix-daemon` `trusted-users`, and `nftables` (`sandbox-egress`) keeps `none` and `nixbld` off private networks (see [Auto-Maintenance Bot](auto-maintenance.md)).
+- **Environment**: Injects `NIX_CACHE_INTERNAL_URL = "http://127.0.0.1:24209"` and `REMOTE_BUILDER_PROBES` (derived from `modules/addresses/hosts.nix`), plus `ci-bridge`, `nix-eval-jobs`, `nix-fast-build`, `deploy-rs`, `dix`, `flake-checker`, and `trivy`.
+- **Sandboxing Policy**: Untrusted auto-maintenance verification and AI repair drop privileges via `/run/wrappers/bin/drop-to-none` into a `bubblewrap` mount namespace without access to `/var/lib/nix-builder/.ssh/id_deploy`, `/var/lib/nix-cache`, or `nix-daemon` `trusted-users`, and `nftables` (`sandbox-egress`) keeps `none` and `nixbld` off private networks (see [Auto-Maintenance Bot](auto-maintenance.md)).
 
 ______________________________________________________________________
 
@@ -108,8 +112,8 @@ The automated gang deployment pipeline runs via `deploy-rs` on Forgejo Actions u
 
 - **Multi-host Batch Deployments**: The manual dispatch modal provides checkboxes for `yixiaoqing`, `yitaishi`, `yifuwuqi`, `yirukou`, and `all`. Interactive terminal runs without arguments open an `fzf -m` selector.
 - **Per-host Failure Isolation**: `ci/deploy.sh` runs each host in its own errexit subshell. A host blocked by preflight or activation is skipped without blocking remaining hosts. Whatever the selection order, hosts go `yixiaoqing`, `yitaishi`, `yirukou` (edge router), then `yifuwuqi` (runner). `dry` and `diff` run the hosts concurrently and print one log per host in that order; `switch`/`boot` stay serial. SSH connects time out after 10s.
-- **Hydra Signed Cache Gate**: `ci/deploy.sh` resolves one per-run result keyed by `(repository, revision, host)` via `hydra-bridge resolve-cd`:
-  - Requires a clean Git revision and matching succeeded `nixos-<host>` + `deploy-<host>` jobs in Hydra with exact `drvPath` and output path parity against the checkout.
+- **Signed Cache & Ledger Gate**: `ci/deploy.sh` resolves one per-run result keyed by `(repository, revision, host)` via `ci-bridge resolve-cd`:
+  - Requires a clean Git revision and matching run(s) in `/var/lib/nix-cache/ledger.json` with all non-host checks green and succeeded `nixos-<host>` + `deploy-<host>` jobs matching exact `drvPath` and output paths.
   - Verifies the full transitive closure on `http://127.0.0.1:24209` with `nix store verify --no-contents --sigs-needed 1` against `secrets/keys/nix-cache.pub`.
   - Never compiles during CD (`--option max-jobs 0 --option builders "" --option narinfo-cache-negative-ttl 0`).
 - **`dry` (Dry-run & Diff)**: Substitutes the signed toplevel from Harmonia, copies to remote targets, runs `switch-to-configuration dry-activate`, and prints `dix diff`.
@@ -126,6 +130,8 @@ ______________________________________________________________________
 - `nix/deploy.nix`
 - `ci/deploy.sh`
 - `ci/lib.sh`
-- `packages/hydra-bridge/`
-- `modules/services/ci/hydra/{coordinator,builder,cache-client}.nix`
+- `packages/ci-bridge/`
+- `modules/services/ci/nix-cache.nix`
+- `modules/services/ci/nix-cache-client.nix`
 - `modules/services/ci/forgejo-runner.nix`
+- `modules/distributed-builds.nix`

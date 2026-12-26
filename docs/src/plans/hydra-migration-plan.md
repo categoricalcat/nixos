@@ -1,6 +1,6 @@
 # Hydra to Forgejo Actions Matrix CI Migration Plan
 
-Status: Proposed. Deferred until current CI is green; no Hydra removal authorized by this plan yet.
+Status: In progress (Phases 1–2 implemented and verified; awaiting Phase 3 live cutover and Phase 4 stateful cleanup).
 
 ## Objective
 
@@ -115,19 +115,19 @@ Push (main, develop) / PR / workflow_dispatch
 
 ### Phase 1 — Build `packages/ci-bridge` & standalone `nix-cache.nix` (additive)
 
-- [ ] `(AI)` Create `packages/ci-bridge/` reusing `cache.ts` (`initEmptyCacheDatabase`, `syncIsolatedCacheDatabase`, `reconcileGcRoots`) and `deploy-gate.ts` (`verifyCacheClosure`, `decideDeploy` adapted to `ledger.json`), adding `eval`, `build` (with `yitaishi` probe + 2-slot local fallback lock), and `publish` (`flock`, atomic roots → SQLite → ledger → prune) plus unit/property tests.
-- [ ] `(AI)` Create `modules/services/ci/nix-cache.nix` (standalone Harmonia + `nix-cache-init` + `tmpfiles` `d`/`Z -` ownership for `/var/lib/nix-cache` and `/nix/var/nix/gcroots/{nix-cache,ci-runs}` + `keep-outputs`/`keep-derivations`) and move `cache-client.nix` → `modules/services/ci/nix-cache-client.nix`.
-- [ ] `(AI)` Fix `modules/distributed-builds.nix:88` (`lib.mkBefore` + `Match User nix-builder Host ${name}`, `ServerAliveInterval 15`, `ServerAliveCountMax 2`, `BatchMode yes`, `RequestTTY no`) and verify `ssh -G` + `crypto-ssh`.
-- [ ] `(AI)` Add `pkgs.nix-eval-jobs` (and `ci-bridge`) to `modules/services/ci/forgejo-runner.nix` `hostPackages`; add shared `eval.lock` wrapping `ci/auto-maintenance.sh` `verify()`.
-- [ ] `(AI)` Run `packages/ci-bridge` tests, `nix fmt -- --fail-on-change`, and targeted evals.
+- [x] `(AI)` Create `packages/ci-bridge/` reusing `cache.ts` (`initEmptyCacheDatabase`, `syncIsolatedCacheDatabase`, split additive `ensureGcRoots` + final `pruneGcRoots` for I2) and `deploy-gate.ts` (`verifyCacheClosure`, `decideDeploy` adapted to `ledger.json`), adding `eval` (`--shallow-cache-status`, `--keep-going` pre-substitution, TOCTOU-safe GC root pin + re-check), `build` (serialized 15s-cached TCP/SSH-banner probe + 2-slot `flock` local fallback + `nix log` for failed shared deps), and `publish` (`flock`, atomic roots → SQLite → ledger → prune) plus 22 unit/property tests.
+- [x] `(AI)` Create `modules/services/ci/nix-cache.nix` (standalone Harmonia + `nix-cache-init` + `tmpfiles` `d`/`Z -` ownership for `/var/lib/nix-cache`, `/nix/var/nix/gcroots/{nix-cache,ci-runs}`, and `/var/lib/nix-builder/{ci-runs,locks}` + `keep-outputs`/`keep-derivations`) and move `cache-client.nix` → `modules/services/ci/nix-cache-client.nix`.
+- [x] `(AI)` Fix `modules/distributed-builds.nix:88` (`lib.mkBefore` + `Match User nix-builder Host ${name}`, `ServerAliveInterval 15`, `ServerAliveCountMax 2`, `BatchMode yes`, `RequestTTY no`) and verify `ssh -G` + `crypto-ssh`.
+- [x] `(AI)` Add `pkgs.nix-eval-jobs` (and `ci-bridge`) to `modules/services/ci/forgejo-runner.nix` `hostPackages` and derive `REMOTE_BUILDER_PROBES` from `modules/addresses/hosts.nix`; add shared `eval.lock` wrapping `ci/auto-maintenance.sh` `verify()` (closing FD `9>&-` before `bwrap`).
+- [x] `(AI)` Run `packages/ci-bridge` tests, `nix fmt -- --fail-on-change`, and targeted evals.
 
 ### Phase 2 — Cut over workflows, CD, hosts, checks, and docs (remove Hydra)
 
-- [ ] `(AI)` Rewrite `.forgejo/workflows/ci.yml` (`audit`, `eval`, `build` matrix with `max-parallel: 6` & `fail-fast: false`, `publish` on `main`/`develop`, terminal `pr-check`) and update `ci/deploy.sh` to invoke `ci-bridge resolve-cd --ledger /var/lib/nix-cache/ledger.json`.
-- [ ] `(AI)` Remove all Hydra-only files and references listed in Decisions §3 (`modules/services/ci/hydra/`, `hosts/{yifuwuqi,yitaishi}/services.nix`, `modules/addresses/hosts.nix`, `local-ingress.nix`, `prometheus.nix`, `rules/nix-cache.yml`, `dashboards/systemd-units.nix`, `homepage`, `hardening/default.nix`, `secrets/scripts/ci/ensure-nix-cache-key.sh`, `secrets/.secrets.example.yaml`, `packages/hydra-bridge/`).
-- [ ] `(AI)` Reallocate `hosts/yifuwuqi/oom.nix` caps (`forgejo-runner-yifuwuqi` `9G/11G`, `nix-daemon` `8G/10G`); keep `yifuwuqi.nixBuild.maxJobs = 2` in `modules/addresses/hosts.nix`.
-- [ ] `(AI)` Replace `nix/checks/eval/hydra.nix` with `nix/checks/eval/ci.nix`, update `secrets/test.nix` (`dr-recovery`), replace `hydra-{ci,cache,cd}-test.nix` with `ci-{distributed-build,cache,cd}-test.nix`, update docs (`ci-cd.md`, `ci-cache.md`, `nix-build-cache.md`, `secrets.md`, `dns-and-proxy.md`, `hosts/{yifuwuqi,yichuang}.md`, `bootstrap-runbook.md`, `ser10-max-onboarding-plan.md`), and refresh `docs/src/generated/services.md`.
-- [ ] `(AI)` Run full verification: `treefmt`, `nix flake check --no-build`, `contracts`, `nix-unit-tests`, `docs`, `docs-links`, `docs-registry-sync`, `dr-recovery`, `ci-distributed-build`, `ci-cache`, `ci-cd`.
+- [x] `(AI)` Rewrite `.forgejo/workflows/ci.yml` (`audit`, `eval`, `build` matrix with `max-parallel: 6` & `fail-fast: false`, `publish` on `main`/`develop`, terminal `pr-check`) and update `ci/deploy.sh` to invoke `ci-bridge resolve-cd --ledger /var/lib/nix-cache/ledger.json`.
+- [x] `(AI)` Remove all Hydra-only files and references listed in Decisions §3 (`modules/services/ci/hydra/`, `hosts/{yifuwuqi,yitaishi}/services.nix`, `modules/addresses/hosts.nix`, `local-ingress.nix`, `prometheus.nix`, `rules/nix-cache.yml`, `dashboards/systemd-units.nix`, `homepage`, `hardening/default.nix`, `secrets/scripts/ci/ensure-nix-cache-key.sh`, `secrets/.secrets.example.yaml`, `packages/hydra-bridge/`).
+- [x] `(AI)` Reallocate `hosts/yifuwuqi/oom.nix` caps (`forgejo-runner-yifuwuqi` `9G/11G`, `nix-daemon` `8G/10G`); keep `yifuwuqi.nixBuild.maxJobs = 2` in `modules/addresses/hosts.nix`.
+- [x] `(AI)` Replace `nix/checks/eval/hydra.nix` with `nix/checks/eval/ci.nix`, update `secrets/test.nix` (`dr-recovery`), replace `hydra-{ci,cache,cd}-test.nix` with `ci-{distributed-build,cache,cd}-test.nix`, update docs (`ci-cd.md`, `ci-cache.md`, `nix-build-cache.md`, `secrets.md`, `dns-and-proxy.md`, `hosts/{yifuwuqi,yichuang}.md`, `bootstrap-runbook.md`, `ser10-max-onboarding-plan.md`), and refresh `docs/src/generated/services.md`.
+- [x] `(AI)` Run full verification: `treefmt`, `nix flake check --no-build`, `contracts`, `nix-unit-tests`, `docs`, `docs-links`, `docs-registry-sync`, `dr-recovery`, `ci-distributed-build`, `ci-cache`, `ci-cd`.
 
 ### Phase 3 — Live cutover & verification
 
@@ -153,8 +153,10 @@ Push (main, develop) / PR / workflow_dispatch
 
 ## Open questions
 
-- **`flake.hydraJobs` attribute name:** Keep `flake.hydraJobs` (standard Nix flake schema, zero churn; recommended) or rename to `flake.ciJobs`?
-- **Package rename:** Rename `packages/hydra-bridge` → `packages/ci-bridge` (recommended) or evolve in place?
-- **Partial-failure publishing:** Keep per-host isolation (publish succeeded jobs on `main`/`develop` even if one host failed so healthy hosts stay deployable while failed non-host checks still block all hosts; recommended) or require 100% green matrix before publishing?
-- **Matrix parallelism:** `max-parallel: 6` with 2-slot local fallback lock (recommended, maximizes `yitaishi` throughput and leaves 2/8 runner slots for `audit`/`cd`/`auto-maintenance`) or `max-parallel: 4`?
-- **Cleanup timing:** Keep `/var/lib/hydra` and the `hydra` Postgres DB dormant until 1 green CI+CD cycle completes (recommended), or purge immediately on switch?
+Resolved for Phases 1–2 using all recommended defaults:
+
+- **`flake.hydraJobs` attribute name:** Kept `flake.hydraJobs`.
+- **Package rename:** Renamed `packages/hydra-bridge` → `packages/ci-bridge`.
+- **Partial-failure publishing:** Preserved per-host isolation (publish succeeded jobs on `main`/`develop` while failed non-host checks still block CD for all hosts).
+- **Matrix parallelism:** `max-parallel: 6` with 2-slot `flock` local fallback.
+- **Cleanup timing:** Keep `/var/lib/hydra` and `hydra` PostgreSQL DB dormant until Phase 3 passes end-to-end (Phase 4 cleanup).

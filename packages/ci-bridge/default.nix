@@ -5,6 +5,7 @@
   makeWrapper,
   nodejs_26,
   typescript,
+  util-linux,
 }:
 
 let
@@ -13,7 +14,7 @@ let
   nodeModules = callPackage ../../nix/node-types.nix { };
 in
 stdenv.mkDerivation {
-  pname = "hydra-bridge";
+  pname = "ci-bridge";
   version = "0.1.0";
 
   # Only build inputs, so editing default.nix never changes the store hash.
@@ -26,7 +27,7 @@ stdenv.mkDerivation {
       ../eslint/tsconfig
     ];
   };
-  sourceRoot = "source/hydra-bridge";
+  sourceRoot = "source/ci-bridge";
 
   strictDeps = true;
 
@@ -34,6 +35,7 @@ stdenv.mkDerivation {
     makeWrapper
     nodejs_26
     typescript
+    util-linux
   ];
 
   doCheck = true;
@@ -59,12 +61,13 @@ stdenv.mkDerivation {
   # Runtime modules only; *.test.ts stay out.
   installPhase = ''
     runHook preInstall
-    install -Dm644 -t $out/lib/hydra-bridge \
-      cache.ts cli.ts deploy-gate.ts hydra.ts live-log.ts package.json status.ts
+    install -Dm644 -t $out/lib/ci-bridge \
+      build.ts cache.ts cli.ts common.ts deploy-gate.ts eval.ts package.json publish.ts
     # Silence node:sqlite ExperimentalWarning so JSON stdout/stderr stays clean.
-    makeWrapper ${lib.getExe nodejs_26} $out/bin/hydra-bridge \
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/ci-bridge \
+      --suffix PATH : ${lib.makeBinPath [ util-linux ]} \
       --add-flags "--disable-warning=ExperimentalWarning" \
-      --add-flags "$out/lib/hydra-bridge/cli.ts"
+      --add-flags "$out/lib/ci-bridge/cli.ts"
     runHook postInstall
   '';
 
@@ -72,15 +75,15 @@ stdenv.mkDerivation {
   installCheckPhase = ''
     runHook preInstallCheck
     rc=0
-    "$out/bin/hydra-bridge" 2>/dev/null || rc=$?
+    "$out/bin/ci-bridge" 2>/dev/null || rc=$?
     [ "$rc" -eq 2 ]
     runHook postInstallCheck
   '';
 
   meta = {
-    description = "Thin Hydra jobset reconciler, build watcher, and isolated Harmonia cache DB sync";
+    description = "Forgejo Actions Nix CI bridge (eval, distributed build fallback, isolated Harmonia cache publish, CD gate)";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;
-    mainProgram = "hydra-bridge";
+    mainProgram = "ci-bridge";
   };
 }

@@ -1,30 +1,29 @@
-// Pure Hydra CD deploy gate (separate from HTTP fetching):
+// Pure CD deploy gate against the isolated Harmonia cache ledger:
 // - Verifies exact repository + 40-hex revision attribution
-// - Rejects missing, stale, ambiguous, malformed, or conflicting Hydra evals
+// - Rejects missing, stale, ambiguous, malformed, or conflicting ledger runs
 // - Requires every non-host job on that SHA (checks) to succeed
 // - Requires succeeded nixos-<host> + deploy-<host> with exact drv/out parity
 // - Requires `nix store verify` of the signed closure in the cache
 // - Evaluates each host independently for mixed host success / failure isolation
 
 import { execFile } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
 import {
   areRecordsEqual,
   assertHttpUrl,
   compareCodeUnit,
-  fetchEvaluationBuilds,
-  fetchJobsetEvaluations,
-  type HydraBuild,
-  type HydraEvaluation,
-  indexBuilds,
-  type IndexedBuilds,
+  isHostJob,
   isRecord,
-  type NormalizedBuild,
-  parseFlakeRevision,
-  trimTrailingSlash,
-} from "./hydra.ts";
+  type LedgerJobRecord,
+  type LedgerRunRecord,
+  normalizeRepository,
+  REVISION_RE,
+  STORE_PREFIX,
+  writeFileAtomic,
+} from "./common.ts";
+import { parseLedger } from "./publish.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -34,14 +33,13 @@ export interface CacheVerifyResult {
 }
 
 export interface DecideDeployInput {
-  buildsByEvaluation: ReadonlyMap<number, readonly HydraBuild[]>;
   cacheByHost: Readonly<Record<string, CacheVerifyResult>>;
-  evaluations: readonly HydraEvaluation[];
   expectedByHost: Readonly<Record<string, ExpectedHostPaths>>;
   expectedChecks?: readonly string[];
   hosts: readonly string[];
   repository: string;
   revision: string;
+  runs: readonly LedgerRunRecord[];
 }
 
 export interface DeployRunResult {
@@ -59,9 +57,9 @@ export interface ExpectedHostPaths {
 
 export interface HostDeployDecision {
   drvPath: null | string;
-  evalId: null | number;
   ok: boolean;
   reason: null | string;
+  runId: null | string;
   toplevel: null | string;
   wrapper: null | string;
   wrapperDrvPath: null | string;
@@ -72,54 +70,28 @@ export interface ResolveDeployOptions {
   expectedChecksPath?: string;
   expectedHostsPath: string;
   hosts: readonly string[];
-  hydraUrl: string;
-  jobsets: readonly string[];
+  ledgerPath: string;
   outputPath?: string;
-  project: string;
   repository: string;
   revision: string;
   trustedPublicKeys: readonly string[];
 }
 
-const REVISION_RE = /^[0-9a-f]{40}$/i;
-const STORE_PREFIX = "/nix/store/";
 const VERIFY_TIMEOUT_MS = 180_000;
 const VERIFY_MAX_BUFFER = 32 * 1024 * 1024;
 
 const failHost = (
   reason: string,
-  evalId: null | number = null,
+  runId: null | string = null,
 ): HostDeployDecision => ({
   drvPath: null,
-  evalId,
   ok: false,
   reason,
+  runId,
   toplevel: null,
   wrapper: null,
   wrapperDrvPath: null,
 });
-
-export const normalizeRepository = (raw: string): string => {
-  let cleaned = raw.trim();
-  while (cleaned.startsWith("/")) cleaned = cleaned.slice(1);
-  while (cleaned.endsWith("/")) cleaned = cleaned.slice(0, -1);
-  if (cleaned.endsWith(".git")) cleaned = cleaned.slice(0, -4);
-  return cleaned;
-};
-
-export const parseFlakeRepository = (
-  flakeUri: null | string | undefined,
-): null | string => {
-  if (typeof flakeUri !== "string" || flakeUri === "") return null;
-
-  try {
-    const parsed = new URL(flakeUri);
-    const repository = normalizeRepository(parsed.pathname);
-    return repository === "" ? null : repository;
-  } catch {
-    return null;
-  }
-};
 
 const matchedStorePath = (stderr: string, marker: string): null | string => {
   const pattern = new RegExp(
@@ -256,15 +228,14 @@ export const verifyCacheClosure = async (
   }
 };
 
-const areBuildsEquivalent = (
-  left: NormalizedBuild | undefined,
-  right: NormalizedBuild | undefined,
+const areJobsEquivalent = (
+  left: LedgerJobRecord | undefined,
+  right: LedgerJobRecord | undefined,
 ): boolean => {
   return left === undefined || right === undefined
     ? left === right
     : left.drvPath === right.drvPath &&
-        left.finished === right.finished &&
-        left.buildStatus === right.buildStatus &&
+        left.status === right.status &&
         areRecordsEqual(left.outputs, right.outputs);
 };
 
@@ -277,44 +248,38 @@ const isExpectedHostValid = (
   expected.wrapperDrvPath.startsWith(STORE_PREFIX) &&
   expected.wrapperOutPath.startsWith(STORE_PREFIX);
 
-interface ResolvedHostBuilds {
+const compareMatchingRuns = (
+  left: LedgerRunRecord,
+  right: LedgerRunRecord,
+): number => {
+  const timeOrder = compareCodeUnit(right.finishedAt, left.finishedAt);
+  if (timeOrder !== 0) return timeOrder;
+
+  const idOrder = compareCodeUnit(right.runId, left.runId);
+  return idOrder === 0 ? compareCodeUnit(left.branch, right.branch) : idOrder;
+};
+
+interface ResolvedHostJobs {
   error: null | string;
-  evalId: number;
-  systemBuild: NormalizedBuild | undefined;
-  wrapperBuild: NormalizedBuild | undefined;
+  runId: string;
+  systemJob: LedgerJobRecord | undefined;
+  wrapperJob: LedgerJobRecord | undefined;
 }
 
-const resolveConsistentHostBuilds = (
+const resolveConsistentHostJobs = (
   host: string,
-  matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
-): ResolvedHostBuilds => {
-  const systemJob = `nixos-${host}`;
-  const wrapperJob = `deploy-${host}`;
-  const canonicalId = matchingIds[0] ?? 0;
-  let canonicalSystem: NormalizedBuild | undefined;
-  let canonicalWrapper: NormalizedBuild | undefined;
+  matchingRuns: readonly LedgerRunRecord[],
+): ResolvedHostJobs => {
+  const systemName = `nixos-${host}`;
+  const wrapperName = `deploy-${host}`;
+  const canonicalRun = matchingRuns[0];
+  const canonicalId = canonicalRun?.runId ?? "";
+  let canonicalSystem: LedgerJobRecord | undefined;
+  let canonicalWrapper: LedgerJobRecord | undefined;
 
-  for (const [index, evaluationId] of matchingIds.entries()) {
-    const indexed = indexedByEvaluation.get(evaluationId) ?? {
-      byJob: {},
-      conflicts: [],
-    };
-
-    if (
-      indexed.conflicts.includes(systemJob) ||
-      indexed.conflicts.includes(wrapperJob)
-    ) {
-      return {
-        error: `conflicting Hydra builds for ${host} in eval ${evaluationId}`,
-        evalId: evaluationId,
-        systemBuild: undefined,
-        wrapperBuild: undefined,
-      };
-    }
-
-    const currentSystem = indexed.byJob[systemJob];
-    const currentWrapper = indexed.byJob[wrapperJob];
+  for (const [index, run] of matchingRuns.entries()) {
+    const currentSystem = run.jobs[systemName];
+    const currentWrapper = run.jobs[wrapperName];
 
     if (index === 0) {
       canonicalSystem = currentSystem;
@@ -323,39 +288,33 @@ const resolveConsistentHostBuilds = (
     }
 
     if (
-      !areBuildsEquivalent(canonicalSystem, currentSystem) ||
-      !areBuildsEquivalent(canonicalWrapper, currentWrapper)
+      !areJobsEquivalent(canonicalSystem, currentSystem) ||
+      !areJobsEquivalent(canonicalWrapper, currentWrapper)
     ) {
       return {
-        error: `ambiguous Hydra evaluations for ${host} (evals ${canonicalId} and ${evaluationId} disagree)`,
-        evalId: canonicalId,
-        systemBuild: undefined,
-        wrapperBuild: undefined,
+        error: `ambiguous CI runs for ${host} (runs ${canonicalId} and ${run.runId} disagree)`,
+        runId: canonicalId,
+        systemJob: undefined,
+        wrapperJob: undefined,
       };
     }
   }
 
   return {
     error: null,
-    evalId: canonicalId,
-    systemBuild: canonicalSystem,
-    wrapperBuild: canonicalWrapper,
+    runId: canonicalId,
+    systemJob: canonicalSystem,
+    wrapperJob: canonicalWrapper,
   };
 };
 
-const EMPTY_INDEXED: IndexedBuilds = { byJob: {}, conflicts: [] };
-
-const isHostJob = (job: string): boolean =>
-  job.startsWith("nixos-") || job.startsWith("deploy-");
-
 interface CheckGateResult {
   error: null | string;
-  evalId: null | number;
+  runId: null | string;
 }
 
 const collectCheckJobs = (
-  matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+  matchingRuns: readonly LedgerRunRecord[],
   expectedChecks: readonly string[] | undefined,
 ): string[] => {
   const jobs = new Set<string>();
@@ -365,14 +324,8 @@ const collectCheckJobs = (
     if (!isHostJob(job)) jobs.add(job);
   }
 
-  for (const evaluationId of matchingIds) {
-    const indexed = indexedByEvaluation.get(evaluationId) ?? EMPTY_INDEXED;
-
-    for (const job of Object.keys(indexed.byJob)) {
-      if (!isHostJob(job)) jobs.add(job);
-    }
-
-    for (const job of indexed.conflicts) {
+  for (const run of matchingRuns) {
+    for (const job of Object.keys(run.jobs)) {
       if (!isHostJob(job)) jobs.add(job);
     }
   }
@@ -380,130 +333,89 @@ const collectCheckJobs = (
   return [...jobs].toSorted(compareCodeUnit);
 };
 
-const checkBuildStatus = (
+const checkJobStatus = (
   job: string,
-  evaluationId: number,
-  build: NormalizedBuild | undefined,
+  runId: string,
+  record: LedgerJobRecord | undefined,
 ): null | string => {
-  if (build === undefined) {
-    return `missing Hydra check ${job} in eval ${evaluationId}`;
+  if (record === undefined || record.status === "missing") {
+    return `missing CI check ${job} in run ${runId}`;
   }
 
-  if (build.finished !== 1) return `Hydra check ${job} is still pending`;
-
-  if (build.buildStatus !== 0) {
-    return `Hydra check ${job} failed (status ${String(build.buildStatus)})`;
-  }
-
-  return null;
-};
-
-const checkSingleEvalChecks = (
-  evaluationId: number,
-  indexed: IndexedBuilds,
-  checkJobs: readonly string[],
-  canonical: IndexedBuilds | undefined,
-  canonicalId: number,
-): CheckGateResult | null => {
-  for (const job of indexed.conflicts) {
-    if (!isHostJob(job)) {
-      return {
-        error: `conflicting Hydra check ${job} in eval ${evaluationId}`,
-        evalId: evaluationId,
-      };
-    }
-  }
-
-  for (const job of checkJobs) {
-    const build = indexed.byJob[job];
-    const statusIssue = checkBuildStatus(job, evaluationId, build);
-
-    if (statusIssue !== null) {
-      return { error: statusIssue, evalId: evaluationId };
-    }
-
-    if (
-      canonical !== undefined &&
-      !areBuildsEquivalent(canonical.byJob[job], build)
-    ) {
-      return {
-        error: `ambiguous Hydra check ${job} (evals ${canonicalId} and ${evaluationId} disagree)`,
-        evalId: canonicalId,
-      };
-    }
+  if (record.status !== "ok") {
+    return `CI check ${job} failed (status ${record.status})`;
   }
 
   return null;
 };
 
-const evaluateEvalChecks = (
-  matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+const evaluateRunChecks = (
+  matchingRuns: readonly LedgerRunRecord[],
   expectedChecks: readonly string[] | undefined,
 ): CheckGateResult => {
-  if (matchingIds.length === 0) return { error: null, evalId: null };
-
-  const canonicalId = matchingIds[0] ?? 0;
+  const canonicalRun = matchingRuns[0];
+  if (canonicalRun === undefined) return { error: null, runId: null };
 
   if (
     expectedChecks !== undefined &&
     expectedChecks.every((job) => isHostJob(job))
   ) {
     return {
-      error: "no Hydra check jobs declared in expected checks",
-      evalId: canonicalId,
+      error: "no CI check jobs declared in expected checks",
+      runId: canonicalRun.runId,
     };
   }
 
-  const checkJobs = collectCheckJobs(
-    matchingIds,
-    indexedByEvaluation,
-    expectedChecks,
-  );
+  const checkJobs = collectCheckJobs(matchingRuns, expectedChecks);
 
   if (checkJobs.length === 0) {
     return {
-      error: "no Hydra check jobs present in matching evaluation",
-      evalId: canonicalId,
+      error: "no CI check jobs present in matching run",
+      runId: canonicalRun.runId,
     };
   }
 
-  const canonical = indexedByEvaluation.get(canonicalId) ?? EMPTY_INDEXED;
+  for (const [index, run] of matchingRuns.entries()) {
+    for (const job of checkJobs) {
+      const record = run.jobs[job];
+      const statusIssue = checkJobStatus(job, run.runId, record);
 
-  for (const [index, evaluationId] of matchingIds.entries()) {
-    const indexed = indexedByEvaluation.get(evaluationId) ?? EMPTY_INDEXED;
-    const failure = checkSingleEvalChecks(
-      evaluationId,
-      indexed,
-      checkJobs,
-      index === 0 ? undefined : canonical,
-      canonicalId,
-    );
-    if (failure !== null) return failure;
+      if (statusIssue !== null) {
+        return { error: statusIssue, runId: run.runId };
+      }
+
+      if (index > 0 && !areJobsEquivalent(canonicalRun.jobs[job], record)) {
+        return {
+          error: `ambiguous CI check ${job} (runs ${canonicalRun.runId} and ${run.runId} disagree)`,
+          runId: canonicalRun.runId,
+        };
+      }
+    }
   }
 
-  return { error: null, evalId: canonicalId };
+  return { error: null, runId: canonicalRun.runId };
 };
 
-const checkBuildParity = (
+const checkJobParity = (
   label: string,
-  build: NormalizedBuild | undefined,
+  record: LedgerJobRecord | undefined,
   expectedDrvPath: string,
   expectedOutPath: string,
 ): null | string => {
-  if (build === undefined) return `missing Hydra job ${label}`;
-  if (build.finished !== 1) return `Hydra job ${label} is still pending`;
-
-  if (build.buildStatus !== 0) {
-    return `Hydra job ${label} failed (status ${String(build.buildStatus)})`;
+  if (record === undefined || record.status === "missing") {
+    return `missing CI job ${label}`;
   }
 
-  if (build.drvPath !== expectedDrvPath) {
-    return `${label} drvPath mismatch (Hydra ${String(build.drvPath)} != checkout ${expectedDrvPath})`;
+  if (record.status !== "ok") {
+    return `CI job ${label} failed (status ${record.status})`;
   }
 
-  if (build.outputs["out"] !== expectedOutPath) {
-    return `${label} outPath mismatch (Hydra ${String(build.outputs["out"])} != checkout ${expectedOutPath})`;
+  if (record.drvPath !== expectedDrvPath) {
+    return `${label} drvPath mismatch (CI ${record.drvPath} != checkout ${expectedDrvPath})`;
+  }
+
+  if (record.outputs["out"] !== expectedOutPath) {
+    return `${label} outPath mismatch (CI ${String(record.outputs["out"])} != checkout ${expectedOutPath})`;
   }
 
   return null;
@@ -520,8 +432,7 @@ const cacheResultFor = (
 
 const evaluateHost = (
   host: string,
-  matchingIds: readonly number[],
-  indexedByEvaluation: ReadonlyMap<number, IndexedBuilds>,
+  matchingRuns: readonly LedgerRunRecord[],
   checkGate: CheckGateResult,
   input: DecideDeployInput,
 ): HostDeployDecision => {
@@ -531,53 +442,49 @@ const evaluateHost = (
     return failHost(`missing or malformed expected flake paths for ${host}`);
   }
 
-  if (matchingIds.length === 0) {
+  if (matchingRuns.length === 0) {
     return failHost(
-      `no Hydra eval matching ${input.repository}@${input.revision.slice(0, 12)}`,
+      `no CI run matching ${input.repository}@${input.revision.slice(0, 12)}`,
     );
   }
 
-  const resolved = resolveConsistentHostBuilds(
-    host,
-    matchingIds,
-    indexedByEvaluation,
-  );
-  if (resolved.error !== null) return failHost(resolved.error, resolved.evalId);
+  const resolved = resolveConsistentHostJobs(host, matchingRuns);
+  if (resolved.error !== null) return failHost(resolved.error, resolved.runId);
 
   if (checkGate.error !== null) {
-    return failHost(checkGate.error, checkGate.evalId);
+    return failHost(checkGate.error, checkGate.runId);
   }
 
-  const systemIssue = checkBuildParity(
+  const systemIssue = checkJobParity(
     `nixos-${host}`,
-    resolved.systemBuild,
+    resolved.systemJob,
     expected.systemDrvPath,
     expected.systemOutPath,
   );
-  if (systemIssue !== null) return failHost(systemIssue, resolved.evalId);
+  if (systemIssue !== null) return failHost(systemIssue, resolved.runId);
 
-  const wrapperIssue = checkBuildParity(
+  const wrapperIssue = checkJobParity(
     `deploy-${host}`,
-    resolved.wrapperBuild,
+    resolved.wrapperJob,
     expected.wrapperDrvPath,
     expected.wrapperOutPath,
   );
-  if (wrapperIssue !== null) return failHost(wrapperIssue, resolved.evalId);
+  if (wrapperIssue !== null) return failHost(wrapperIssue, resolved.runId);
 
   const closure = cacheResultFor(host, input.cacheByHost);
 
   if (!closure.ok) {
     return failHost(
       closure.reason ?? "signed closure verification failed",
-      resolved.evalId,
+      resolved.runId,
     );
   }
 
   return {
     drvPath: expected.systemDrvPath,
-    evalId: resolved.evalId,
     ok: true,
     reason: null,
+    runId: resolved.runId,
     toplevel: expected.systemOutPath,
     wrapper: expected.wrapperOutPath,
     wrapperDrvPath: expected.wrapperDrvPath,
@@ -602,43 +509,18 @@ export const decideDeploy = (input: DecideDeployInput): DeployRunResult => {
     };
   }
 
-  const matchingIdSet = new Set<number>();
+  const matchingRuns = input.runs
+    .filter(
+      (run) =>
+        normalizeRepository(run.repository) === normalizedRepository &&
+        run.revision.toLowerCase() === normalizedRevision,
+    )
+    .toSorted(compareMatchingRuns);
 
-  for (const evaluation of input.evaluations) {
-    if (
-      parseFlakeRevision(evaluation.flake) === normalizedRevision &&
-      parseFlakeRepository(evaluation.flake) === normalizedRepository
-    ) {
-      matchingIdSet.add(evaluation.id);
-    }
-  }
-
-  const matchingIds = [...matchingIdSet].toSorted(
-    (left, right) => right - left,
-  );
-  const indexedByEvaluation = new Map<number, IndexedBuilds>();
-
-  for (const evaluationId of matchingIds) {
-    indexedByEvaluation.set(
-      evaluationId,
-      indexBuilds(input.buildsByEvaluation.get(evaluationId) ?? []),
-    );
-  }
-
-  const checkGate = evaluateEvalChecks(
-    matchingIds,
-    indexedByEvaluation,
-    input.expectedChecks,
-  );
+  const checkGate = evaluateRunChecks(matchingRuns, input.expectedChecks);
 
   for (const host of input.hosts) {
-    hostsResult[host] = evaluateHost(
-      host,
-      matchingIds,
-      indexedByEvaluation,
-      checkGate,
-      input,
-    );
+    hostsResult[host] = evaluateHost(host, matchingRuns, checkGate, input);
   }
 
   return {
@@ -683,42 +565,15 @@ const hostCacheRoots = (expected: ExpectedHostPaths): string[] => [
 export const resolveDeploy = async (
   options: ResolveDeployOptions,
 ): Promise<DeployRunResult> => {
-  const hydraBase = trimTrailingSlash(options.hydraUrl);
   const expectedByHost = loadExpectedHosts(options.expectedHostsPath);
   const expectedChecks =
     options.expectedChecksPath === undefined
       ? undefined
       : loadExpectedChecks(options.expectedChecksPath);
-  const normalizedRepository = normalizeRepository(options.repository);
-  const normalizedRevision = options.revision.toLowerCase();
-  const evaluations: HydraEvaluation[] = [];
-
-  for (const jobset of options.jobsets) {
-    const fetched = await fetchJobsetEvaluations(
-      hydraBase,
-      options.project,
-      jobset,
-    );
-    evaluations.push(...fetched);
-  }
-
-  const buildsByEvaluation = new Map<number, HydraBuild[]>();
-
-  for (const evaluation of evaluations) {
-    if (
-      parseFlakeRevision(evaluation.flake) !== normalizedRevision ||
-      parseFlakeRepository(evaluation.flake) !== normalizedRepository ||
-      buildsByEvaluation.has(evaluation.id)
-    ) {
-      continue;
-    }
-
-    buildsByEvaluation.set(
-      evaluation.id,
-      await fetchEvaluationBuilds(hydraBase, evaluation.id),
-    );
-  }
-
+  const ledger = parseLedger(
+    readFileSync(options.ledgerPath, "utf8"),
+    options.ledgerPath,
+  );
   const cacheByHost: Record<string, CacheVerifyResult> = {};
 
   for (const host of options.hosts) {
@@ -733,18 +588,21 @@ export const resolveDeploy = async (
   }
 
   const result = decideDeploy({
-    buildsByEvaluation,
     cacheByHost,
-    evaluations,
     expectedByHost,
     ...(expectedChecks !== undefined && { expectedChecks }),
     hosts: options.hosts,
     repository: options.repository,
     revision: options.revision,
+    runs: ledger.runs,
   });
 
   if (options.outputPath !== undefined) {
-    writeFileSync(options.outputPath, `${JSON.stringify(result, null, 2)}\n`);
+    writeFileAtomic(
+      options.outputPath,
+      `${JSON.stringify(result, null, 2)}\n`,
+      0o644,
+    );
   }
 
   return result;

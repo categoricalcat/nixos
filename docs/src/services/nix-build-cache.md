@@ -77,11 +77,11 @@ ______________________________________________________________________
 
 ## 3. Signed Binary Cache Integration (`Harmonia`)
 
-Every host in the gang automatically imports `modules/services/ci/hydra/cache-client.nix` via `modules/nix-settings.nix`:
+Every host in the gang automatically imports `modules/services/ci/nix-cache-client.nix` via `modules/nix-settings.nix`:
 
 - **Substituter URL**: `https://nix-cache.aset.love` (`harmonia` binds loopback `127.0.0.1:24209` behind `yifuwuqi`'s local ingress; on-host CD uses `http://127.0.0.1:24209`)
 - **Pinned Public Key**: read from `secrets/keys/nix-cache.pub` (`nix-cache.aset.love-1:ASQpnHhaFT84+nTV8+GzC0siJwJCKWn07sXRcSyFYMM=`)
-- **Isolation**: `harmonia` reads `/var/lib/nix-cache/db.sqlite` (populated solely from retained Hydra evaluations by `hydra-cache-sync.timer`), never the host's `/nix/var/nix/db/db.sqlite`.
+- **Isolation**: `harmonia` reads `/var/lib/nix-cache/db.sqlite` (populated solely from `main`/`develop` CI runs by `ci-bridge publish`), never the host's `/nix/var/nix/db/db.sqlite`.
 
 When any machine activates a new system generation, pre-built store paths are substituted from `nix-cache.aset.love` rather than re-compiled locally.
 
@@ -131,9 +131,9 @@ ______________________________________________________________________
 - `modules/distributed-builds.nix`
 - `modules/services/identity/ssh/default.nix`
 - `modules/services/identity/ssh/known-hosts.nix`
-- `modules/services/ci/hydra/cache-client.nix`
-- `modules/services/ci/hydra/coordinator.nix`
-- `modules/services/ci/hydra/builder.nix`
+- `modules/services/ci/nix-cache-client.nix`
+- `modules/services/ci/nix-cache.nix`
+- `packages/ci-bridge/`
 - `modules/addresses.nix`
 - `secrets/keys.nix`
 - `secrets/keys/nix-cache.pub`

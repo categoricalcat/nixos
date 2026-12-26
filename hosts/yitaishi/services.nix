@@ -10,10 +10,8 @@
     ../../modules/services/overlay/nordvpn.nix
     ../../modules/services/ai/llama-cpp.nix
     ../../modules/services/ai/sd-cpp.nix
-    ../../modules/services/ci/hydra/builder.nix
   ];
 
-  yi.services.hydra.builder.enable = true;
   yi.services.nfsClient.enable = true;
 
   services = {
