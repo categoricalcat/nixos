@@ -86,8 +86,7 @@
   "popupTransparency": 1,
   "dmsWindowsFloatingSeeded": [
     "mango",
-    "mango",
-    "niri"
+    "mango"
   ],
   "widgetBackgroundColor": "sc",
   "calendarBackend": "dankcal",
@@ -117,10 +116,6 @@
       "hideOnKeyPress": false,
       "hideOnTouch": false,
       "inactiveTimeout": 0
-    },
-    "niri": {
-      "hideAfterInactiveMs": 0,
-      "hideWhenTyping": false
     },
     "size": 28,
     "theme": "Bibata-Modern-Amber-Right"

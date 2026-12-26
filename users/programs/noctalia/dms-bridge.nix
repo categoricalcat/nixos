@@ -148,10 +148,8 @@ in
         "off";
     external_ip_enabled = true;
     screen_time_enabled = dmsSettings.wellbeingEnabled or true;
-    niri_overview_type_to_launch_enabled = dmsSettings.niriOverviewOverlayEnabled or true;
-    niri_overview_close_on_launch_enabled = dmsSettings.closeNiriOverviewOnWindowFocus or true;
-    umbriel_overview_type_to_launch_enabled = dmsSettings.niriOverviewOverlayEnabled or true;
-    umbriel_overview_close_on_launch_enabled = dmsSettings.closeNiriOverviewOnWindowFocus or true;
+    umbriel_overview_type_to_launch_enabled = dmsSettings.umbrielOverviewOverlayEnabled or true;
+    umbriel_overview_close_on_launch_enabled = dmsSettings.closeOverviewOnWindowFocus or true;
     umbriel_audio_provider_enabled = dmsSettings.audioVisualizerEnabled or true;
     popup_borders = dmsSettings.blurBorderEnabled or false;
     card_borders = false;

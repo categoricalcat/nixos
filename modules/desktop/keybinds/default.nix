@@ -7,10 +7,6 @@ let
     inherit lib;
     inherit (schema) bindings;
   };
-  niri = import ./niri.nix {
-    inherit lib;
-    inherit shellCommands scrolling;
-  };
   umbriel = import ./umbriel.nix {
     inherit lib;
     inherit shellCommands scrolling;
@@ -19,7 +15,6 @@ let
 in
 {
   inherit (schema) bindings;
-  inherit (niri) getNiriBinds generateDmsBindsKdl;
   inherit (umbriel) getUmbrielBinds;
   inherit (gnome) toGnomeKey;
   inherit shellCommands;

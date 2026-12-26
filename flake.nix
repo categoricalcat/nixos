@@ -123,26 +123,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    niri = {
-      url = "github:sodiboo/niri-flake";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    niri-unstable = {
-      url = "github:niri-wm/niri";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    niri-spicy = {
-      url = "github:losnoco/niri/spicy-main";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    smithay-spicy = {
-      url = "github:losnoco/smithay/spicy-master";
-      flake = false;
-    };
-
     sillytavern-settings = {
       url = "github:SpicyMarinara/SillyTavern-Settings/main";
       flake = false;

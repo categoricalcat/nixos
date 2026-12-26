@@ -5,7 +5,6 @@
   getShellCommands =
     {
       desktopShell ? "dms",
-      compositor ? "niri",
       hdr ? false,
       terminalCommand,
       emojiCommand ? "smile",
@@ -115,13 +114,6 @@
               "dash"
               "toggle"
               ""
-            ];
-          }
-          // lib.optionalAttrs (compositor == "niri") {
-            keybindsHelp = dmsCall [
-              "keybinds"
-              "toggle"
-              "niri"
             ];
           };
           screenshots = {

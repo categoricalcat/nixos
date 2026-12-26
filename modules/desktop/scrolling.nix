@@ -1,4 +1,4 @@
-# Layout and session values the scrolling compositors (Niri, Umbriel) share.
+# Layout and session values for scrolling compositors.
 { themeAssets }:
 
 {

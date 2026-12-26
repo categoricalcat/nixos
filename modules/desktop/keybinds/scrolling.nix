@@ -1,7 +1,7 @@
 { lib, bindings }:
 
 let
-  toNiriKey =
+  toScrollingKey =
     keyStr:
     let
       parts = lib.splitString "," keyStr;
@@ -29,21 +29,21 @@ let
         "tab" = "Tab";
       };
       mods = lib.filter (m: m != "" && m != "none") (lib.splitString "+" modsPart);
-      niriMods = map (m: modMap.${m} or m) mods;
+      mappedMods = map (m: modMap.${m} or m) mods;
       keyUpper =
         specialKeys.${lib.toLower keyPart}
         or (if lib.stringLength keyPart == 1 then lib.toUpper keyPart else keyPart);
-      allParts = niriMods ++ [ keyUpper ];
+      allParts = mappedMods ++ [ keyUpper ];
     in
     lib.concatStringsSep "+" allParts;
 
-  # Umbriel parses Niri chord syntax with case-insensitive keysyms, so one spelling serves both;
-  # each generator maps the intents to its own actions.
+  # Scrolling-compositor chord syntax with case-insensitive keysyms;
+  # each generator maps intents to its own actions.
   keys = {
     "Mod+T" = "terminal";
     "Mod+Return" = "terminal";
-    ${toNiriKey (lib.head bindings.zellijInbox.keys)} = "zellijInbox";
-    ${toNiriKey (lib.head bindings.zellijSessions.keys)} = "zellijSessions";
+    ${toScrollingKey (lib.head bindings.zellijInbox.keys)} = "zellijInbox";
+    ${toScrollingKey (lib.head bindings.zellijSessions.keys)} = "zellijSessions";
     "Mod+Period" = "emojiPicker";
     "Mod+Escape" = "toggleShortcutsInhibit";
     "Mod+Shift+P" = "powerOffMonitors";

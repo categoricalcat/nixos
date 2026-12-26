@@ -72,19 +72,19 @@
                 "auto"
               ];
               default = "on";
-              description = "niri HDR mode. on keeps the output in HDR. auto switches to HDR only while a fullscreen HDR client is showing.";
+              description = "HDR mode. on keeps the output in HDR. auto switches to HDR only while a fullscreen HDR client is showing.";
             };
             hdrReferenceLuminance = lib.mkOption {
               type = lib.types.nullOr (lib.types.either lib.types.float lib.types.int);
               default = null;
-              description = "SDR white luminance in cd/m² while the output is HDR. null uses niri's default of 203.";
+              description = "SDR white luminance in cd/m² while the output is HDR. null uses the compositor's default of 203.";
             };
           };
         }
       );
       default = [ ];
       description = ''
-        Monitor list. Used for dash-to-panel and niri outputs.
+        Monitor list. Used for dash-to-panel and compositor outputs.
 
         useful:
         dconf read /org/gnome/shell/extensions/dash-to-panel/panel-sizes
@@ -123,7 +123,7 @@
           # Shells animate for baseMs at rate 1.0; every consumer scales from this one value.
           baseMs = 250;
           scaleMs = ms: if enabled then lib.max 1 (builtins.floor (ms * rate)) else 0;
-          # Compositors that take a multiplier (niri) instead of a duration.
+          # Compositors that take a multiplier instead of a duration.
           slowdown = if enabled then rate else 1.0;
         };
       description = "Derived animation helpers (enabled, baseMs, scaleMs, slowdown); the only place animationRate is interpreted.";

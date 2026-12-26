@@ -6,7 +6,7 @@
 }:
 
 {
-  # Every desktop environment (niri, umbriel, GNOME) shares these stylix targets.
+  # Every desktop environment (umbriel, GNOME) shares these stylix targets.
   stylix.targets = {
     gtk.enable = true;
 

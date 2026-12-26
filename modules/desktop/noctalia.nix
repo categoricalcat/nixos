@@ -94,13 +94,11 @@ in
       mime.defaultApplications."inode/directory" = "dev.noctalia.luciole.desktop";
       portal = {
         extraPortals = [ config.programs.luciole.package ];
-        # xdg-desktop-portal-umbriel already prefers luciole; set common and niri to match.
-        config = lib.genAttrs [ "common" "niri" ] (_: {
-          "org.freedesktop.impl.portal.FileChooser" = [
-            "luciole"
-            "gtk"
-          ];
-        });
+        # xdg-desktop-portal-umbriel already prefers luciole; set common to match.
+        config.common."org.freedesktop.impl.portal.FileChooser" = [
+          "luciole"
+          "gtk"
+        ];
       };
     };
 

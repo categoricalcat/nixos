@@ -51,9 +51,9 @@ step away from that identity:
    read-write `/work`. `/work` is a `git archive` copy of `develop` owned by
    `none`; the outer checkout, its `.git`, and the running script are never
    mounted. The PID namespace ensures no process outlives a sandbox call.
-1. **Network**: every sandbox step needs the network, verification included:
-   evaluating niri's cargo vendoring runs `fetchGit` (Smithay) at evaluation
-   time, and the sandbox's fresh home has no fetcher cache. The
+1. **Network**: the sandbox shares the network (`--share-net`) so
+   `nix flake update` can resolve upstream inputs and uncached fetches in the
+   sandbox's fresh home succeed. The
    `sandbox-egress` nftables table in `modules/services/ci/forgejo-runner.nix`
    therefore rejects uid `none`'s traffic to loopback, private LAN ranges,
    link-local, ULA and the tailnet (`100.64.0.0/10`), allowing only DNS to the

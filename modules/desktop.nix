@@ -15,7 +15,6 @@ in
     environment = lib.mkOption {
       type = lib.types.enum [
         "gnome"
-        "niri"
         "umbriel"
       ];
       readOnly = true;
@@ -26,7 +25,7 @@ in
     autologinUser = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      description = "User logged in at boot without a prompt (greetd initial_session; requires niri or umbriel).";
+      description = "User logged in at boot without a prompt (greetd initial_session; requires umbriel).";
     };
 
     shell = lib.mkOption {
@@ -51,7 +50,6 @@ in
     ./options/desktop.nix
     ./stylix.nix
     ./desktop/gnome
-    ./desktop/niri.nix
     ./desktop/umbriel.nix
     ./desktop/stylix.nix
     ./desktop/dms.nix

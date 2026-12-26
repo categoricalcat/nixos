@@ -17,9 +17,9 @@ let
         }
       ];
     };
-  niriDms =
+  umbrielDms =
     (desktopWith {
-      env = "niri";
+      env = "umbriel";
       shell = "dms";
     }).config;
 in
@@ -168,13 +168,13 @@ in
         10.0
       ];
       un = map (r: (desktopWith { rate = r; }).config.home-manager.users.yi) rates;
-      nd0 =
+      ud0 =
         (desktopWith {
-          env = "niri";
+          env = "umbriel";
           shell = "dms";
           rate = 0.0;
         }).config.home-manager.users.yi;
-      ndHalf = niriDms.home-manager.users.yi;
+      udHalf = umbrielDms.home-manager.users.yi;
       un0 = lib.head un;
       # The unmodified host already is umbriel + noctalia at rate 0.5.
       unHalf = self.nixosConfigurations.yixiaoqing.config.home-manager.users.yi;
@@ -194,11 +194,10 @@ in
           && !un0.programs.noctalia.settings.shell.animation.enabled
           && un0.programs.noctalia.settings.shell.animation.speed == 1.0
           && un0.programs.luciole.settings.browser.reduce_animations
-          && !nd0.programs.niri.settings.animations.enable
-          && nd0.programs.niri.settings.animations.slowdown == 1.0
-          && nd0.programs.dank-material-shell.settings.animationDuration == 0;
+          && un0.desktop.animation.slowdown == 1.0
+          && ud0.programs.dank-material-shell.settings.animationDuration == 0;
         sharedBaseDuration =
-          ndHalf.programs.dank-material-shell.settings.animationDuration
+          udHalf.programs.dank-material-shell.settings.animationDuration
           == unHalf.programs.umbriel.settings.animation.duration_ms;
       };
       expected = {
@@ -214,26 +213,21 @@ in
           env = "gnome";
           shell = "none";
         }).config;
-      umbrielDms =
-        (desktopWith {
-          env = "umbriel";
-          shell = "dms";
-        }).config;
     in
     {
       expr = {
         gnomeEvaluates =
           builtins.length gnome.environment.systemPackages > 0
           && gnome.home-manager.users.yi.dconf.settings."org/gnome/desktop/interface".enable-animations;
-        niriSharesOsPackage =
-          niriDms.home-manager.users.yi.programs.niri.package == niriDms.programs.niri.package;
+        umbrielSharesOsPackage =
+          umbrielDms.home-manager.users.yi.programs.umbriel.package == umbrielDms.programs.umbriel.package;
         umbrielDmsPortal = umbrielDms.xdg.portal.config.umbriel;
         umbrielDmsHelpFallback =
           umbrielDms.home-manager.users.yi.programs.umbriel.settings.keybinds."Mod+Shift+Slash".action;
       };
       expected = {
         gnomeEvaluates = true;
-        niriSharesOsPackage = true;
+        umbrielSharesOsPackage = true;
         umbrielDmsPortal = {
           default = "umbriel;gtk";
           "org.freedesktop.impl.portal.FileChooser" = "dfiles";

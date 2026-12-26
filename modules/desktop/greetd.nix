@@ -8,7 +8,6 @@
 let
   # Same launchers as each compositor's wayland-sessions entry.
   sessionCommands = {
-    niri = lib.getExe' config.programs.niri.package "niri-session";
     umbriel = lib.getExe' config.programs.umbriel.package "start-umbriel";
   };
 in

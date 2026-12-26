@@ -35,7 +35,6 @@ let
           terminalCommand
           emojiCommand
           ;
-        compositor = "umbriel";
       };
       app = cmds.appCommands;
 

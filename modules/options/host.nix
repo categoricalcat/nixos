@@ -6,7 +6,6 @@
       type = lib.types.nullOr (
         lib.types.enum [
           "gnome"
-          "niri"
           "umbriel"
         ]
       );
@@ -22,16 +21,7 @@
           "none"
         ]
       );
-      default =
-        if
-          lib.elem config.host.desktopEnvironment [
-            "niri"
-            "umbriel"
-          ]
-        then
-          "dms"
-        else
-          null;
+      default = if config.host.desktopEnvironment == "umbriel" then "dms" else null;
       description = "Desktop shell running on top of the compositor.";
     };
 

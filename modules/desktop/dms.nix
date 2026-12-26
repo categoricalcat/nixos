@@ -14,10 +14,6 @@ in
       imports = [
         inputs.dms.homeModules.dank-material-shell
         ../../users/programs/dms.nix
-      ]
-      ++ lib.optionals (config.desktop.environment == "niri") [
-        inputs.dms.homeModules.niri
-        ../../users/programs/niri-dms.nix
       ];
 
       programs.dank-material-shell.settings = {
@@ -83,21 +79,18 @@ in
 
     xdg = {
       mime.defaultApplications."inode/directory" = "dev.duxlabs.files.desktop";
-      portal.config =
-        lib.genAttrs [ "common" "niri" ] (_: {
+      portal.config = {
+        common."org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
+        # xdg-desktop-portal-umbriel ships umbriel-portals.conf (default=umbriel;gtk, FileChooser=luciole;gtk);
+        # repeating default preserves screen sharing when DMS is paired with Umbriel.
+        umbriel = {
+          default = [
+            "umbriel"
+            "gtk"
+          ];
           "org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
-        })
-        // {
-          # xdg-desktop-portal-umbriel ships umbriel-portals.conf (default=umbriel;gtk, FileChooser=luciole;gtk);
-          # repeating default preserves screen sharing when DMS is paired with Umbriel.
-          umbriel = {
-            default = [
-              "umbriel"
-              "gtk"
-            ];
-            "org.freedesktop.impl.portal.FileChooser" = [ "dfiles" ];
-          };
         };
+      };
     };
   };
 }
