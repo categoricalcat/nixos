@@ -116,8 +116,9 @@ const runBuildCommand = async (
     },
     strict: true,
   });
+  const drvPath = optionalString(values, "drv");
   const result = await runBuild({
-    drvPath: requireString(values, "drv"),
+    ...(drvPath !== undefined && { drvPath }),
     gcRootsBaseDirectory:
       optionalString(values, "gcroots-base") ?? "/nix/var/nix/gcroots/ci-runs",
     job: requireString(values, "job"),

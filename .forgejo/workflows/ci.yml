@@ -85,33 +85,37 @@ jobs:
             "Jobs:     \(.totalJobs) total, \(.cachedCount) cached, \(.uncachedCount) to build"
           ' "$result"
 
+          items=$(jq -c 'if (.matrix | length) == 0 then [{"job": "all cached"}] else [.matrix[] | {job}] end' "$result")
           {
             printf 'run_key=%s\n' "$run_key"
-            printf 'items=%s\n' "$(jq -c '.matrix' "$result")"
+            printf 'items=%s\n' "$items"
           } >>"$GITHUB_OUTPUT"
 
   build:
-    name: "Build ${{ matrix.job }}"
+    name: Build
     needs: eval
-    if: ${{ needs.eval.outputs.items != '[]' }}
     runs-on: native
     timeout-minutes: 300
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include: ${{ fromJSON(needs.eval.outputs.items || '[]') }}
+        include: ${{ fromJSON(needs.eval.outputs.items || '[{"job":"all cached"}]') }}
     steps:
       - name: Build derivation
         env:
-          DRV_PATH: ${{ matrix.drvPath }}
           JOB_NAME: ${{ matrix.job }}
           RUN_KEY: ${{ needs.eval.outputs.run_key }}
         run: |
+          if [ "$JOB_NAME" = "all cached" ]; then
+            echo "All hydraJobs are already cached locally; nothing to build."
+            exit 0
+          fi
+          drv_path=$(jq -er --arg job "$JOB_NAME" '.jobs[$job].drvPath' "/var/lib/nix-builder/ci-runs/$RUN_KEY/manifest.json")
           ci-bridge build \
             --run-key "$RUN_KEY" \
             --job "$JOB_NAME" \
-            --drv "$DRV_PATH" \
+            --drv "$drv_path" \
             --remote-probe "${REMOTE_BUILDER_PROBES:-}" \
             --local-slots 2
 

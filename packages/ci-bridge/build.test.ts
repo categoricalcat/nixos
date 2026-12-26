@@ -12,8 +12,9 @@ import {
   isRemoteTransportFailure,
   isSshBannerReachable,
   parseProbeTargets,
+  resolveBuildSpec,
 } from "./build.ts";
-import { safeJobToken, withSlotLock } from "./common.ts";
+import { type RunManifest, safeJobToken, withSlotLock } from "./common.ts";
 
 test("parseProbeTargets parses host, IPv6, and rejects malformed ports", () => {
   assert.deepEqual(parseProbeTargets(undefined), []);
@@ -179,4 +180,44 @@ test("safeJobToken avoids path traversal and preserves distinctness", () => {
   assert.ok(!first.includes("/"));
   assert.ok(!first.includes(".."));
   assert.notEqual(first, second);
+});
+
+test("resolveBuildSpec reads drvPath from manifest when omitted and rejects mismatches", () => {
+  const drvPath = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-demo.drv";
+  const manifest: RunManifest = {
+    branch: "develop",
+    evaluatedAt: "2026-12-26T00:00:00.000Z",
+    event: "push",
+    jobs: {
+      demo: {
+        cached: false,
+        drvPath,
+        outputs: { out: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-demo" },
+      },
+    },
+    repository: "yi/nixos",
+    revision: "1".repeat(40),
+    runKey: "run-1",
+    version: 1,
+  };
+
+  assert.equal(resolveBuildSpec(manifest, "run-1", "demo").drvPath, drvPath);
+  assert.equal(
+    resolveBuildSpec(manifest, "run-1", "demo", drvPath).drvPath,
+    drvPath,
+  );
+  assert.throws(
+    () =>
+      resolveBuildSpec(
+        manifest,
+        "run-1",
+        "demo",
+        "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-other.drv",
+      ),
+    /drvPath mismatch/,
+  );
+  assert.throws(
+    () => resolveBuildSpec(manifest, "run-1", "missing"),
+    /not found in manifest/,
+  );
 });

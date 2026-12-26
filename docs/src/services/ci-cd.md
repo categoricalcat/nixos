@@ -64,8 +64,8 @@ The CI workflow runs on pushes and pull requests to `main` and `develop`, and ma
 - **`audit` (`Audit`)**: Runs `flake-checker` and `trivy fs --severity CRITICAL,HIGH` using the runner's `hostPackages` and local Trivy cache under `/var/lib/nix-builder/trivy-cache`.
 - **`eval` (`Eval`)**:
   - Acquires shared `/var/lib/nix-builder/eval.lock` (shared with `ci/auto-maintenance.sh` `verify()`) and runs `nix-eval-jobs --flake .#hydraJobs --workers 2 --max-memory-size 4608 --check-cache-status --shallow-cache-status --gc-roots-dir /nix/var/nix/gcroots/ci-runs/<run-key>`.
-  - Best-effort pre-substitutes upstream-cached outputs (`--keep-going --option max-jobs 0 --option builders ""`), pins reused local outputs into per-run GC roots, filters strictly on `/nix/var/nix/db/db.sqlite` validity, writes `/var/lib/nix-builder/ci-runs/<run-key>/manifest.json`, and emits compact matrix JSON (`[{"job","drvPath"}]`) for uncached jobs only.
-- **`build` (`Build <job>`)**:
+  - Best-effort pre-substitutes upstream-cached outputs (`--keep-going --option max-jobs 0 --option builders ""`), pins reused local outputs into per-run GC roots, filters strictly on `/nix/var/nix/db/db.sqlite` validity, writes `/var/lib/nix-builder/ci-runs/<run-key>/manifest.json`, and emits compact matrix JSON (`[{"job"}]`, or a 1-item `all cached` sentinel when empty so Forgejo never deadlocks downstream `needs: [..., build]` jobs).
+- **`build` (`Build (<job>)`)**:
   - Each uncached job gets its own matrix log, status, and 300-minute timeout (`fail-fast: false`, `max-parallel: 6`).
   - `ci-bridge build` checks a 15s-cached TCP/SSH-banner probe for `yitaishi`: when online, runs `nix build -L` (offloading via `ssh-ng://nix-builder@yitaishi`, retrying locally once on an SSH transport drop); when offline, acquires 1 of 2 `flock` slots (`local-slot-{0,1}.lock`) and runs locally with `--option builders "" --option max-jobs 1`.
   - Records `/var/lib/nix-builder/ci-runs/<run-key>/results/<job>.json` and prints `nix log` for failed shared dependencies.

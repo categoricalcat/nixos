@@ -20,7 +20,7 @@ import {
 } from "./common.ts";
 
 export interface BuildOptions {
-  drvPath: string;
+  drvPath?: string;
   gcRootsBaseDirectory: string;
   job: string;
   localSlots: number;
@@ -342,31 +342,45 @@ const loadManifest = (manifestPath: string): RunManifest => {
   return parsed as unknown as RunManifest;
 };
 
+export const resolveBuildSpec = (
+  manifest: RunManifest,
+  runKey: string,
+  job: string,
+  explicitDrvPath?: string,
+): { drvPath: string; outputs: Record<string, string> } => {
+  const spec = manifest.jobs[job];
+
+  if (spec === undefined) {
+    throw new Error(`job '${job}' not found in manifest for run '${runKey}'`);
+  }
+
+  if (explicitDrvPath !== undefined && spec.drvPath !== explicitDrvPath) {
+    throw new Error(
+      `drvPath mismatch for '${job}' (manifest ${spec.drvPath} != arg ${explicitDrvPath})`,
+    );
+  }
+
+  return { drvPath: spec.drvPath, outputs: spec.outputs };
+};
+
 export const runBuild = async (
   options: BuildOptions,
 ): Promise<BuildResultRecord> => {
   const runKey = assertRunKey(options.runKey);
   const runDirectory = path.join(options.runsDirectory, runKey);
   const manifest = loadManifest(path.join(runDirectory, "manifest.json"));
-  const spec = manifest.jobs[options.job];
-
-  if (spec === undefined) {
-    throw new Error(
-      `job '${options.job}' not found in manifest for run '${runKey}'`,
-    );
-  }
-
-  if (spec.drvPath !== options.drvPath) {
-    throw new Error(
-      `drvPath mismatch for '${options.job}' (manifest ${spec.drvPath} != arg ${options.drvPath})`,
-    );
-  }
+  const { drvPath, outputs } = resolveBuildSpec(
+    manifest,
+    runKey,
+    options.job,
+    options.drvPath,
+  );
 
   const runGcRootsDirectory = path.join(options.gcRootsBaseDirectory, runKey);
   mkdirSync(runGcRootsDirectory, { recursive: true });
   const jobToken = safeJobToken(options.job);
   const outLink = path.join(runGcRootsDirectory, `out-${jobToken}`);
-  const installable = `${options.drvPath}^*`;
+  const installable = `${drvPath}^*`;
   const baseArguments = [
     "--extra-experimental-features",
     "nix-command flakes",
@@ -448,17 +462,17 @@ export const runBuild = async (
   }
 
   if (exitCode !== 0) {
-    await printFailedDerivationLogs(stderrTail, options.drvPath);
+    await printFailedDerivationLogs(stderrTail, drvPath);
   }
 
   const record: BuildResultRecord = {
-    drvPath: options.drvPath,
+    drvPath,
     durationMs: Date.now() - startedAt,
     exitCode,
     finishedAt: new Date().toISOString(),
     job: options.job,
     mode,
-    outputs: spec.outputs,
+    outputs,
     status: exitCode === 0 ? "ok" : "failed",
   };
   const resultPath = path.join(runDirectory, "results", `${jobToken}.json`);
