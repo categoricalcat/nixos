@@ -406,6 +406,7 @@ in
         # (local ingress); yirukou proxies each domain to it over mTLS.
         inherit (sharedServices) ingress;
         firecrawl.port = 24002;
+        firecrawl-mcp.port = 24012;
         inherit (sharedServices) llama-cpp;
         valkey = {
           inherit (sharedServices.valkey) port;

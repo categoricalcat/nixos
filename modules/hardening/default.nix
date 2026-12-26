@@ -155,6 +155,11 @@ in
         confine = false;
         confineWhy = "oneshot credential renderer reading LoadCredential only; outside Phase 3b scope";
       };
+      firecrawl-mcp = {
+        inherit (nodeMinus) minus;
+        why = "the bridge launches the Node.js MCP server, which needs executable JIT mappings, non-PID procfs, and libuv file syscalls (modules/services/ai/firecrawl.nix)";
+        confine = true;
+      };
       lidarr = servarrMinus;
       readarr = servarrMinus;
       prowlarr = servarrMinus;

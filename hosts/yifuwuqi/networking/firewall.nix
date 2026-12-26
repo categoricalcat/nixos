@@ -1,6 +1,7 @@
 {
   addresses,
   allAddresses,
+  config,
   lib,
   ...
 }:
@@ -24,6 +25,11 @@ let
   gatewayPorts = map toString [
     addresses.services.ingress.port
   ];
+  firecrawlMcpRule =
+    lib.optionalString (config.yi.services.firecrawl.enable && config.yi.services.firecrawl.mcp.enable)
+      ''
+        iifname "${addresses.network.tailscale.interface}" ip saddr ${allAddresses.hosts.yitaishi.network.tailscale.ipv4.host} ip daddr ${addresses.network.tailscale.ipv4.host} tcp dport ${toString addresses.services.firecrawl-mcp.port} accept comment "allow yitaishi to Firecrawl MCP"
+      '';
 in
 
 {
@@ -67,6 +73,8 @@ in
       };
 
       extraInputRules = ''
+        ${firecrawlMcpRule}
+
         # The gateway (and SNAT'd tailnet clients arriving with its address)
         # reaches only the mTLS ingress. A SNAT'd source is a routing fact,
         # not an identity; the client certificate authenticates the hop.

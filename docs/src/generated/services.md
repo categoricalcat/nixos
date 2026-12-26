@@ -8,6 +8,7 @@
 | yifuwuqi | docs | docs.aset.love | 24083 |
 | yifuwuqi | dsh | dsh.aset.love | 24011 |
 | yifuwuqi | firecrawl | — | 24002 |
+| yifuwuqi | firecrawl-mcp | — | 24012 |
 | yifuwuqi | flaresolverr | flaresolverr.aset.love | 24191 |
 | yifuwuqi | forgejo | forgejo.aset.love | 24200 |
 | yifuwuqi | gluetun | — | 8889 |

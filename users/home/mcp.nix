@@ -1,34 +1,36 @@
-# Shared MCP server declarations: single source of truth in `programs.mcp`.
-# Consumed by OpenCode (mapped into v2 `mcp.servers`), natively by Antigravity CLI
-# (`programs.antigravity-cli`), Claude Code (`programs.claude-code`), and Codex
-# (`programs.codex`), and by Cursor (`~/.cursor/mcp.json` linked directly to the
-# generated `mcp.json`).
+# Shared Firecrawl MCP registration for the managed agent clients.
 {
   pkgs,
   lib,
   config,
-  osConfig ? null,
+  osConfig,
   ...
 }:
 let
   inherit (import ../../modules/addresses.nix) hosts;
-  hostName = if osConfig == null then null else osConfig.networking.hostName;
-  # Firecrawl and SearXNG bind loopback/host-local on yifuwuqi only; remote
-  # hosts cannot reach localhost:24002 or localhost:24888.
+  hostName = if osConfig != null then osConfig.networking.hostName else "";
   onYifuwuqi = hostName == "yifuwuqi";
+  onYitaishi = hostName == "yitaishi" && config.home.username == "yi";
+  firecrawl = hosts.yifuwuqi;
 in
 {
-  config = lib.mkIf onYifuwuqi {
+  config = lib.mkIf (onYifuwuqi || onYitaishi) {
     programs = {
       mcp = {
         enable = true;
-        servers.firecrawl = {
-          command = lib.getExe (pkgs.callPackage ../../packages/firecrawl-mcp { });
-          env = {
-            FIRECRAWL_API_URL = "http://localhost:${toString hosts.yifuwuqi.services.firecrawl.port}";
-            SEARXNG_URL = "http://localhost:${toString hosts.yifuwuqi.services.searxng.port}";
-          };
-        };
+        servers.firecrawl =
+          if onYifuwuqi then
+            {
+              command = lib.getExe (pkgs.callPackage ../../packages/firecrawl-mcp { });
+              env = {
+                FIRECRAWL_API_URL = "http://localhost:${toString firecrawl.services.firecrawl.port}";
+                SEARXNG_URL = "http://localhost:${toString firecrawl.services.searxng.port}";
+              };
+            }
+          else
+            {
+              url = "http://${firecrawl.network.tailscale.ipv4.host}:${toString firecrawl.services.firecrawl-mcp.port}/mcp";
+            };
       };
 
       antigravity-cli = {
@@ -42,8 +44,7 @@ in
       codex.enableMcpIntegration = true;
     };
 
-    # Home Manager's `programs.cursor` writes VS Code's `~/.config/Cursor/User/mcp.json`,
-    # whereas Cursor IDE/CLI/server reads `~/.cursor/mcp.json` (`{ "mcpServers": ... }`).
+    # Cursor reads ~/.cursor/mcp.json; Home Manager generates the shared file.
     home.file.".cursor/mcp.json".source = config.xdg.configFile."mcp/mcp.json".source;
   };
 }

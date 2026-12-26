@@ -3,12 +3,14 @@
   allAddresses,
   config,
   lib,
+  systemdHardening,
   ...
 }:
 
 let
-  firecrawlPort = allAddresses.hosts.${config.networking.hostName}.services.firecrawl.port;
-  searxngPort = allAddresses.hosts.${config.networking.hostName}.services.searxng.port;
+  hostAddresses = allAddresses.hosts.${config.networking.hostName};
+  firecrawlPort = hostAddresses.services.firecrawl.port;
+  searxngPort = hostAddresses.services.searxng.port;
   sources = pkgs.callPackage ../../../nix/sources.nix { };
   inherit (import ../../../modules/virtualisation/container-identity.nix { inherit lib; }) pin;
 
@@ -46,7 +48,10 @@ let
   nodeOptions = "--network-family-autoselection-attempt-timeout=2000";
 in
 {
-  options.yi.services.firecrawl.enable = lib.mkEnableOption "Firecrawl container stack";
+  options.yi.services.firecrawl = {
+    enable = lib.mkEnableOption "Firecrawl container stack";
+    mcp.enable = lib.mkEnableOption "the Firecrawl MCP bridge over Tailscale";
+  };
 
   config = lib.mkIf config.yi.services.firecrawl.enable {
     users.groups = lib.mapAttrs (_: gid: { inherit gid; }) containerAccounts;
@@ -65,6 +70,67 @@ in
     ];
 
     systemd.services = {
+      firecrawl-mcp = lib.mkIf config.yi.services.firecrawl.mcp.enable (
+        let
+          server = config.home-manager.users.yi.programs.mcp.servers.firecrawl;
+          dependencies = [
+            "podman-firecrawl.service"
+            "searx.service"
+            "tailscaled.service"
+          ];
+        in
+        {
+          description = "Firecrawl MCP for yitaishi";
+          wantedBy = [ "multi-user.target" ];
+          wants = dependencies;
+          requires = [ "nftables.service" ];
+          after = [ "nftables.service" ] ++ dependencies;
+          confinement.enable = true;
+          serviceConfig =
+            removeAttrs systemdHardening [
+              "MemoryDenyWriteExecute"
+              "ProcSubset"
+              "SystemCallFilter"
+            ]
+            // {
+              BindReadOnlyPaths = [
+                "/etc/hosts"
+                "/etc/nsswitch.conf"
+                "/etc/resolv.conf"
+              ];
+              ExecStart = lib.escapeShellArgs (
+                [
+                  (lib.getExe pkgs.mcp-proxy)
+                  "--host"
+                  hostAddresses.network.tailscale.ipv4.host
+                  "--port"
+                  (toString hostAddresses.services.firecrawl-mcp.port)
+                  "--env"
+                  "XDG_CACHE_HOME"
+                  "\${CACHE_DIRECTORY}"
+                ]
+                ++ lib.concatLists (
+                  lib.mapAttrsToList (name: value: [
+                    "--env"
+                    name
+                    value
+                  ]) server.env
+                )
+                ++ [
+                  "--"
+                  server.command
+                ]
+              );
+              DynamicUser = true;
+              CacheDirectory = "firecrawl-mcp";
+              CacheDirectoryMode = "0700";
+              Restart = "on-failure";
+              # tailscaled can start before its Tailscale address is available.
+              RestartSec = "10s";
+            };
+        }
+      );
+
       init-firecrawl-network = {
         description = "Create Firecrawl container network";
         after = [ "network.target" ];

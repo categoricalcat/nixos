@@ -77,7 +77,10 @@ in
 
     services = {
       cloudflared.enable = true;
-      firecrawl.enable = true;
+      firecrawl = {
+        enable = true;
+        mcp.enable = true;
+      };
       pinepods.enable = true;
       prometheusExporters.enable = true;
       valkey.enable = true;
