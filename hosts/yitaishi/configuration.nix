@@ -52,7 +52,7 @@ in
     monitors = [
       {
         name = "GSM-0x000083cb";
-        connector = "DP-3";
+        connector = "DP-1";
         mode = "2560x1080@74.991";
         position = {
           x = 0;
@@ -63,7 +63,7 @@ in
       }
       {
         name = "AUS-S2LMQS085997";
-        connector = "DP-1";
+        connector = "DP-3";
         mode = "1920x1080@239.760";
         position = {
           x = 2560;

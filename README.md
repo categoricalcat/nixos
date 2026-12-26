@@ -6,7 +6,7 @@ my allegedly pure configs
 
 - **yirukou**: router
 - **yitaishi**: main desktop
-- **yixiaoqing**: laptop
+- **yixiaoqing**: carbon fiber laptop
 - **yifuwuqi**: monolith server
 - **yichuang**: wsl
 

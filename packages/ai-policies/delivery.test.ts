@@ -20,7 +20,7 @@ const descriptions: Record<string, string> = {
 };
 const skillNamePattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const runnerNamePattern =
-  /\b(?:opencode|dsh|deepseek-harness|claude code|cursor|grok|antigravity|gemini cli|zed)\b/i;
+  /\b(?:opencode|dsh|deepseek-harness|claude code|codex|cursor|grok|antigravity|gemini cli|zed)\b/i;
 const body = (name: string) => read(`${root}/${name}/body.md`);
 const references = globSync("*/references/*", { cwd: root });
 const manifest = process.env["profilesPath"];
@@ -61,6 +61,7 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
     assert.ok(common.includes(`[${task}](~/.agents/skills/${task}/SKILL.md)`));
   }
 
+  assert.equal(get(".codex/AGENTS.md"), common);
   assert.equal(get(".grok/AGENTS.md"), common);
   assert.equal(get(".gemini/GEMINI.md"), common);
   const copies = [".claude", ".cursor", ".gemini/config"];
@@ -329,6 +330,7 @@ test("one mandatory copy per user-scope runner", (t) => {
   const files = rendered("yi@yifuwuqi");
   const sources = {
     claude: rules.map((name) => `.claude/rules/${name}.md`),
+    codex: [".codex/AGENTS.md"],
     cursor: rules.map((name) => `.cursor/rules/${name}.mdc`),
     dsh: [".dsh/AGENTS.md"],
     google: [".gemini/GEMINI.md"],

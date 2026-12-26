@@ -61,6 +61,7 @@ linkFarm "ai-policies" (
   }) rules
   // lib.genAttrs (
     [
+      ".codex/AGENTS.md"
       ".gemini/GEMINI.md"
       ".grok/AGENTS.md"
       ".config/zed/AGENTS.md"

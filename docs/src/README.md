@@ -64,15 +64,14 @@ registry by design; the topology diagram above shows where it sits.
 **Hardware & Workstation**
 
 - [Gang Provisioning Runbook](hardware/bootstrap-runbook.md) — end-to-end onboarding of a new machine.
-- [New Compute Host Research](hardware/new-compute-host-research.md) — the open R$ 12.000 capacity question.
 - [Hardware Authentication & Tokens](hardware/bootstrap.md) — FIDO2, fingerprint, TPM, and Secure Boot enrollment.
 - [AmpliTube 5](audio/amplitube.md) · [Pro-Audio Drum Kits](audio/drums.md) — the `yitaishi` studio stack on Wine/yabridge.
 
 ## Open decisions & status
 
-- **New compute host — purchase undecided.** Options B2/E/A′ all fit the
-  R$ 12.000 ceiling; RAM alone on `yifuwuqi` does not fix QLC/CPU stalls for
-  Minecraft. See [New Compute Host Research](hardware/new-compute-host-research.md).
+- **SER10 MAX onboarding & service split — planned.** Hardware purchased
+  (Beelink SER10 MAX HX 470, 64 GB, 1 TB); hostname and phased migration
+  tracked in [SER10 MAX Onboarding Plan](plans/ser10-max-onboarding-plan.md).
 - **IPv6 GUA — gated.** Waiting on a PD large enough for LAN + VLAN plus
   Happy-Eyeballs validation. See [IPv6: ULA now, GUA later](networking/ipv6-ula-gua.md).
 - **Inter-host mTLS, the resolver hop, and `yirukou` impermanence — active.**

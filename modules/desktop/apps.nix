@@ -12,6 +12,7 @@ in
     vscode-fhs
     code-cursor-fhs
     antigravity-ide-fhs
+    chatgpt
     onlyoffice-desktopeditors
     discord
     vesktop
@@ -73,6 +74,9 @@ in
     jellytui
     constrict
   ];
+
+  # chatgpt ships its plugin-cache cleanup rule here; NixOS does not link it by default.
+  environment.pathsToLink = [ "/share/user-tmpfiles.d" ];
 
   services.udev.packages = [
     (pkgs.writeTextFile {

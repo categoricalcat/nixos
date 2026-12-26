@@ -1,6 +1,6 @@
 --- a/src/input/cursor.cpp
 +++ b/src/input/cursor.cpp
-@@ -1521,7 +1521,38 @@
+@@ -1663,7 +1663,38 @@
      if (entered && alreadyFocused) {
        m_server->notePointerHover(view, true);
      } else if (entered) {
@@ -25,7 +25,7 @@
 +              if (config().input.focus.followsMouseEnabled()
 +                  && p->cursor->m_server->seat()->wlr()->keyboard_state.focused_surface == p->focused
 +                  && p->cursor->hoverRaiseTarget() == p->view && p->view->mapped()
-+                  && !p->view->placementRoot()->inputDelegate()->activated()
++                  && !p->view->inputDelegate()->activated()
 +                  && !p->cursor->hoverKeepsFocus(*p->view, false)) {
 +                p->cursor->m_server->focusView(p->view, FocusReason::PointerHover);
 +              }

@@ -18,7 +18,7 @@ let
         _: file:
         file.enable
         &&
-          builtins.match "[.](agents|cursor|claude|gemini/config|opencode)/(rules/.*|skills/.*/.*)|[.](config/(zed|opencode)|dsh|grok|gemini)/(AGENTS|GEMINI).md" file.target
+          builtins.match "[.](agents|cursor|claude|gemini/config|opencode)/(rules/.*|skills/.*/.*)|[.](config/(zed|opencode)|codex|dsh|grok|gemini)/(AGENTS|GEMINI).md" file.target
           != null
       ) home.home.file
     );

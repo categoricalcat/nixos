@@ -56,6 +56,7 @@
       devPkgs = [
         pkgs.bubblewrap
         pkgs.cloudflared
+        pkgs.codex
         unfreePkgs.cursor-cli
         pkgs.gcc
         pkgs.gh

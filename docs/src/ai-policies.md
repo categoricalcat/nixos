@@ -33,6 +33,7 @@ Measured on 2026-12-24 by `nix build --no-link .#checks.x86_64-linux.ai-policies
 | --------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------: | ------------------- |
 | Cursor / Grok Agents Window | `~/.cursor/rules/<rule>.mdc`   | MDC frontmatter `alwaysApply: true` + canonical body                                                  |                  7,843 | All 8 profiles      |
 | Claude Code                 | `~/.claude/rules/<rule>.md`    | Unscoped plain Markdown (no `paths:` frontmatter; keeps `@RTK.md` in `~/.claude/CLAUDE.md`)           |                  7,762 | All 8 profiles      |
+| Codex CLI                   | `~/.codex/AGENTS.md`           | Plain Markdown aggregate + skill index                                                                |                  8,485 | All 8 profiles      |
 | Gemini CLI & Antigravity    | `~/.gemini/GEMINI.md`          | Plain Markdown aggregate + skill index (\<= 24,000 B Antigravity limit); no `~/.gemini/config/rules/` |                  8,485 | All 8 profiles      |
 | Grok Terminal UI            | `~/.grok/AGENTS.md`            | Plain Markdown aggregate + skill index                                                                |                  8,485 | All 8 profiles      |
 | Zed Agent                   | `~/.config/zed/AGENTS.md`      | Plain Markdown aggregate + skill index                                                                |                  8,485 | All 8 profiles      |
@@ -86,6 +87,7 @@ The implementation plan was retired on owner instruction. Rendered output, exter
 - Standalone `yijia` activation. `yixiaoqing` and `yichuang` were skipped.
 - The other 8 scenarios in `scenarios.json`, OpenCode subagent inheritance, and a same-model DSH pair at the post-swap 9,393 B text.
 - Gemini `/memory show`, `grok inspect`, Claude Code / Antigravity / Zed session load, and further paired runs.
+- Codex CLI (added after closure): rendered and checked offline only; activation, `~/.codex/AGENTS.md`, skill, hook and MCP load.
 - A live `auto-maintenance-dsh` run.
 - Activated homes still have the pre-gang `etiquette` text until the next home-manager run.
 
@@ -106,5 +108,5 @@ This governance mapping stays in documentation and is never injected into startu
   - **ISO/IEC 42001** (public scope reference only; **no certification claim**): lifecycle accountability, documented controls, and periodic review triggers.
   - **MCP (2026-07-28)**, **OWASP AI Agent Security Cheat Sheet**, and **Agent Skills specification**: explicit user consent, minimized public queries, untrusted tool/page data boundaries, and portable skill metadata.
 - **Review triggers**:
-  - **Runner upgrades** (`opencode`, `deepseek-harness`, `claude-code`, `cursor`/`grok`, `antigravity`, `gemini-cli`, `zed`): re-verify user-scope discovery paths, precedence, and skill deduplication; update [`default.nix`](../../packages/ai-policies/default.nix) and [`delivery.test.ts`](../../packages/ai-policies/delivery.test.ts).
+  - **Runner upgrades** (`opencode`, `deepseek-harness`, `claude-code`, `codex`, `cursor`/`grok`, `antigravity`, `gemini-cli`, `zed`): re-verify user-scope discovery paths, precedence, and skill deduplication; update [`default.nix`](../../packages/ai-policies/default.nix) and [`delivery.test.ts`](../../packages/ai-policies/delivery.test.ts).
   - **Policy, prompt, or model-default changes**: re-run `nix build --no-link .#checks.x86_64-linux.{treefmt,contracts,ai-policies,docs,docs-links}` and refresh live paired-scenario observations in fresh sessions.

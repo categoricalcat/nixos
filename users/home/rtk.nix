@@ -6,6 +6,14 @@
 let
   json = pkgs.formats.json { };
   awareness = "${pkgs.rtk.src}/hooks/rtk-awareness.md";
+
+  # Grok, Claude Code and Codex take the same PreToolUse matcher group.
+  bashHook = hook: [
+    {
+      matcher = "Bash";
+      hooks = [ ({ type = "command"; } // hook) ];
+    }
+  ];
 in
 {
   home = {
@@ -13,23 +21,16 @@ in
 
     file = {
       ".claude/RTK.md".source = awareness;
+      ".codex/RTK.md".source = awareness;
       ".grok/RTK.md".source = awareness;
 
       # Grok reads matcher groups here. Cursor's own hooks.json entries stay
       # behind cursor_hook_entries and a non-symlink path.
       ".grok/hooks/rtk.json".source = json.generate "grok-rtk-hooks.json" {
-        hooks.PreToolUse = [
-          {
-            matcher = "Bash";
-            hooks = [
-              {
-                type = "command";
-                command = "rtk hook claude";
-                timeout = 10;
-              }
-            ];
-          }
-        ];
+        hooks.PreToolUse = bashHook {
+          command = "rtk hook claude";
+          timeout = 10;
+        };
       };
 
       ".cursor/hooks.json".source = json.generate "cursor-hooks.json" {
@@ -78,20 +79,18 @@ in
     '';
   };
 
-  programs.claude-code = {
-    enable = true;
-    package = null;
-    context = "@RTK.md\n";
-    settings.hooks.PreToolUse = [
-      {
-        matcher = "Bash";
-        hooks = [
-          {
-            type = "command";
-            command = "rtk hook claude";
-          }
-        ];
-      }
-    ];
+  programs = {
+    claude-code = {
+      enable = true;
+      package = null;
+      context = "@RTK.md\n";
+      settings.hooks.PreToolUse = bashHook { command = "rtk hook claude"; };
+    };
+
+    codex = {
+      enable = true;
+      mutableSettings = true;
+      hooks.PreToolUse = bashHook { command = "rtk hook codex"; };
+    };
   };
 }
