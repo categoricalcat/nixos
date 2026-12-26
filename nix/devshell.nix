@@ -109,8 +109,7 @@
         config.treefmt.build.wrapper # Universal multi-file formatter (wrapped with flake config)
         pkgs.nixpkgs-hammering # Linter for Nixpkgs packages
         pkgs.nil # Nix language server
-        # Same LLVM 21 pin as the host overlay: perSystem pkgs omit host overlays.
-        (pkgs.nixd.override { llvmPackages = pkgs.llvmPackages_21; })
+        pkgs.nixd # nixpkgs pins nixd to llvmPackages_21 itself now.
         pkgs.nixfmt # Official RFC-166 Nix formatter
         pkgs.direnv # Environment switcher for shell
         pkgs.nix-update # Swiss-knife for updating nix packages

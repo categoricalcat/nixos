@@ -82,21 +82,5 @@
         '')
       ];
     });
-
-    # nixd 2.9.4 still calls LLVM's 5-argument ParseCommandLineOptions.
-    # LLVM 23 inserted vfs::FileSystem* before EnvVar, so the env-var string
-    # is passed as the filesystem pointer and the build fails. nixpkgs master
-    # already pins this package to llvmPackages_21. Drop once pkgs.nixd builds
-    # against the default llvmPackages.
-    nixd = prev.nixd.override { llvmPackages = prev.llvmPackages_21; };
-
-    # Clang 23 broke gnustep-base 1.29.0 twice: the -fconstant-string-class
-    # configure probe fails (so a source-level fixup in config/ is not enough)
-    # and __block on Objective-C instance variables is rejected. Pin the build
-    # to the clang 21 toolchain, as with nixd. Drop once gnustep-base builds
-    # under the default clang.
-    gnustep-base = prev.gnustep-base.override {
-      clangStdenv = prev.llvmPackages_21.stdenv;
-    };
   })
 ]
