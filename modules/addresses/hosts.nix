@@ -483,7 +483,10 @@ in
 
       nixBuild = mkNixBuild {
         remoteBuilder = true;
-        maxJobs = 16;
+        # Cap local concurrency to 2 * cores=4 inside nix-daemon's 8G cgroup
+        # so parallel Chromium/Electron builds do not thrash zram; yitaishi
+        # keeps maxJobs = 16 as the preferred builder.
+        maxJobs = 2;
         speedFactor = 240;
       };
 

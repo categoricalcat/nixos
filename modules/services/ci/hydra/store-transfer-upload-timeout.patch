@@ -13,23 +13,29 @@ diff --git a/subprojects/crates/store-transfer/Cargo.toml b/subprojects/crates/s
 diff --git a/subprojects/crates/store-transfer/src/error.rs b/subprojects/crates/store-transfer/src/error.rs
 --- a/subprojects/crates/store-transfer/src/error.rs
 +++ b/subprojects/crates/store-transfer/src/error.rs
-@@ -48,5 +48,8 @@ pub enum Error {
+@@ -48,5 +48,9 @@ pub enum Error {
  
      /// A spawned task panicked or was cancelled.
      #[error("task join error: {0}")]
      Join(#[from] tokio::task::JoinError),
 +
++    /// No compressed, decompressed, or daemon bytes moved within the stall window.
 +    #[error("store transfer stalled for {idle_secs}s with no progress")]
 +    StallTimeout { idle_secs: u64 },
  }
 diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crates/store-transfer/src/import.rs
 --- a/subprojects/crates/store-transfer/src/import.rs
 +++ b/subprojects/crates/store-transfer/src/import.rs
-@@ -1,7 +1,18 @@
+@@ -1,7 +1,23 @@
  //! Shared logic for importing store paths from an `AddToStoreRequest` stream.
  
++use std::pin::Pin;
 +use std::sync::Arc;
 +use std::sync::atomic::{AtomicU64, Ordering};
++use std::task::{Context, Poll};
++
++use tokio::io::{AsyncBufRead, AsyncRead, ReadBuf};
++use tokio::time::Instant;
 +
  use crate::{Error, ProtocolError};
  
@@ -44,20 +50,67 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
  #[derive(Debug)]
  struct AbortOnDrop(Option<tokio::task::AbortHandle>);
  
-@@ -19,6 +30,37 @@
+@@ -19,6 +35,82 @@
      }
  }
  
 +#[derive(Debug)]
-+struct ImportProgress(AtomicU64);
++struct ImportProgress {
++    start: Instant,
++    last_activity_ms: AtomicU64,
++}
 +
 +impl ImportProgress {
-+    fn bump(&self, n: u64) {
-+        self.0.fetch_add(n, Ordering::Relaxed);
++    fn new() -> Self {
++        Self {
++            start: Instant::now(),
++            last_activity_ms: AtomicU64::new(0),
++        }
 +    }
 +
-+    fn bytes(&self) -> u64 {
-+        self.0.load(Ordering::Relaxed)
++    fn bump(&self, n: u64) {
++        if n > 0 {
++            let elapsed_ms = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
++            self.last_activity_ms.fetch_max(elapsed_ms, Ordering::Relaxed);
++        }
++    }
++
++    fn last_activity(&self) -> Instant {
++        self.start + std::time::Duration::from_millis(self.last_activity_ms.load(Ordering::Relaxed))
++    }
++}
++
++struct ProgressBufReader<R> {
++    inner: R,
++    progress: Arc<ImportProgress>,
++}
++
++impl<R: AsyncRead + Unpin> AsyncRead for ProgressBufReader<R> {
++    fn poll_read(
++        mut self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        buf: &mut ReadBuf<'_>,
++    ) -> Poll<std::io::Result<()>> {
++        let before = buf.filled().len();
++        let res = Pin::new(&mut self.inner).poll_read(cx, buf);
++        let read = buf.filled().len().saturating_sub(before);
++        if read > 0 {
++            self.progress.bump(read as u64);
++        }
++        res
++    }
++}
++
++impl<R: AsyncBufRead + Unpin> AsyncBufRead for ProgressBufReader<R> {
++    fn poll_fill_buf(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<&[u8]>> {
++        Pin::new(&mut self.get_mut().inner).poll_fill_buf(cx)
++    }
++
++    fn consume(mut self: Pin<&mut Self>, amt: usize) {
++        if amt > 0 {
++            self.progress.bump(amt as u64);
++        }
++        Pin::new(&mut self.inner).consume(amt);
 +    }
 +}
 +
@@ -68,21 +121,19 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
 +}
 +
 +async fn stall_if_idle(progress: &ImportProgress) -> Error {
-+    let mut last = progress.bytes();
 +    loop {
-+        tokio::time::sleep(IMPORT_STALL_TIMEOUT).await;
-+        let now = progress.bytes();
-+        if now == last {
++        let deadline = progress.last_activity() + IMPORT_STALL_TIMEOUT;
++        tokio::time::sleep_until(deadline).await;
++        if Instant::now() >= progress.last_activity() + IMPORT_STALL_TIMEOUT {
 +            return stall_timeout_error();
 +        }
-+        last = now;
 +    }
 +}
 +
  /// Import store paths from a gRPC `stream AddToStoreRequest`.
  ///
  /// The first message must be an [`AddToStoreHeader`] containing all
-@@ -36,9 +78,9 @@
+@@ -36,9 +121,9 @@
      use harmonia_protocol::types::DaemonStore;
  
      // First message must be the header.
@@ -94,11 +145,11 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
          .ok_or(ProtocolError::EmptyStream)?
          .map_err(Error::Grpc)?;
  
-@@ -71,12 +113,15 @@
+@@ -71,12 +156,15 @@
      // from the other end.
      let (mut compressed_writer, compressed_reader) = tokio::io::duplex(crate::PIPE_BUFFER_SIZE);
  
-+    let progress = Arc::new(ImportProgress(AtomicU64::new(0)));
++    let progress = Arc::new(ImportProgress::new());
 +    let writer_progress = Arc::clone(&progress);
      let writer_handle = tokio::spawn(async move {
          while let Some(msg) = stream.next().await {
@@ -110,7 +161,7 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
              }
          }
          drop(compressed_writer);
-@@ -88,46 +133,60 @@
+@@ -88,46 +176,64 @@
          tokio::io::BufReader::new(compressed_reader),
      );
  
@@ -139,7 +190,10 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
 +            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 +
 +            let (mut nar_writer, nar_reader) = tokio::io::duplex(crate::PIPE_BUFFER_SIZE);
-+            let nar_buf_reader = tokio::io::BufReader::new(nar_reader);
++            let nar_buf_reader = ProgressBufReader {
++                inner: tokio::io::BufReader::new(nar_reader),
++                progress: Arc::clone(&progress),
++            };
 +            let copy_progress = Arc::clone(&progress);
 +
 +            let copy_fut = async {
@@ -188,8 +242,9 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
  
 -        futures::future::try_join(copy_fut, store_fut).await?;
 -    }
++        let writer_result = writer_handle.await;
 +        writer_guard.disarm();
-+        writer_handle.await??;
++        writer_result??;
  
 -    writer_guard.disarm();
 -    writer_handle.await??;
@@ -210,7 +265,7 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
 diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/src/state.rs
 --- a/subprojects/hydra-builder/src/state.rs
 +++ b/subprojects/hydra-builder/src/state.rs
-@@ -1062,9 +1062,16 @@ async fn upload_nars_regular(
+@@ -1122,8 +1122,15 @@ async fn upload_nars_regular(
          .map_err(Into::<eyre::Report>::into);
  
 -    let (upload_result, sender_result) = futures::future::join(upload, sender).await;
@@ -229,4 +284,3 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
  
      tracing::info!(
          "Finished uploading paths to queue runner directly. elapsed={:?}",
-         before_upload.elapsed()

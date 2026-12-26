@@ -240,6 +240,7 @@ let
       runnerPkgs = map lib.getName yifuwuqiLive.services.forgejo-runner.instances.yifuwuqi.hostPackages;
       requiredRunnerPkgs = [
         "flake-checker"
+        "gnutar"
         "trivy"
         "nix-fast-build"
         "hydra-bridge"

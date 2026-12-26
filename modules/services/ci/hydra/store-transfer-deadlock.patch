@@ -75,18 +75,21 @@ diff --git a/subprojects/crates/store-transfer/src/import.rs b/subprojects/crate
 diff --git a/subprojects/hydra-builder/src/grpc.rs b/subprojects/hydra-builder/src/grpc.rs
 --- a/subprojects/hydra-builder/src/grpc.rs
 +++ b/subprojects/hydra-builder/src/grpc.rs
-@@ -191,6 +191,7 @@
+@@ -191,6 +191,10 @@
          .http2_keep_alive_interval(Duration::from_secs(20))
          .keep_alive_timeout(Duration::from_secs(20))
          .keep_alive_while_idle(true)
-+        .http2_adaptive_window(true)
++        // Keep connection window >> stream window so one stalled stream cannot
++        // zero the shared HTTP/2 connection window (hyper adaptive_window sets both equal).
++        .initial_stream_window_size(Some(1024 * 1024))
++        .initial_connection_window_size(Some(16 * 1024 * 1024))
  }
  
  #[tracing::instrument(err)]
 diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/src/state.rs
 --- a/subprojects/hydra-builder/src/state.rs
 +++ b/subprojects/hydra-builder/src/state.rs
-@@ -132,6 +132,10 @@
+@@ -132,6 +132,12 @@
      /// than per-build because a single build rarely has enough new paths to
      /// keep the link busy.
      nar_upload_semaphore: Arc<tokio::sync::Semaphore>,
@@ -94,18 +97,21 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
 +    /// deadlock on `nix-daemon` `PathLocks` vs the shared HTTP/2 connection
 +    /// receive window or download identical missing paths in parallel.
 +    import_lock: Arc<tokio::sync::Mutex<()>>,
++    /// Serializes direct gRPC `build_result` uploads per builder for the same reason.
++    upload_lock: Arc<tokio::sync::Mutex<()>>,
  }
  
  /// A daemon connection whose temporary roots keep a build's paths alive for
-@@ -204,6 +208,7 @@
+@@ -204,6 +210,8 @@
              nar_upload_semaphore: Arc::new(tokio::sync::Semaphore::new(
                  GLOBAL_NAR_UPLOAD_CONCURRENCY,
              )),
 +            import_lock: Arc::new(tokio::sync::Mutex::new(())),
++            upload_lock: Arc::new(tokio::sync::Mutex::new(())),
          });
          tracing::info!("Builder systems={:?}", state.config.systems);
          tracing::info!(
-@@ -555,6 +560,7 @@
+@@ -555,6 +563,7 @@
              &self.read_pool,
              self.connector.clone(),
              self.metrics.clone(),
@@ -113,7 +119,15 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
              &roots,
              &drv,
              requisites.into_iter().map(|s| s.0),
-@@ -880,13 +886,25 @@
+@@ -737,6 +746,7 @@
+                 &self.store,
+                 connector,
+                 self.metrics.clone(),
++                &self.upload_lock,
+                 nars,
+             )
+             .await
+@@ -880,13 +890,25 @@
      Ok(())
  }
  
@@ -140,7 +154,7 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
      roots: &TempRoots,
      paths: Vec<StorePath>,
      filter: bool,
-@@ -914,9 +932,19 @@
+@@ -914,9 +936,19 @@
          return Ok(());
      }
  
@@ -160,7 +174,7 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
  
      let stream = client
          .fetch_paths(hydra_proto::StorePaths {
-@@ -937,18 +965,18 @@
+@@ -937,18 +969,18 @@
      }
      drop(conn);
  
@@ -181,7 +195,7 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
      roots: &TempRoots,
      drv: &StorePath,
      requisites: T,
-@@ -966,6 +994,7 @@
+@@ -966,6 +998,7 @@
              pool,
              connector.clone(),
              metrics.clone(),
@@ -189,7 +203,7 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
              roots,
              srcs.to_vec(),
              true,
-@@ -980,6 +1009,7 @@
+@@ -980,6 +1013,7 @@
              pool,
              connector.clone(),
              metrics.clone(),
@@ -197,16 +211,98 @@ diff --git a/subprojects/hydra-builder/src/state.rs b/subprojects/hydra-builder/
              roots,
              drvs.to_vec(),
              true,
+@@ -1005,31 +1039,56 @@
+     Ok(())
+ }
+ 
+-#[tracing::instrument(skip(client, store, connector, metrics), err)]
++struct UploadingGuard {
++    metrics: Arc<crate::metrics::Metrics>,
++    count: u64,
++}
++
++impl Drop for UploadingGuard {
++    fn drop(&mut self) {
++        self.metrics.sub_uploading_path(self.count);
++    }
++}
++
++#[tracing::instrument(skip(client, store, connector, metrics, upload_lock), err)]
+ async fn upload_nars_regular(
+     mut client: BuilderClient,
+     store: &DaemonStoreReader,
+     connector: daemon_client_utils::DaemonConnector,
+     metrics: Arc<crate::metrics::Metrics>,
++    upload_lock: &tokio::sync::Mutex<()>,
+     nars: Vec<StorePath>,
+ ) -> eyre::Result<()> {
++    let _upload_guard = upload_lock.lock().await;
++
+     // A valid path implies a valid closure, so stop at paths the queue
+     // runner already has.
++    let has_path_err = Arc::new(parking_lot::Mutex::new(None::<tonic::Status>));
+     let closure = daemon_client_utils::query_closure_infos_pruned(
+         &mut store.connect().await?,
+         nars,
+         |path| {
+             let mut client = client.clone();
++            let has_path_err = has_path_err.clone();
+             async move {
+-                client
+-                    .has_path(ProtoStorePath::from(path))
+-                    .await
+-                    .is_ok_and(|r| r.into_inner().has_path)
++                if has_path_err.lock().is_some() {
++                    return true;
++                }
++                match client.has_path(ProtoStorePath::from(path)).await {
++                    Ok(r) => r.into_inner().has_path,
++                    Err(e) => {
++                        *has_path_err.lock() = Some(e);
++                        true
++                    }
++                }
+             }
+         },
+     )
+     .await
+     .map_err(|e| eyre::eyre!("failed to compute closure: {e}"))?;
++    if let Some(err) = has_path_err.lock().take() {
++        return Err(err.into());
++    }
+     if closure.is_empty() {
+         return Ok(());
+     }
+@@ -1042,6 +1101,10 @@
+     let nars_len = closure.len() as u64;
+ 
+     metrics.add_uploading_path(nars_len);
++    let _uploading_guard = UploadingGuard {
++        metrics: metrics.clone(),
++        count: nars_len,
++    };
+ 
+     let nars: Vec<_> = closure.iter().map(|vpi| vpi.path.clone()).collect();
+     let infos: HashMap<_, _> = closure
+@@ -1071,7 +1134,6 @@
+         before_upload.elapsed()
+     );
+ 
+-    metrics.sub_uploading_path(nars_len);
+     Ok(())
+ }
+ 
 diff --git a/subprojects/hydra-queue-runner/src/server/grpc.rs b/subprojects/hydra-queue-runner/src/server/grpc.rs
 --- a/subprojects/hydra-queue-runner/src/server/grpc.rs
 +++ b/subprojects/hydra-queue-runner/src/server/grpc.rs
-@@ -201,7 +201,9 @@
+@@ -201,7 +201,10 @@
              },
          );
  
 -        let mut server = tonic::transport::Server::builder().layer(
 +        let mut server = tonic::transport::Server::builder()
-+            .http2_adaptive_window(Some(true))
++            .initial_stream_window_size(Some(1024 * 1024))
++            .initial_connection_window_size(Some(16 * 1024 * 1024))
 +            .layer(
              ServiceBuilder::new()
                  .layer(

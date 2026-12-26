@@ -83,4 +83,14 @@
       ];
     });
   })
+
+  # nixos-unstable-small advances before hydra.nixos.org caches source-built
+  # Electron (40-120m Chromium compiles). Swap every electron_<N> that has a
+  # matching electron_<N>-bin sibling to its prebuilt MIT binary package.
+  (
+    _final: prev:
+    prev.lib.genAttrs (builtins.filter (
+      name: builtins.match "electron_[0-9]+" name != null && prev ? "${name}-bin"
+    ) (builtins.attrNames prev)) (name: prev."${name}-bin")
+  )
 ]

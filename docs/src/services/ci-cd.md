@@ -27,7 +27,7 @@ ______________________________________________________________________
 │  • Evaluates locked flake (`2` workers, `4608 MiB` each)    │
 │  • Dispatches gRPC builds over Tailscale (`:24205`):        │
 │    - `yitaishi` preferred (`speedFactor: 360`, 16 jobs, kvm)│
-│    - `yifuwuqi` local fallback (`speedFactor: 240`, 16 jobs)│
+│    - `yifuwuqi` local fallback (`speedFactor: 240`, 2 jobs) │
 │  • Retains last 3 evaluations per branch (`keepnr = 3`)     │
 └──────────────────────────────┬──────────────────────────────┘
                                │
@@ -75,7 +75,7 @@ ______________________________________________________________________
   - Declarative bootstrap: `hydra-bootstrap-admin` reconciles `admin` and `forgejo-trigger` (`eval-jobset` only) from SOPS; `hydra-sync-jobsets` reconciles project `nixos` and `main`/`develop` flake jobsets (`keepnr = 3`, `checkinterval = 0`).
   - Isolated Harmonia cache (`127.0.0.1:24209`): reads only `/var/lib/nix-cache/db.sqlite` maintained by `hydra-cache-sync.timer` (recursive SQLite CTE over read-only `/nix/var/nix/db/db.sqlite`), never signing arbitrary host store paths.
 - **Builders**:
-  - `yifuwuqi` local `hydra-builder` (`speedFactor: 240`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds).
+  - `yifuwuqi` local `hydra-builder` (`speedFactor: 240`, `maxJobs: 2`, `kvm`, 5% store/build-dir thresholds).
   - `yitaishi` remote `hydra-builder` (`modules/services/ci/hydra/builder.nix`, `speedFactor: 360`, `maxJobs: 16`, `kvm`, 5% store/build-dir thresholds), preferred over Tailscale gRPC when online; if offline, builds fall back cleanly to `yifuwuqi`.
   - The 5% thresholds are explicit: Hydra's 10% default is ~91 GiB on `yifuwuqi`'s 915 GiB root, which the live rooted store plus `/persist` media can make unreachable. `yifuwuqi`'s queue runner still stops at `minimumDiskFree = 20` GiB; `yitaishi` has no queue runner, so its 5% root threshold is its only floor.
 

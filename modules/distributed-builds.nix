@@ -77,8 +77,11 @@ in
       fallback = true;
     }
     // lib.optionalAttrs localBuild.remoteBuilder {
-      min-free = 50 * 1024 * 1024 * 1024;
-      max-free = 100 * 1024 * 1024 * 1024;
+      # Keep below yifuwuqi's ~30 GiB trough during concurrent heavy builds
+      # and below Hydra's 20 GiB minimumDiskFree floor so auto-GC never holds
+      # /nix/var/nix/gc.lock across BuildResult NAR imports.
+      min-free = 15 * 1024 * 1024 * 1024;
+      max-free = 35 * 1024 * 1024 * 1024;
     };
   };
 

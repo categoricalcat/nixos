@@ -134,7 +134,7 @@ ______________________________________________________________________
 
 - **Forgejo (`forgejo.aset.love`)**: Binds `127.0.0.1:24200` behind the local ingress, PostgreSQL backend, Git LFS, repository mirroring, Forgejo Actions enabled (12h task timeout).
 - **Forgejo Actions Runner (`forgejo-runner-yifuwuqi`)**: Native host runner (`native:host` label) under `nix-builder` user. Runs audits (`flake-checker`, `trivy`), Hydra trigger/wait (`hydra-bridge`), manual CD (`ci/deploy.sh`), and auto-maintenance (`bwrap` sandbox).
-- **Distributed Builder**: Pinned host keys in `secrets/keys.nix`, accepts up to 16 concurrent Nix build jobs.
+- **Distributed Builder**: Pinned host keys in `secrets/keys.nix`, accepts up to 2 concurrent Nix build jobs.
 
 ______________________________________________________________________
 

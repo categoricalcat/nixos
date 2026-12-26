@@ -95,13 +95,25 @@ the open pull request shows `develop` plus the latest inputs.
 
 ## Forgejo Setup
 
-1. Ensure the **Pull Requests** repository unit is enabled on `yi/nixos`
+Run the idempotent API bootstrap script on `yifuwuqi` with a Forgejo admin PAT
+(`write:admin`, `write:repository`, `write:user`; prompts silently when
+`FORGEJO_ADMIN_TOKEN` is unset, `--rotate` rotates the bot PAT):
+
+```bash
+bash secrets/scripts/ci/ensure-auto-maintenance.sh
+```
+
+It converges all three Forgejo prerequisites over loopback
+(`http://127.0.0.1:24200/api/v1`):
+
+1. Enables the **Pull Requests** repository unit on `yi/nixos`
    (**Settings → Units → Enable Pull Requests**).
-1. Create a non-admin `auto-maintenance` user, add it to `yi/nixos` as a Write
-   collaborator, and create a minimum-scope `write:repository` token. Keep
-   `develop` protected so only `yi` can push or merge, with required approval
-   and CI.
-1. Configure this repository Actions secret:
+1. Creates the non-admin `auto-maintenance` user, adds it to `yi/nixos` as a
+   Write collaborator, mints a repo-scoped `write:repository` token, and
+   protects `develop` so only `yi` can push or merge, with required approval
+   and PR CI (`integrates / Audit (pull_request)`,
+   `integrates / PR Check (pull_request)`).
+1. Configures the repository Actions secret:
 
 | Secret                   | Value                                       |
 | ------------------------ | ------------------------------------------- |

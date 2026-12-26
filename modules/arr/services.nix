@@ -22,6 +22,20 @@ let
   podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
   inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 
+  # DatabaseTarget wraps NLog in SlowRunningAsyncTargetWrapper (500ms batch
+  # timer), leaving only 500ms margin in Thread.Sleep(1000) under builder load.
+  # Flushing NLog removes the race without dropping unit tests.
+  # Drop once upstream Lidarr and Prowlarr flush NLog in DatabaseTargetFixture.
+  flushDatabaseTargetFixture =
+    pkg: fixturePath:
+    pkg.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        substituteInPlace ${lib.escapeShellArg fixturePath} \
+          --replace-fail $'using System.Threading;\n' "" \
+          --replace-fail 'Thread.Sleep(1000);' 'LogManager.Flush();'
+      '';
+    });
+
   torrentIndexerImage = pkgs.dockerTools.streamLayeredImage {
     name = "localhost/torrent-indexer-nix";
     contents = [ pkgs.dockerTools.caCertificates ];
@@ -185,6 +199,7 @@ lib.mkIf cfg.enable {
     };
     lidarr = {
       enable = true;
+      package = flushDatabaseTargetFixture pkgs.lidarr "src/NzbDrone.Core.Test/Instrumentation/DatabaseTargetFixture.cs";
       group = "media";
       settings.server = {
         inherit (lidarr) port;
@@ -231,6 +246,7 @@ lib.mkIf cfg.enable {
     };
     prowlarr = {
       enable = true;
+      package = flushDatabaseTargetFixture pkgs.prowlarr "src/NzbDrone.Core.Test/InstrumentationTests/DatabaseTargetFixture.cs";
       settings.server = {
         inherit (prowlarr) port;
         bindaddress = "127.0.0.1";

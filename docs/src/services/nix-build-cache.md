@@ -17,7 +17,7 @@ ______________________________________________________________________
 │                 yifuwuqi (Primary Build Host)               │
 │  • Coordinates derivation evaluation & compilation          │
 │  • Publishes CI closures to signed Harmonia binary cache    │
-│  • Max parallel jobs: 16                                    │
+│  • Max parallel jobs: 2                                     │
 └──────────────┬──────────────────────────────▲───────────────┘
                │ offloads heavy derivations   │ returns built paths
                ▼                              │

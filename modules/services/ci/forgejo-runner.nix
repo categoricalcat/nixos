@@ -97,6 +97,7 @@ in
             pkgs.git
             pkgs.gnugrep
             pkgs.gnused
+            pkgs.gnutar
             pkgs.jq
             pkgs.nodejs_26
             pkgs.openssh
