@@ -96,8 +96,12 @@ lib.mkIf cfg.enable {
           transfers:
             download:
               succeeded: 1440
-              errored: 10080
-              cancelled: 1440
+              # Minutes. Must outlast Digarr's 10-minute sync: it never fails
+              # a job whose transfer slskd has already dropped.
+              errored: 60
+              cancelled: 60
+              # Covers every unsuccessful state, including Rejected and TimedOut.
+              failed: 60
             upload:
               succeeded: 1440
               errored: 1440
