@@ -378,7 +378,8 @@ in
           desktopIcon = "multimedia-audio-player.svg";
           domain = "digarr.${baseDomain}";
           port = 24086;
-          proxy = { };
+          # Mood search holds the request open for the whole local AI batch.
+          proxy.longTimeouts = true;
         };
         homepage = {
           name = "Homepage";

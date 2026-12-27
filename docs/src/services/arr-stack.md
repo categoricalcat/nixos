@@ -137,7 +137,7 @@ Assigning a score alone does not force a preference; raise the profile's `min_fo
 
 ## 9. Music Discovery (Digarr)
 
-Digarr (`modules/arr/digarr.nix`) is a native loopback music-discovery companion (`127.0.0.1:24086`, web UI at `https://digarr.aset.love` behind Authelia SSO via `X-Forwarded-User`). It runs on host PostgreSQL 18 (`/run/postgresql`, peer auth, backed up on the `backups` slot) with `DIGARR_ENCRYPTION_KEY` from `secrets.yaml` (`services.digarr.encryption_key`), `DIGARR_AI_TIMEOUT_SECONDS=180` for local `llama-cpp` cold model loads, and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true`.
+Digarr (`modules/arr/digarr.nix`) is a native loopback music-discovery companion (`127.0.0.1:24086`, web UI at `https://digarr.aset.love` behind Authelia SSO via `X-Forwarded-User`). It runs on host PostgreSQL 18 (`/run/postgresql`, peer auth, backed up on the `backups` slot) with `DIGARR_ENCRYPTION_KEY` from `secrets.yaml` (`services.digarr.encryption_key`), `DIGARR_AI_TIMEOUT_SECONDS=600` for slow local `llama-cpp` batches (the package patches requests to disable model thinking, which otherwise exhausts the token budget before any answer), and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true`.
 
 `digarr-reconcile.service` ([reconcile.ts](../../../packages/digarr/reconcile.ts)) declaratively converges every local integration over loopback via `LoadCredential` on start, switch, and SOPS key rotation:
 

@@ -264,8 +264,8 @@ let
         (env.AI_PROVIDER or null) != "openai-compatible"
         || (env.AI_BASE_URL or null) != "http://127.0.0.1:${toString h.services.llama-cpp.port}/v1"
         || (env.AI_MODEL or null) == null
-        || (env.DIGARR_AI_TIMEOUT_SECONDS or null) != "180"
-      ) "digarr must default AI to a local llama-cpp model on loopback with 180s timeout"
+        || (env.DIGARR_AI_TIMEOUT_SECONDS or null) != "600"
+      ) "digarr must default AI to a local llama-cpp model on loopback with 600s timeout"
       ++ lib.optional (
         !lib.hasInfix "proxy_set_header X-Forwarded-User $http_remote_user;" locCfg
       ) "local ingress vhost must forward Remote-User as X-Forwarded-User to digarr"

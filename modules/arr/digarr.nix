@@ -282,7 +282,9 @@ in
             AI_PROVIDER = "openai-compatible";
             AI_BASE_URL = aiBaseUrl;
             AI_MODEL = cfg.aiModel;
-            DIGARR_AI_TIMEOUT_SECONDS = "180";
+            # A 20-artist batch takes ~240s at the APU's ~9 tokens/s; leave room
+            # for a cold model load and Digarr's 4096-token response cap.
+            DIGARR_AI_TIMEOUT_SECONDS = "600";
           };
 
           # Bun JIT needs writable executable mappings, reads non-pid /proc, and

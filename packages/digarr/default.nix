@@ -92,7 +92,14 @@ stdenv.mkDerivation (finalAttrs: {
   # 2. Send MediaBrowser Authorization instead of legacy X-Emby-Token for
   #    jellyfin-playlist targets (Jellyfin 12.x rejects X-Emby-Token with 401;
   #    src/core/clients/jellyfin.ts already uses MediaBrowser Token).
+  # 3. Disable thinking on OpenAI-compatible (llama.cpp) recommendation requests:
+  #    Digarr has no setting for it, and thinking spends the 4096-token cap and
+  #    the timeout before any answer is produced.
   postPatch = ''
+    substituteInPlace src/core/providers/openai-compatible.ts \
+      --replace-fail \
+        'max_completion_tokens: 4096,' \
+        'max_completion_tokens: 4096, chat_template_kwargs: { enable_thinking: false },'
     substituteInPlace src/index.ts \
       --replace-fail \
         'const server = serve({ fetch: app.fetch, port })' \
