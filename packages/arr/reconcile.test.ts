@@ -10,6 +10,7 @@ import { reconcileApp } from "./app.ts";
 import { getField, prowlarrHosts } from "./fields.ts";
 import { isRecord } from "./guards.ts";
 import { reconcileProwlarr } from "./prowlarr.ts";
+import { parseTargets } from "./reconcile.ts";
 import { captureLogs, FakeClient, testTargets } from "./test-support.ts";
 
 const keys: Record<string, string> = {
@@ -219,8 +220,16 @@ test("reconcileProwlarr second run is idempotent", async () => {
   );
 });
 
-test("reconcileApp normalizes indexers, pins clients, and counts mutations", async () => {
-  const client = new FakeClient(lidarrStore());
+test("reconcileApp normalizes indexers, pins clients, converges media management, and is idempotent", async () => {
+  const client = new FakeClient(lidarrStore(), {
+    "config/mediamanagement": {
+      autoUnmonitorPreviouslyDownloadedTracks: false,
+      copyUsingHardlinks: false,
+      deleteEmptyFolders: false,
+      id: 1,
+      recycleBin: "/keep-me",
+    },
+  });
   const lidarr = testTargets.apps["lidarr"];
   assert.ok(lidarr !== undefined);
   const { lines, result: mutations } = await captureLogs(() =>
@@ -234,7 +243,8 @@ test("reconcileApp normalizes indexers, pins clients, and counts mutations", asy
       2,
     ),
   );
-  assert.equal(mutations, 3);
+  // rootFolder + downloadclient + mediaManagement + normalized indexer + LimeTorrents
+  assert.equal(mutations, 5);
   assert.ok(lines.some((line) => line.includes("normalizing")));
   assert.ok(
     lines.some(
@@ -252,6 +262,13 @@ test("reconcileApp normalizes indexers, pins clients, and counts mutations", asy
     getField(client.store.get("downloadclient")?.[0] ?? {}, "musicCategory"),
     "music",
   );
+  assert.deepEqual(client.singletons.get("config/mediamanagement"), {
+    autoUnmonitorPreviouslyDownloadedTracks: true,
+    copyUsingHardlinks: true,
+    deleteEmptyFolders: true,
+    id: 1,
+    recycleBin: "/keep-me",
+  });
   assert.ok(
     (client.store.get("indexer") ?? []).some((indexer) =>
       String(indexer["name"] ?? "").includes("LimeTorrents"),
@@ -265,5 +282,58 @@ test("reconcileApp normalizes indexers, pins clients, and counts mutations", asy
         isRecord(write.payload) &&
         write.payload["enableRss"] === false,
     ),
+  );
+
+  client.writes.length = 0;
+  const { result: secondMutations } = await captureLogs(() =>
+    reconcileApp(
+      client,
+      "lidarr",
+      lidarr,
+      testTargets,
+      hosts,
+      keys["prowlarr"] ?? "",
+      2,
+    ),
+  );
+  // Known Prowlarr indexers (id 5 and created LimeTorrents) still re-PUT with
+  // apiKey, while rootFolder, downloadclient, mediaManagement, and LimeTorrents
+  // upsert produce zero writes.
+  assert.equal(secondMutations, 2);
+  assert.ok(
+    client.writes.every((write) => write.path.startsWith("indexer/")),
+    `unexpected writes on second run: ${JSON.stringify(client.writes)}`,
+  );
+});
+
+test("parseTargets accepts valid targets and fails closed on malformed fields", () => {
+  assert.deepEqual(parseTargets(structuredClone(testTargets)), testTargets);
+  assert.throws(() => parseTargets(null), /expected object/);
+  assert.throws(
+    () => parseTargets({ ...testTargets, apps: {} }),
+    /missing apps/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        qbittorrent: { ...testTargets.qbittorrent, port: 0 },
+      }),
+    /TCP port/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        apps: {
+          radarr: {
+            apiVersion: "v3",
+            category: "radarr",
+            rootFolder: "/persist/media/movies",
+            url: "http://127.0.0.1:24878",
+          },
+        },
+      }),
+    /category and categoryField/,
   );
 });

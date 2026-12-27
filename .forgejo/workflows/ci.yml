@@ -82,7 +82,7 @@ jobs:
           jq -r '
             "Eval complete (\(.runKey))",
             "Revision: \(.manifest.revision)",
-            "Jobs:     \(.totalJobs) total, \(.cachedCount) cached, \(.uncachedCount) to build"
+            "Jobs:     \(.totalJobs) total, \(.cachedCount) cached, \(.uncachedCount) to build (\(.matrix | length) matrix)"
           ' "$result"
 
           items=$(jq -c 'if (.matrix | length) == 0 then [{"job": "all cached"}] else [.matrix[] | {job}] end' "$result")
@@ -102,7 +102,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.eval.outputs.items || '[{"job":"all cached"}]') }}
     steps:
-      - name: Build derivation
+      - id: build
+        name: Build derivation
         env:
           JOB_NAME: ${{ matrix.job }}
           RUN_KEY: ${{ needs.eval.outputs.run_key }}
@@ -111,11 +112,23 @@ jobs:
             echo "All hydraJobs are already cached locally; nothing to build."
             exit 0
           fi
-          drv_path=$(jq -er --arg job "$JOB_NAME" '.jobs[$job].drvPath' "/var/lib/nix-builder/ci-runs/$RUN_KEY/manifest.json")
           ci-bridge build \
             --run-key "$RUN_KEY" \
             --job "$JOB_NAME" \
-            --drv "$drv_path" \
+            --remote-probe "${REMOTE_BUILDER_PROBES:-}" \
+            --local-slots 2
+          deploy_job=$(jq -r --arg job "$JOB_NAME" '.jobs[$job].after // ""' "/var/lib/nix-builder/ci-runs/$RUN_KEY/manifest.json")
+          printf 'deploy_job=%s\n' "$deploy_job" >>"$GITHUB_OUTPUT"
+
+      - name: Build deploy wrapper
+        if: ${{ steps.build.outputs.deploy_job != '' }}
+        env:
+          JOB_NAME: ${{ steps.build.outputs.deploy_job }}
+          RUN_KEY: ${{ needs.eval.outputs.run_key }}
+        run: |
+          ci-bridge build \
+            --run-key "$RUN_KEY" \
+            --job "$JOB_NAME" \
             --remote-probe "${REMOTE_BUILDER_PROBES:-}" \
             --local-slots 2
 

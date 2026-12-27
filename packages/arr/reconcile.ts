@@ -21,6 +21,7 @@ export interface AppTargets {
   apiVersion: string;
   category?: string;
   categoryField?: string;
+  mediaManagement?: Record<string, unknown>;
   rootFolder: string;
   url: string;
 }
@@ -42,8 +43,133 @@ export interface Targets {
   };
 }
 
-const isTargets = (value: unknown): value is Targets =>
-  isRecord(value) && isRecord(value["apps"]);
+const requireString = (
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+  isEmptyAllowed = false,
+): string => {
+  const value = record[key];
+
+  if (typeof value !== "string" || (!isEmptyAllowed && value === "")) {
+    throw new Error(`invalid ${context}.${key}: expected string`);
+  }
+
+  return value;
+};
+
+const requirePort = (
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): number => {
+  const value = record[key];
+
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > 65_535
+  ) {
+    throw new Error(`invalid ${context}.${key}: expected TCP port`);
+  }
+
+  return value;
+};
+
+const parseAppTarget = (name: string, value: unknown): AppTargets => {
+  const context = `apps.${name}`;
+
+  if (!isRecord(value)) {
+    throw new Error(`invalid ${context}: expected object`);
+  }
+
+  const apiVersion = requireString(value, "apiVersion", context);
+  const rootFolder = requireString(value, "rootFolder", context);
+  const url = requireString(value, "url", context);
+  const category = value["category"];
+  const categoryField = value["categoryField"];
+
+  if ((category === undefined) !== (categoryField === undefined)) {
+    throw new Error(
+      `invalid ${context}: category and categoryField must both be set or both omitted`,
+    );
+  }
+
+  if (
+    category !== undefined &&
+    (typeof category !== "string" ||
+      category === "" ||
+      typeof categoryField !== "string" ||
+      categoryField === "")
+  ) {
+    throw new Error(
+      `invalid ${context}: category and categoryField must be non-empty strings`,
+    );
+  }
+
+  const mediaManagement = value["mediaManagement"];
+
+  if (mediaManagement !== undefined && !isRecord(mediaManagement)) {
+    throw new Error(`invalid ${context}.mediaManagement: expected object`);
+  }
+
+  return {
+    apiVersion,
+    ...(typeof category === "string" && { category }),
+    ...(typeof categoryField === "string" && { categoryField }),
+    ...(mediaManagement !== undefined && { mediaManagement }),
+    rootFolder,
+    url,
+  };
+};
+
+export const parseTargets = (value: unknown): Targets => {
+  if (!isRecord(value)) {
+    throw new Error("invalid reconcile targets: expected object");
+  }
+
+  const rawApps = value["apps"];
+
+  if (!isRecord(rawApps) || Object.keys(rawApps).length === 0) {
+    throw new Error("invalid reconcile targets: missing apps");
+  }
+
+  const apps: Record<string, AppTargets> = {};
+
+  for (const [name, entry] of Object.entries(rawApps)) {
+    apps[name] = parseAppTarget(name, entry);
+  }
+
+  const rawQbt = value["qbittorrent"];
+
+  if (!isRecord(rawQbt) || typeof rawQbt["useSsl"] !== "boolean") {
+    throw new Error("invalid reconcile targets: invalid qbittorrent");
+  }
+
+  const rawTi = value["torrentIndexer"];
+
+  if (!isRecord(rawTi)) {
+    throw new Error("invalid reconcile targets: invalid torrentIndexer");
+  }
+
+  return {
+    apps,
+    flaresolverrUrl: requireString(value, "flaresolverrUrl", "targets"),
+    prowlarrDomain: requireString(value, "prowlarrDomain", "targets"),
+    prowlarrUrl: requireString(value, "prowlarrUrl", "targets"),
+    qbittorrent: {
+      host: requireString(rawQbt, "host", "qbittorrent"),
+      port: requirePort(rawQbt, "port", "qbittorrent"),
+      urlBase: requireString(rawQbt, "urlBase", "qbittorrent", true),
+      useSsl: rawQbt["useSsl"],
+    },
+    torrentIndexer: {
+      definitionName: requireString(rawTi, "definitionName", "torrentIndexer"),
+      name: requireString(rawTi, "name", "torrentIndexer"),
+    },
+  };
+};
 
 const findStaleApps = async (
   appEntries: readonly { client: Client; name: string }[],
@@ -81,8 +207,7 @@ export const main = async (): Promise<void> => {
   }
 
   const parsed: unknown = JSON.parse(readFileSync(targetsPath, "utf8"));
-  if (!isTargets(parsed)) throw new Error("invalid reconcile targets");
-  const targets = parsed;
+  const targets = parseTargets(parsed);
   const keys = loadCredentials(credentialsDirectory, [
     "prowlarr",
     ...Object.keys(targets.apps),

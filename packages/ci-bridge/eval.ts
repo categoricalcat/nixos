@@ -9,8 +9,10 @@ import { ensureGcRoots, queryValidStorePaths } from "./cache.ts";
 import {
   assertRunKey,
   compareCodeUnit,
+  DEPLOY_JOB_PREFIX,
   isRecord,
   type ManifestJob,
+  NIXOS_JOB_PREFIX,
   normalizeRepository,
   REVISION_RE,
   type RunManifest,
@@ -57,6 +59,12 @@ export interface EvalSummary {
 }
 
 export interface MatrixItem {
+  after?: MatrixJobReference;
+  drvPath: string;
+  job: string;
+}
+
+export interface MatrixJobReference {
   drvPath: string;
   job: string;
 }
@@ -141,35 +149,97 @@ export const parseEvalJobsOutput = (ndjson: string): ParsedEvalJobs => {
   return { errors, jobs };
 };
 
+const prefixedHost = (job: string, prefix: string): string | undefined =>
+  job.startsWith(prefix) && job.length > prefix.length
+    ? job.slice(prefix.length)
+    : undefined;
+
+const deployCompanionFor = (
+  jobAttribute: string,
+  uncached: ReadonlyMap<string, EvalJobEntry>,
+): EvalJobEntry | undefined => {
+  const host = prefixedHost(jobAttribute, NIXOS_JOB_PREFIX);
+  return host === undefined
+    ? undefined
+    : uncached.get(`${DEPLOY_JOB_PREFIX}${host}`);
+};
+
+const isPairedDeployJob = (
+  jobAttribute: string,
+  uncached: ReadonlyMap<string, EvalJobEntry>,
+): boolean => {
+  const host = prefixedHost(jobAttribute, DEPLOY_JOB_PREFIX);
+  return host !== undefined && uncached.has(`${NIXOS_JOB_PREFIX}${host}`);
+};
+
+const isJobLocallyCached = (
+  job: EvalJobEntry,
+  validPaths: ReadonlySet<string>,
+): boolean => {
+  const outputValues = Object.values(job.outputs);
+  return (
+    validPaths.has(job.drvPath) &&
+    outputValues.length > 0 &&
+    outputValues.every((outputPath) => validPaths.has(outputPath))
+  );
+};
+
+// Pairs uncached `deploy-<host>` wrappers onto their uncached `nixos-<host>`
+// matrix entry (`after`) so the host closure builds first, owns the build log,
+// and never competes for a second runner or local flock slot. When `nixos-<host>`
+// is already cached, an uncached `deploy-<host>` still enters the matrix alone.
 export const selectUncachedMatrix = (
   jobs: readonly EvalJobEntry[],
   validPaths: ReadonlySet<string>,
-): { manifestJobs: Record<string, ManifestJob>; matrix: MatrixItem[] } => {
+): {
+  manifestJobs: Record<string, ManifestJob>;
+  matrix: MatrixItem[];
+  uncachedCount: number;
+} => {
   const ordered = jobs.toSorted((left, right) =>
     compareCodeUnit(left.attr, right.attr),
   );
+  const uncached = new Map<string, EvalJobEntry>();
+
+  for (const job of ordered) {
+    if (!isJobLocallyCached(job, validPaths)) {
+      uncached.set(job.attr, job);
+    }
+  }
+
   const manifestJobs: Record<string, ManifestJob> = {};
   const matrix: MatrixItem[] = [];
 
   for (const job of ordered) {
-    const outputValues = Object.values(job.outputs);
-    const isLocallyCached =
-      validPaths.has(job.drvPath) &&
-      outputValues.length > 0 &&
-      outputValues.every((outputPath) => validPaths.has(outputPath));
+    if (!uncached.has(job.attr)) {
+      manifestJobs[job.attr] = {
+        cached: true,
+        drvPath: job.drvPath,
+        outputs: job.outputs,
+      };
+      continue;
+    }
 
+    const companion = deployCompanionFor(job.attr, uncached);
     manifestJobs[job.attr] = {
-      cached: isLocallyCached,
+      ...(companion !== undefined && { after: companion.attr }),
+      cached: false,
       drvPath: job.drvPath,
       outputs: job.outputs,
     };
 
-    if (!isLocallyCached) {
-      matrix.push({ drvPath: job.drvPath, job: job.attr });
-    }
+    if (isPairedDeployJob(job.attr, uncached)) continue;
+
+    matrix.push({
+      ...(companion !== undefined && {
+        after: { drvPath: companion.drvPath, job: companion.attr },
+      }),
+      drvPath: job.drvPath,
+      job: job.attr,
+    });
   }
 
-  return { manifestJobs, matrix };
+  return { manifestJobs, matrix, uncachedCount: uncached.size };
 };
 
 const runCommandCaptureStdout = (
@@ -322,7 +392,10 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
       candidatePaths,
     );
 
-    const { manifestJobs, matrix } = selectUncachedMatrix(jobs, confirmedValid);
+    const { manifestJobs, matrix, uncachedCount } = selectUncachedMatrix(
+      jobs,
+      confirmedValid,
+    );
     const manifest: RunManifest = {
       branch: options.branch,
       evaluatedAt: new Date().toISOString(),
@@ -341,13 +414,13 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
     );
 
     return {
-      cachedCount: jobs.length - matrix.length,
+      cachedCount: jobs.length - uncachedCount,
       manifest,
       manifestPath,
       matrix,
       runKey,
       totalJobs: jobs.length,
-      uncachedCount: matrix.length,
+      uncachedCount,
     };
   });
 };

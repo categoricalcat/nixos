@@ -57,6 +57,7 @@ export interface LedgerRunRecord {
 }
 
 export interface ManifestJob {
+  after?: string;
   cached: boolean;
   drvPath: string;
   outputs: Record<string, string>;
@@ -73,6 +74,8 @@ export interface RunManifest {
   version: 1;
 }
 
+export const DEPLOY_JOB_PREFIX = "deploy-";
+export const NIXOS_JOB_PREFIX = "nixos-";
 export const REVISION_RE = /^[0-9a-f]{40}$/i;
 export const RUN_KEY_RE = /^[A-Za-z0-9._-]{1,128}$/;
 export const STORE_PREFIX = "/nix/store/";
@@ -124,7 +127,54 @@ export const normalizeRepository = (raw: string): string => {
 };
 
 export const isHostJob = (job: string): boolean =>
-  job.startsWith("nixos-") || job.startsWith("deploy-");
+  job.startsWith(NIXOS_JOB_PREFIX) || job.startsWith(DEPLOY_JOB_PREFIX);
+
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) &&
+  Object.values(value).every((entry) => typeof entry === "string");
+
+const isManifestJob = (value: unknown): value is ManifestJob =>
+  isRecord(value) &&
+  typeof value["cached"] === "boolean" &&
+  typeof value["drvPath"] === "string" &&
+  isStringRecord(value["outputs"]) &&
+  (value["after"] === undefined ||
+    (typeof value["after"] === "string" && value["after"] !== ""));
+
+const isManifestJobsRecord = (
+  value: unknown,
+): value is Record<string, ManifestJob> =>
+  isRecord(value) &&
+  Object.values(value).every((entry) => isManifestJob(entry));
+
+export const loadManifest = (manifestPath: string): RunManifest => {
+  const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+
+  if (
+    !isRecord(parsed) ||
+    parsed["version"] !== 1 ||
+    typeof parsed["branch"] !== "string" ||
+    typeof parsed["evaluatedAt"] !== "string" ||
+    typeof parsed["event"] !== "string" ||
+    typeof parsed["repository"] !== "string" ||
+    typeof parsed["revision"] !== "string" ||
+    typeof parsed["runKey"] !== "string" ||
+    !isManifestJobsRecord(parsed["jobs"])
+  ) {
+    throw new Error(`invalid run manifest: ${manifestPath}`);
+  }
+
+  return {
+    branch: parsed["branch"],
+    evaluatedAt: parsed["evaluatedAt"],
+    event: parsed["event"],
+    jobs: parsed["jobs"],
+    repository: parsed["repository"],
+    revision: parsed["revision"],
+    runKey: parsed["runKey"],
+    version: 1,
+  };
+};
 
 export const assertRunKey = (runKey: string): string => {
   if (runKey === "." || runKey === ".." || !RUN_KEY_RE.test(runKey)) {

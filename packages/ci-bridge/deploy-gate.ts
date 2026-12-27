@@ -14,10 +14,12 @@ import {
   areRecordsEqual,
   assertHttpUrl,
   compareCodeUnit,
+  DEPLOY_JOB_PREFIX,
   isHostJob,
   isRecord,
   type LedgerJobRecord,
   type LedgerRunRecord,
+  NIXOS_JOB_PREFIX,
   normalizeRepository,
   REVISION_RE,
   STORE_PREFIX,
@@ -270,8 +272,8 @@ const resolveConsistentHostJobs = (
   host: string,
   matchingRuns: readonly LedgerRunRecord[],
 ): ResolvedHostJobs => {
-  const systemName = `nixos-${host}`;
-  const wrapperName = `deploy-${host}`;
+  const systemName = `${NIXOS_JOB_PREFIX}${host}`;
+  const wrapperName = `${DEPLOY_JOB_PREFIX}${host}`;
   const canonicalRun = matchingRuns[0];
   const canonicalId = canonicalRun?.runId ?? "";
   let canonicalSystem: LedgerJobRecord | undefined;
@@ -456,7 +458,7 @@ const evaluateHost = (
   }
 
   const systemIssue = checkJobParity(
-    `nixos-${host}`,
+    `${NIXOS_JOB_PREFIX}${host}`,
     resolved.systemJob,
     expected.systemDrvPath,
     expected.systemOutPath,
@@ -464,7 +466,7 @@ const evaluateHost = (
   if (systemIssue !== null) return failHost(systemIssue, resolved.runId);
 
   const wrapperIssue = checkJobParity(
-    `deploy-${host}`,
+    `${DEPLOY_JOB_PREFIX}${host}`,
     resolved.wrapperJob,
     expected.wrapperDrvPath,
     expected.wrapperOutPath,

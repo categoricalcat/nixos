@@ -19,6 +19,7 @@ let
     sonarr
     readarr
     lidarr
+    seerr
     ;
   secretNames = [
     "prowlarr"
@@ -27,6 +28,65 @@ let
     "lidarr"
     "readarr"
   ];
+
+  # Single source of truth for *arr app endpoints and root folders shared by
+  # arr-reconcile and the host-bound media-audit / media-rm CLI wrappers.
+  commonMediaManagement = {
+    copyUsingHardlinks = true;
+    deleteEmptyFolders = true;
+  };
+
+  appSpecs = {
+    radarr = {
+      url = "http://127.0.0.1:${toString radarr.port}";
+      apiVersion = "v3";
+      itemEndpoint = "movie";
+      libraryName = "movies";
+      rootFolder = "${mediaDir}/movies";
+      categoryField = "movieCategory";
+      category = "radarr";
+      mediaManagement = commonMediaManagement // {
+        autoUnmonitorPreviouslyDownloadedMovies = true;
+      };
+    };
+    sonarr = {
+      url = "http://127.0.0.1:${toString sonarr.port}";
+      apiVersion = "v3";
+      itemEndpoint = "series";
+      libraryName = "tv";
+      rootFolder = "${mediaDir}/tv";
+      categoryField = "tvCategory";
+      category = "tv-sonarr";
+      mediaManagement = commonMediaManagement // {
+        autoUnmonitorPreviouslyDownloadedEpisodes = true;
+      };
+    };
+    readarr = {
+      url = "http://127.0.0.1:${toString readarr.port}";
+      apiVersion = "v1";
+      itemEndpoint = "author";
+      libraryName = "books";
+      rootFolder = "${mediaDir}/books";
+      # Readarr inherited Lidarr's MusicCategory field name in QBittorrentSettings.
+      categoryField = "musicCategory";
+      category = "readarr";
+      mediaManagement = commonMediaManagement // {
+        autoUnmonitorPreviouslyDownloadedBooks = true;
+      };
+    };
+    lidarr = {
+      url = "http://127.0.0.1:${toString lidarr.port}";
+      apiVersion = "v1";
+      itemEndpoint = "artist";
+      libraryName = "music";
+      rootFolder = "${mediaDir}/music";
+      categoryField = "musicCategory";
+      category = "music";
+      mediaManagement = commonMediaManagement // {
+        autoUnmonitorPreviouslyDownloadedTracks = true;
+      };
+    };
+  };
 
   arrTargets = (pkgs.formats.json { }).generate "arr-reconcile-targets.json" {
     prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
@@ -42,34 +102,70 @@ let
       useSsl = false;
       urlBase = "";
     };
-    apps = {
-      radarr = {
-        url = "http://127.0.0.1:${toString radarr.port}";
-        apiVersion = "v3";
-        rootFolder = "${mediaDir}/movies";
-      };
-      sonarr = {
-        url = "http://127.0.0.1:${toString sonarr.port}";
-        apiVersion = "v3";
-        rootFolder = "${mediaDir}/tv";
-      };
-      readarr = {
-        url = "http://127.0.0.1:${toString readarr.port}";
-        apiVersion = "v1";
-        rootFolder = "${mediaDir}/books";
-      };
-      lidarr = {
-        url = "http://127.0.0.1:${toString lidarr.port}";
-        apiVersion = "v1";
-        rootFolder = "${mediaDir}/music";
-        categoryField = "musicCategory";
-        category = "music";
-      };
-    };
+    apps = lib.mapAttrs (
+      _: spec:
+      removeAttrs spec [
+        "itemEndpoint"
+        "libraryName"
+      ]
+    ) appSpecs;
   };
+
+  # Non-secret CLI config: embeds only loopback URLs, media paths, and runtime
+  # secret file paths (never secret contents).
+  mediaCliConfig = (pkgs.formats.json { }).generate "arr-media-cli-config.json" (
+    {
+      inherit mediaDir;
+      downloadsCompleteDir = "${mediaDir}/downloads/complete";
+      downloadsSoulseekDir = "${mediaDir}/downloads/soulseek";
+      qbittorrentUrl = "http://127.0.0.1:${toString qbittorrent.port}";
+      libraries =
+        lib.mapAttrsToList (app: spec: {
+          inherit app;
+          name = spec.libraryName;
+          path = spec.rootFolder;
+        }) appSpecs
+        ++ [
+          {
+            name = "podcasts";
+            path = "${mediaDir}/podcasts";
+          }
+        ];
+      apps = lib.mapAttrs (name: spec: {
+        inherit (spec)
+          url
+          apiVersion
+          itemEndpoint
+          rootFolder
+          ;
+        apiKeyFile = config.sops.secrets."arr/${name}_api_key".path;
+      }) appSpecs;
+    }
+    // lib.optionalAttrs config.services.seerr.enable {
+      seerr = {
+        url = "http://127.0.0.1:${toString seerr.port}";
+        settingsPath = "${lib.removeSuffix "/" config.services.seerr.configDir}/settings.json";
+      };
+    }
+  );
+
+  mediaCliPackage =
+    pkgs.runCommandLocal "arr-media-cli"
+      {
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+      }
+      ''
+        mkdir -p "$out/bin"
+        makeWrapper ${lib.getExe' cfg.package "media-audit"} "$out/bin/media-audit" \
+          --add-flags ${lib.escapeShellArg "${mediaCliConfig}"}
+        makeWrapper ${lib.getExe' cfg.package "media-rm"} "$out/bin/media-rm" \
+          --add-flags ${lib.escapeShellArg "${mediaCliConfig}"}
+      '';
 in
 {
   config = lib.mkIf cfg.enable {
+    yi.services.arr.cliPackage = mediaCliPackage;
+
     sops.secrets = lib.genAttrs (map (name: "arr/${name}_api_key") secretNames) (_: {
       restartUnits = [ "arr-reconcile.service" ];
     });

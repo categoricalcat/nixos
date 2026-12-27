@@ -323,15 +323,22 @@ in
                 f"--repo yi/nixos --rev {rev} --branch develop --event push --run-key {run_key}"
             )
         )
+        matrix_jobs = {item["job"]: item for item in ev["matrix"]}
+        for host in ("yifuwuqi", "yitaishi", "yixiaoqing"):
+            assert f"deploy-{host}" not in matrix_jobs, matrix_jobs
+            assert matrix_jobs[f"nixos-{host}"]["after"]["job"] == f"deploy-{host}", matrix_jobs[f"nixos-{host}"]
         for item in ev["matrix"]:
-            cmd = (
-                f"runuser -u nix-builder -- ci-bridge build "
-                f"--run-key {run_key} --job '{item['job']}' --drv '{item['drvPath']}' --local-slots 2"
-            )
-            if item["job"] == "deploy-yixiaoqing":
-                yifuwuqi.fail(cmd)
-            else:
-                yifuwuqi.succeed(cmd)
+            steps = [item, item["after"]] if "after" in item else [item]
+            for step in steps:
+                cmd = (
+                    f"runuser -u nix-builder -- ci-bridge build "
+                    f"--run-key {run_key} --job '{step['job']}' --drv '{step['drvPath']}' --local-slots 2"
+                )
+                if step["job"] == "deploy-yixiaoqing":
+                    yifuwuqi.fail(cmd)
+                    break
+                else:
+                    yifuwuqi.succeed(cmd)
         pub = json.loads(
             yifuwuqi.succeed(
                 f"runuser -u nix-builder -- ci-bridge publish "

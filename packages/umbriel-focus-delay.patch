@@ -2,9 +2,9 @@
 +++ b/src/input/cursor.cpp
 @@ -1663,7 +1663,38 @@
      if (entered && alreadyFocused) {
-       m_server->notePointerHover(view, true);
+       m_server->focus().notePointerHover(view, true);
      } else if (entered) {
--      m_server->focusView(view, FocusReason::PointerHover);
+-      m_server->focus().focusView(view, FocusReason::PointerHover);
 +      struct Pending {
 +        Cursor* cursor = nullptr;
 +        View* view = nullptr;
@@ -27,7 +27,7 @@
 +                  && p->cursor->hoverRaiseTarget() == p->view && p->view->mapped()
 +                  && !p->view->inputDelegate()->activated()
 +                  && !p->cursor->hoverKeepsFocus(*p->view, false)) {
-+                p->cursor->m_server->focusView(p->view, FocusReason::PointerHover);
++                p->cursor->m_server->focus().focusView(p->view, FocusReason::PointerHover);
 +              }
 +              return 0;
 +            },
@@ -39,4 +39,4 @@
 +      }
        // Scroll may have moved another surface under the cursor; refresh hit-test for
        // pointer notify only. Keyboard focus stays on the entered view until a real enter.
-       const SceneHit refreshed = m_server->sceneHitAt(m_cursor->x, m_cursor->y);
+       const SceneHit refreshed = m_server->focus().sceneHitAt(m_cursor->x, m_cursor->y);

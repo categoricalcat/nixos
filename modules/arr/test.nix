@@ -31,7 +31,12 @@ in
   name = "arr-vm";
 
   nodes.arr =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       stubScript = pkgs.writeText "arr-vm-stubs.py" ''
         import http.server
@@ -261,6 +266,7 @@ in
       };
 
       environment.systemPackages = [
+        config.yi.services.arr.cliPackage
         pkgs.curl
         pkgs.jq
         pkgs.python3
@@ -326,20 +332,43 @@ in
         apps = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/applications", KEYS["prowlarr"])
         assert {a["implementation"].lower() for a in apps} == {"radarr", "sonarr", "lidarr", "readarr"}
 
-    with subtest("Every *arr app has its RootFolder and a working qBittorrent client"):
+    with subtest("Every *arr app has its RootFolder, MediaManagement, and working qBittorrent client"):
         checks = [
-            ("http://127.0.0.1:${toString ports.radarr}/api/v3", KEYS["radarr"], "rootfolder", "/persist/media/movies"),
-            ("http://127.0.0.1:${toString ports.sonarr}/api/v3", KEYS["sonarr"], "rootfolder", "/persist/media/tv"),
-            ("http://127.0.0.1:${toString ports.readarr}/api/v1", KEYS["readarr"], "rootFolder", "/persist/media/books"),
-            ("http://127.0.0.1:${toString ports.lidarr}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music"),
+            ("http://127.0.0.1:${toString ports.radarr}/api/v3", KEYS["radarr"], "rootfolder", "/persist/media/movies", "autoUnmonitorPreviouslyDownloadedMovies", "movieCategory", "radarr"),
+            ("http://127.0.0.1:${toString ports.sonarr}/api/v3", KEYS["sonarr"], "rootfolder", "/persist/media/tv", "autoUnmonitorPreviouslyDownloadedEpisodes", "tvCategory", "tv-sonarr"),
+            ("http://127.0.0.1:${toString ports.readarr}/api/v1", KEYS["readarr"], "rootFolder", "/persist/media/books", "autoUnmonitorPreviouslyDownloadedBooks", "musicCategory", "readarr"),
+            ("http://127.0.0.1:${toString ports.lidarr}/api/v1", KEYS["lidarr"], "rootFolder", "/persist/media/music", "autoUnmonitorPreviouslyDownloadedTracks", "musicCategory", "music"),
         ]
-        for base, key, rf_ep, rf_path in checks:
+        for base, key, rf_ep, rf_path, unmonitor_key, cat_field, cat_val in checks:
             rfs = api(f"{base}/{rf_ep}", key)
             assert any(r["path"].rstrip("/") == rf_path for r in rfs), f"missing {rf_path} on {base}"
+            mm = api(f"{base}/config/mediamanagement", key)
+            assert mm["copyUsingHardlinks"] is True, f"copyUsingHardlinks false on {base}"
+            assert mm["deleteEmptyFolders"] is True, f"deleteEmptyFolders false on {base}"
+            assert mm[unmonitor_key] is True, f"{unmonitor_key} false on {base}"
             dcs = api(f"{base}/downloadclient", key)
             qb = next(d for d in dcs if d["implementation"] == "QBittorrent")
             assert qb["enable"] is True
+            got_cat = next((f.get("value") for f in qb["fields"] if f["name"] == cat_field), None)
+            assert got_cat == cat_val, f"expected {cat_field}={cat_val} on {base}, got {got_cat}"
             api(f"{base}/downloadclient/test", key, "POST", qb)
+
+        # Dirty Radarr MediaManagement and confirm arr-reconcile restores it.
+        dirty_mm = api("http://127.0.0.1:${toString ports.radarr}/api/v3/config/mediamanagement", KEYS["radarr"])
+        dirty_mm["copyUsingHardlinks"] = False
+        dirty_mm["deleteEmptyFolders"] = False
+        dirty_mm["autoUnmonitorPreviouslyDownloadedMovies"] = False
+        api(
+            f"http://127.0.0.1:${toString ports.radarr}/api/v3/config/mediamanagement/{dirty_mm['id']}",
+            KEYS["radarr"],
+            "PUT",
+            dirty_mm,
+        )
+        arr.succeed("systemctl restart arr-reconcile.service")
+        fixed_mm = api("http://127.0.0.1:${toString ports.radarr}/api/v3/config/mediamanagement", KEYS["radarr"])
+        assert fixed_mm["copyUsingHardlinks"] is True
+        assert fixed_mm["deleteEmptyFolders"] is True
+        assert fixed_mm["autoUnmonitorPreviouslyDownloadedMovies"] is True
 
     with subtest("Dirty stale state converges and second run is idempotent"):
         dirty_prowlarr = textwrap.dedent("""\
@@ -423,5 +452,97 @@ in
             "journalctl -u bazarr.service --no-pager | grep -q 'SignalR client for Sonarr is connected'",
             timeout=dt.timedelta(seconds=60),
         )
+
+    with subtest("media-audit and media-rm verify hardlinks, fail closed on untracked paths, and prune orphan torrents"):
+        seed_media = textwrap.dedent("""\
+            import hashlib, os, urllib.request
+
+            def bencode(obj):
+                if isinstance(obj, int):
+                    return f"i{obj}e".encode()
+                if isinstance(obj, bytes):
+                    return f"{len(obj)}:".encode() + obj
+                if isinstance(obj, str):
+                    raw = obj.encode()
+                    return f"{len(raw)}:".encode() + raw
+                if isinstance(obj, list):
+                    return b"l" + b"".join(bencode(x) for x in obj) + b"e"
+                if isinstance(obj, dict):
+                    items = sorted((k.encode() if isinstance(k, str) else k, v) for k, v in obj.items())
+                    return b"d" + b"".join(bencode(k) + bencode(v) for k, v in items) + b"e"
+                raise TypeError(type(obj))
+
+            def add_torrent(name, payload):
+                path = f"/persist/media/downloads/complete/{name}"
+                with open(path, "wb") as f:
+                    f.write(payload)
+                info = {
+                    "length": len(payload),
+                    "name": name,
+                    "piece length": 16384,
+                    "pieces": hashlib.sha1(payload).digest(),
+                }
+                raw_torrent = bencode({"info": info})
+                info_hash = hashlib.sha1(bencode(info)).hexdigest()
+                boundary = "----arrvmboundary"
+                body = (
+                    f"--{boundary}\\r\\n"
+                    f'Content-Disposition: form-data; name="savepath"\\r\\n\\r\\n'
+                    f"/persist/media/downloads/complete\\r\\n"
+                    f"--{boundary}\\r\\n"
+                    f'Content-Disposition: form-data; name="skip_checking"\\r\\n\\r\\n'
+                    f"true\\r\\n"
+                    f"--{boundary}\\r\\n"
+                    f'Content-Disposition: form-data; name="torrents"; filename="{name}.torrent"\\r\\n'
+                    f"Content-Type: application/x-bittorrent\\r\\n\\r\\n"
+                ).encode() + raw_torrent + f"\\r\\n--{boundary}--\\r\\n".encode()
+                req = urllib.request.Request(
+                    "http://127.0.0.1:${toString ports.qbittorrent}/api/v2/torrents/add",
+                    data=body,
+                    method="POST",
+                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                )
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    assert r.status == 200
+                return info_hash, path
+
+            os.makedirs("/persist/media/movies/SampleMovie", exist_ok=True)
+            os.makedirs("/persist/media/downloads/soulseek/failed_imports/Bad", exist_ok=True)
+            linked_hash, linked_path = add_torrent("linked.mkv", b"A" * 16384)
+            os.link(linked_path, "/persist/media/movies/SampleMovie/linked.mkv")
+            orphan_hash, _ = add_torrent("orphan.mkv", b"B" * 16384)
+            with open("/persist/media/downloads/soulseek/failed_imports/Bad/01.flac", "wb") as f:
+                f.write(b"C" * 4096)
+            print(f"{linked_hash} {orphan_hash}")
+        """)
+        hashes = arr.succeed(f"python3 -c {shlex.quote(seed_media)}").strip().split()
+        linked_hash, orphan_hash = hashes[0], hashes[1]
+
+        arr.wait_until_succeeds(
+            "media-audit --json | jq -e '(.torrents | length) == 2 and (.orphanTorrents | length) == 1'",
+            timeout=dt.timedelta(seconds=30),
+        )
+        audit = json.loads(arr.succeed("media-audit --json"))
+        movies = next(l for l in audit["libraries"] if l["name"] == "movies")
+        assert movies["linkedBytes"] == 16384 and movies["suspectedCopies"] == []
+        assert [t["hash"] for t in audit["orphanTorrents"]] == [orphan_hash]
+        assert audit["soulseek"]["failedImportsBytes"] == 4096
+
+        # Fail closed on root folder and on untracked Radarr path (exercising real SOPS secret read).
+        arr.fail("media-rm /persist/media/movies")
+        arr.fail("media-rm /persist/media/movies/SampleMovie")
+
+        # Refuse to orphan-delete a linked torrent; dry-run then apply orphan delete on real qBittorrent.
+        arr.fail(f"media-rm --orphan-torrent {linked_hash[:8]} --apply")
+        dry = arr.succeed(f"media-rm --orphan-torrent {orphan_hash[:8]}")
+        assert "DRY-RUN" in dry and orphan_hash[:8] in dry
+        arr.succeed("test -f /persist/media/downloads/complete/orphan.mkv")
+        arr.succeed(f"media-rm --orphan-torrent {orphan_hash[:8]} --apply")
+        arr.wait_until_succeeds(
+            "media-audit --json | jq -e '(.orphanTorrents | length) == 0'",
+            timeout=dt.timedelta(seconds=30),
+        )
+        arr.succeed("test ! -e /persist/media/downloads/complete/orphan.mkv")
+        arr.succeed("test -f /persist/media/movies/SampleMovie/linked.mkv")
   '';
 }

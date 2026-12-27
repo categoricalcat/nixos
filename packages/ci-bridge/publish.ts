@@ -29,6 +29,7 @@ import {
   type LedgerJobRecord,
   type LedgerJobStatus,
   type LedgerRunRecord,
+  loadManifest,
   normalizeRepository,
   REVISION_RE,
   type RunManifest,
@@ -203,25 +204,6 @@ export const parseLedger = (
   }
 
   return { runs: parsed["runs"], version: 1 };
-};
-
-const loadManifest = (manifestPath: string): RunManifest => {
-  const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-
-  if (
-    !isRecord(parsed) ||
-    parsed["version"] !== 1 ||
-    typeof parsed["branch"] !== "string" ||
-    typeof parsed["event"] !== "string" ||
-    typeof parsed["repository"] !== "string" ||
-    typeof parsed["revision"] !== "string" ||
-    typeof parsed["runKey"] !== "string" ||
-    !isRecord(parsed["jobs"])
-  ) {
-    throw new Error(`invalid run manifest: ${manifestPath}`);
-  }
-
-  return parsed as unknown as RunManifest;
 };
 
 const loadBuildResult = (resultPath: string): BuildResultRecord | null => {

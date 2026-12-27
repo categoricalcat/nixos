@@ -23,6 +23,7 @@ let
     "plugdev"
     "podman"
     "docker"
+    "media"
   ];
   grantedGroups = builtins.filter (g: config.users.groups ? ${g}) capabilityGroups;
   # Only hosts with a sops identity can decrypt the hash.

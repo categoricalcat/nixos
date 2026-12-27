@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +14,12 @@ import {
   parseProbeTargets,
   resolveBuildSpec,
 } from "./build.ts";
-import { type RunManifest, safeJobToken, withSlotLock } from "./common.ts";
+import {
+  loadManifest,
+  type RunManifest,
+  safeJobToken,
+  withSlotLock,
+} from "./common.ts";
 
 test("parseProbeTargets parses host, IPv6, and rejects malformed ports", () => {
   assert.deepEqual(parseProbeTargets(undefined), []);
@@ -220,4 +225,87 @@ test("resolveBuildSpec reads drvPath from manifest when omitted and rejects mism
     () => resolveBuildSpec(manifest, "run-1", "missing"),
     /not found in manifest/,
   );
+});
+
+test("loadManifest accepts valid manifests with optional after and rejects malformed entries", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "ci-bridge-manifest-"));
+
+  try {
+    const validPath = path.join(root, "valid.json");
+    const validManifest: RunManifest = {
+      branch: "develop",
+      evaluatedAt: "2026-12-27T00:00:00.000Z",
+      event: "push",
+      jobs: {
+        "deploy-yifuwuqi": {
+          cached: false,
+          drvPath: "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-deploy.drv",
+          outputs: {
+            out: "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-deploy",
+          },
+        },
+        "nixos-yifuwuqi": {
+          after: "deploy-yifuwuqi",
+          cached: false,
+          drvPath: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos.drv",
+          outputs: {
+            out: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos",
+          },
+        },
+      },
+      repository: "yi/nixos",
+      revision: "1".repeat(40),
+      runKey: "run-1",
+      version: 1,
+    };
+    writeFileSync(validPath, JSON.stringify(validManifest));
+    assert.deepEqual(loadManifest(validPath), validManifest);
+
+    const invalidCases = [
+      { ...validManifest, evaluatedAt: 123 },
+      {
+        ...validManifest,
+        jobs: {
+          "nixos-yifuwuqi": {
+            after: "",
+            cached: false,
+            drvPath: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos.drv",
+            outputs: {
+              out: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos",
+            },
+          },
+        },
+      },
+      {
+        ...validManifest,
+        jobs: {
+          demo: {
+            cached: "no",
+            drvPath: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-demo.drv",
+            outputs: {
+              out: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-demo",
+            },
+          },
+        },
+      },
+      {
+        ...validManifest,
+        jobs: {
+          demo: {
+            cached: false,
+            drvPath: "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-demo.drv",
+            outputs: { out: 42 },
+          },
+        },
+      },
+    ];
+
+    for (const [index, payload] of invalidCases.entries()) {
+      const badPath = path.join(root, `bad-${index}.json`);
+      writeFileSync(badPath, JSON.stringify(payload));
+      assert.throws(() => loadManifest(badPath), /invalid run manifest/);
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });

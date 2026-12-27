@@ -25,21 +25,47 @@ export const testTargets = {
       apiVersion: "v1",
       category: "music",
       categoryField: "musicCategory",
+      mediaManagement: {
+        autoUnmonitorPreviouslyDownloadedTracks: true,
+        copyUsingHardlinks: true,
+        deleteEmptyFolders: true,
+      },
       rootFolder: "/persist/media/music",
       url: "http://10.42.0.2:24686",
     },
     radarr: {
       apiVersion: "v3",
+      category: "radarr",
+      categoryField: "movieCategory",
+      mediaManagement: {
+        autoUnmonitorPreviouslyDownloadedMovies: true,
+        copyUsingHardlinks: true,
+        deleteEmptyFolders: true,
+      },
       rootFolder: "/persist/media/movies",
       url: "http://127.0.0.1:24878",
     },
     readarr: {
       apiVersion: "v1",
+      category: "readarr",
+      categoryField: "musicCategory",
+      mediaManagement: {
+        autoUnmonitorPreviouslyDownloadedBooks: true,
+        copyUsingHardlinks: true,
+        deleteEmptyFolders: true,
+      },
       rootFolder: "/persist/media/books",
       url: "http://127.0.0.1:24787",
     },
     sonarr: {
       apiVersion: "v3",
+      category: "tv-sonarr",
+      categoryField: "tvCategory",
+      mediaManagement: {
+        autoUnmonitorPreviouslyDownloadedEpisodes: true,
+        copyUsingHardlinks: true,
+        deleteEmptyFolders: true,
+      },
       rootFolder: "/persist/media/tv",
       url: "http://127.0.0.1:24989",
     },
@@ -80,15 +106,62 @@ export const seerrTestTargets: OverlayTargets = {
   },
 };
 
+const putCollectionItem = (
+  store: Map<string, Record<string, unknown>[]>,
+  clean: string,
+  payload: unknown,
+): Record<string, unknown> => {
+  const separator = clean.indexOf("/");
+  const collection = clean.slice(0, separator);
+  const itemId = clean.slice(separator + 1);
+  const list = store.get(collection) ?? [];
+  const index = list.findIndex((entry) => String(entry["id"]) === itemId);
+
+  if (index === -1) {
+    throw new Error(`missing ${clean}`);
+  }
+
+  const masked = structuredClone(payload);
+
+  if (isRecord(masked)) {
+    const fields = asRecords(masked["fields"]);
+
+    for (const field of fields) {
+      if (isApiKeyField(field)) {
+        field["value"] = "********";
+      }
+    }
+  }
+
+  list[index] = masked as Record<string, unknown>;
+  return structuredClone(masked as Record<string, unknown>);
+};
+
+const findSingletonKey = (
+  singletons: ReadonlyMap<string, Record<string, unknown>>,
+  clean: string,
+): string | undefined => {
+  for (const key of singletons.keys()) {
+    if (clean === key || clean.startsWith(`${key}/`)) return key;
+  }
+
+  return undefined;
+};
+
 // In-memory Servarr transport: GETs deep-copy the fixture store, writes are
 // journaled, and PUTs mask apiKey fields exactly like the live APIs.
 export class FakeClient implements Client {
   seq = 100;
+  singletons: Map<string, Record<string, unknown>>;
   store: Map<string, Record<string, unknown>[]>;
   writes: { method: string; path: string; payload: unknown }[] = [];
 
-  constructor(store: Record<string, Record<string, unknown>[]>) {
+  constructor(
+    store: Record<string, Record<string, unknown>[]>,
+    singletons: Record<string, Record<string, unknown>> = {},
+  ) {
     this.store = new Map(Object.entries(store));
+    this.singletons = new Map(Object.entries(singletons));
   }
 
   async req(
@@ -99,7 +172,10 @@ export class FakeClient implements Client {
     const clean = requestPath.split("?", 1)[0] ?? requestPath;
 
     if (method === "GET") {
-      return structuredClone(this.store.get(clean) ?? []);
+      const singleton = this.singletons.get(clean);
+      return structuredClone(
+        singleton === undefined ? (this.store.get(clean) ?? []) : singleton,
+      );
     }
 
     this.writes.push({
@@ -123,11 +199,10 @@ export class FakeClient implements Client {
       return structuredClone(item);
     }
 
-    const separator = clean.indexOf("/");
-    const collection = clean.slice(0, separator);
-    const itemId = clean.slice(separator + 1);
-
     if (method === "DELETE") {
+      const separator = clean.indexOf("/");
+      const collection = clean.slice(0, separator);
+      const itemId = clean.slice(separator + 1);
       this.store.set(
         collection,
         (this.store.get(collection) ?? []).filter(
@@ -137,27 +212,20 @@ export class FakeClient implements Client {
       return {};
     }
 
-    const list = this.store.get(collection) ?? [];
-    const index = list.findIndex((entry) => String(entry["id"]) === itemId);
+    const singletonKey = findSingletonKey(this.singletons, clean);
 
-    if (index === -1) {
-      throw new Error(`missing ${clean}`);
-    }
+    if (singletonKey !== undefined) {
+      const record = structuredClone(payload);
 
-    const masked = structuredClone(payload);
-
-    if (isRecord(masked)) {
-      const fields = asRecords(masked["fields"]);
-
-      for (const field of fields) {
-        if (isApiKeyField(field)) {
-          field["value"] = "********";
-        }
+      if (!isRecord(record)) {
+        throw new TypeError("FakeClient PUT payload must be an object");
       }
+
+      this.singletons.set(singletonKey, record);
+      return structuredClone(record);
     }
 
-    list[index] = masked as Record<string, unknown>;
-    return structuredClone(masked);
+    return putCollectionItem(this.store, clean, payload);
   }
 }
 

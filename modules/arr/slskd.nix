@@ -98,7 +98,7 @@ lib.mkIf cfg.enable {
       host_url = http://127.0.0.1:${toString slskd.port}
       url_base = /
       download_dir = ${mediaDir}/downloads/soulseek
-      delete_searches = False
+      delete_searches = True
       stalled_timeout = 3600
       remote_queue_timeout = 300
 
@@ -136,7 +136,9 @@ lib.mkIf cfg.enable {
   systemd.tmpfiles.rules = [
     "d ${containerVolumesDir}/slskd 0775 slskd media - -"
     "d ${mediaDir}/downloads/soulseek 2775 root media - -"
-    "Z ${mediaDir}/downloads/soulseek 2775 root media - -"
+    # Prune failed imports after 14 days without touching active downloads or
+    # recursively mutating regular audio file modes.
+    "e ${mediaDir}/downloads/soulseek/failed_imports 2775 root media 14d -"
   ];
 
   # Trivy 2026-12: slskd 2 H (fixable base deps upstream hasn't rebuilt).

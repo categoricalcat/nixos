@@ -61,20 +61,25 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/lib/arr \
-      app.ts credentials.ts fields.ts guards.ts package.json prowlarr.ts \
-      reconcile.ts seerr-overlay.ts servarr.ts
+      app.ts credentials.ts fields.ts guards.ts media-audit.ts media-graph.ts \
+      media-io.ts media-rm.ts package.json prowlarr.ts reconcile.ts \
+      seerr-overlay.ts servarr.ts
     makeWrapper ${lib.getExe nodejs_26} $out/bin/arr-reconcile \
       --add-flags "$out/lib/arr/reconcile.ts"
     makeWrapper ${lib.getExe nodejs_26} $out/bin/seerr-settings-overlay \
       --add-flags "$out/lib/arr/seerr-overlay.ts"
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/media-audit \
+      --add-flags "$out/lib/arr/media-audit.ts"
+    makeWrapper ${lib.getExe nodejs_26} $out/bin/media-rm \
+      --add-flags "$out/lib/arr/media-rm.ts"
     runHook postInstall
   '';
 
-  # Both wrappers must resolve and link their full $out/lib/arr ESM import
-  # graphs under Node 26 before reaching the no-arg exit-2 usage guard.
+  # Every wrapper must resolve and link its full $out/lib/arr ESM import graph
+  # under Node 26 before reaching the no-arg exit-2 usage guard.
   installCheckPhase = ''
     runHook preInstallCheck
-    for bin in arr-reconcile seerr-settings-overlay; do
+    for bin in arr-reconcile seerr-settings-overlay media-audit media-rm; do
       rc=0
       "$out/bin/$bin" 2>/dev/null || rc=$?
       [ "$rc" -eq 2 ]

@@ -4,7 +4,12 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-import { ENABLE_FLAGS, stripMasked, stripTrailingSlashes } from "./fields.ts";
+import {
+  ENABLE_FLAGS,
+  patchRecord,
+  stripMasked,
+  stripTrailingSlashes,
+} from "./fields.ts";
 import { isRecord } from "./guards.ts";
 
 export interface Client {
@@ -188,5 +193,31 @@ export const upsert = async (
     );
   }
 
+  return 1;
+};
+
+// Idempotent singleton config convergence (e.g. config/mediamanagement):
+// preserves unmanaged keys and returns 1 only when at least one desired key
+// drifted.
+export const reconcileSingleton = async (
+  client: Client,
+  endpoint: string,
+  desired: Record<string, unknown>,
+): Promise<number> => {
+  if (Object.keys(desired).length === 0) return 0;
+  const current = await client.req("GET", endpoint);
+
+  if (!isRecord(current)) {
+    throw new TypeError(`${endpoint} returned non-object payload`);
+  }
+
+  const { changed, next } = patchRecord(current, desired);
+  if (!changed) return 0;
+  const id = current["id"];
+  const target =
+    typeof id === "number" || typeof id === "string"
+      ? `${endpoint}/${String(id)}`
+      : endpoint;
+  await client.req("PUT", target, next);
   return 1;
 };

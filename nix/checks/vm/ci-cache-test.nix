@@ -137,15 +137,23 @@ in
                 f"--repo yi/nixos --rev {sha} --branch {branch} --event {event} --run-key {run_key}"
             )
         )
+        matrix_jobs = {item["job"]: item for item in ev["matrix"]}
+        if "nixos-demo" in matrix_jobs:
+            assert "deploy-demo" not in matrix_jobs, matrix_jobs
+            assert matrix_jobs["nixos-demo"]["after"]["job"] == "deploy-demo", matrix_jobs["nixos-demo"]
         for item in ev["matrix"]:
-            cmd = (
-                f"runuser -u nix-builder -- ci-bridge build "
-                f"--run-key {run_key} --job '{item['job']}' --drv '{item['drvPath']}' --local-slots 2"
-            )
-            if allow_fail:
-                coordinator.succeed(f"{cmd} || true")
-            else:
-                coordinator.succeed(cmd)
+            steps = [item, item["after"]] if "after" in item else [item]
+            for step in steps:
+                cmd = (
+                    f"runuser -u nix-builder -- ci-bridge build "
+                    f"--run-key {run_key} --job '{step['job']}' --drv '{step['drvPath']}' --local-slots 2"
+                )
+                if allow_fail:
+                    rc, _ = coordinator.execute(cmd)
+                    if rc != 0:
+                        break
+                else:
+                    coordinator.succeed(cmd)
         return ev
 
     # I1 negative checks: pull_request and non-allowed branch refused before touching cache.

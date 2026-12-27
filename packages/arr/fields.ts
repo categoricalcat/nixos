@@ -2,7 +2,33 @@
 // { name, value } fields arrays the Servarr APIs use, apiKey masking for
 // drift checks, Prowlarr URL normalization, and root folder payloads.
 
+import { isDeepStrictEqual } from "node:util";
+
 import { isRecord } from "./guards.ts";
+
+export interface PatchResult {
+  changed: boolean;
+  next: Record<string, unknown>;
+}
+
+export const patchRecord = (
+  current: Record<string, unknown>,
+  desired: Record<string, unknown>,
+): PatchResult => {
+  const next = structuredClone(current);
+  let isChanged = false;
+
+  for (const [key, value] of Object.entries(desired)) {
+    if (isDeepStrictEqual(next[key], value)) {
+      continue;
+    }
+
+    next[key] = structuredClone(value);
+    isChanged = true;
+  }
+
+  return { changed: isChanged, next };
+};
 
 export const ENABLE_FLAGS = [
   "enable",

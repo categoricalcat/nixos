@@ -346,7 +346,8 @@ in
     };
   };
 
-  environment.systemPackages = with pkgs; [
-    google-authenticator
+  environment.systemPackages = [
+    config.yi.services.arr.cliPackage
+    pkgs.google-authenticator
   ];
 }

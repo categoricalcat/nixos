@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   getField,
   normalizeProwlarrUrl,
+  patchRecord,
   prowlarrHosts,
   rootFolderPayload,
   setFields,
@@ -191,5 +192,45 @@ test("property: setFields round-trips values and stripMasked is invariant under 
       true,
     );
     assert.deepEqual(stripMasked(rotatedA), stripMasked(rotatedB));
+  }
+});
+
+test("property: patchRecord is idempotent, preserves unmanaged keys, and detects exact drift", () => {
+  const random = mulberry32(0x20_26_12_27);
+  const allKeys = ["a", "b", "c", "d", "e"] as const;
+
+  for (let index = 0; index < 200; index += 1) {
+    const current: Record<string, unknown> = {
+      id: 1,
+      unmanaged: `keep-${index}`,
+    };
+    const desired: Record<string, unknown> = {};
+
+    for (const key of allKeys) {
+      current[key] = random() < 0.5 ? true : Math.floor(random() * 4);
+
+      if (random() < 0.6) {
+        desired[key] = random() < 0.5 ? true : Math.floor(random() * 4);
+      }
+    }
+
+    const before = structuredClone(current);
+    const first = patchRecord(current, desired);
+    assert.deepEqual(current, before);
+    assert.equal(first.next["unmanaged"], `keep-${index}`);
+    assert.equal(first.next["id"], 1);
+
+    const isExpectedChanged = Object.entries(desired).some(
+      ([key, value]) => current[key] !== value,
+    );
+    assert.equal(first.changed, isExpectedChanged);
+
+    for (const [key, value] of Object.entries(desired)) {
+      assert.equal(first.next[key], value);
+    }
+
+    const second = patchRecord(first.next, desired);
+    assert.equal(second.changed, false);
+    assert.deepEqual(second.next, first.next);
   }
 });

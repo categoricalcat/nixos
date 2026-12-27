@@ -27,7 +27,13 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      description = "Arr tooling package providing arr-reconcile and seerr-settings-overlay.";
+      description = "Arr tooling package providing arr-reconcile, seerr-settings-overlay, media-audit, and media-rm.";
+    };
+
+    cliPackage = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = "Wrapped media-audit and media-rm CLIs bound to this host's declarative Arr targets.";
     };
 
     mediaDir = lib.mkOption {

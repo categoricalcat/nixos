@@ -23,7 +23,7 @@ Machine clients must use local listeners: the `*.aset.love` names sit behind the
 - **Prowlarr & \*arr SQLite DBs** ([reconcile.nix](../../../modules/arr/reconcile.nix), `arr-reconcile.service`): reconciles via local Servarr REST APIs using `LoadCredential`:
 
   - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`), `Torrent-Indexer BR` (custom Cardigann YAML installed in `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` targeting `http://127.0.0.1:24181/`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (public Cardigann indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain managed in Prowlarr UI/DB).
-  - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, Lidarr `music` category), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
+  - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, categories `radarr`/`tv-sonarr`/`music`/`readarr`), Media Management (`copyUsingHardlinks = true`, `deleteEmptyFolders = true`, `autoUnmonitorPreviouslyDownloaded{Movies,Episodes,Tracks,Books} = true`), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
 
 - **Jellyfin** ([jellyfin.nix](../../../modules/services/media/jellyfin.nix)): `preStart` renders `network.xml` (`127.0.0.1:24096`, `AutoDiscovery = false`, `KnownProxies = [127.0.0.1, 10.42.0.1]`) before Kestrel binds and seeds `services.jellyfin.api_key` into `jellyfin.db` via `LoadCredential`; `jellyfin-reconcile.service` converges `system`, `encoding` (Radeon 680M VA-API + 10-bit HEVC + Vulkan `libplacebo` BT.2390 tone-mapping), `branding`, `libraries`, `users` (reusing `samba/credentials/yi` on cold creation without resetting existing passwords), and `plugins` over loopback, deriving UI culture (`pt-BR`), metadata language/country (`pt`/`BR`), video subtitle download languages (`pt-br`, `en`), and default user subtitle preference (`por`) from `modules/locale.nix` (`config.i18n`). Local `/metrics` is scraped by Prometheus on loopback and blocked with `404` on the `jellyfin.aset.love` ingress vhost.
 
@@ -128,3 +128,15 @@ Pinepods (`modules/services/media/pinepods.nix`) is a podcast catcher. It downlo
 1. Open `https://pinepods.aset.love` and create the first admin account when prompted. Pinepods stays outside the Authelia gate so podcast and mobile clients can reach its API.
 1. Import subscriptions via OPML (Settings → Import/Export) or add podcasts by search/RSS.
 1. Configure automatic downloads or download specific episodes directly from the web interface.
+
+## 10. Media Audit & Safe Removal (Forever-Seeding Setup)
+
+Because `/persist/media/downloads/complete` and `/persist/media/{movies,tv,music,books}` sit on the same ext4 filesystem and `arr-reconcile` pins `copyUsingHardlinks = true`, imported torrents share inodes (`nlink = 2`) with zero duplicated disk space. qBittorrent intentionally has no seeding limits so torrents seed until manually removed; `downloads/soulseek/failed_imports` is auto-pruned after 14 days by `systemd-tmpfiles-clean.timer`.
+
+Two host-bound CLIs from `yi.services.arr.cliPackage` automate inspection and safe removal:
+
+- **`media-audit [--json]`** (runs as `yi`, read-only, zero secrets): scans `/persist/media` inodes and queries loopback qBittorrent to map every library folder to its exact torrent hash(es) and flag suspected copies, orphan torrents (`nlink = 1`, not in any library), untracked files in `downloads/complete`, and `downloads/soulseek` leftovers.
+- **`media-rm <library-path> [--apply] [--keep-torrents] [--no-seerr]`** (dry-run by default; run via `su -` so it can read `/run/secrets/arr/*_api_key` and Seerr's `settings.json`): deletes the item + library files via its \*arr API, removes only qBittorrent torrents whose inodes belong exclusively to the removed item (protecting shared season/multi-item packs), and clears the Seerr media record. Jellyfin drops removed files automatically via `EnableRealtimeMonitor = true`.
+- **`media-rm --orphan-torrent <hash-prefix-or-name> [--apply]`**: deletes a seeding torrent and its files only after proving zero inodes are hardlinked into any library.
+
+If deleting manually via the web UIs instead of `media-rm`, only two steps are needed: delete the item (with files) in Radarr/Sonarr/Lidarr/Readarr (or **Manage -> Remove from Radarr/Sonarr** + **Clear Data** in Seerr), then delete the matching torrent + files in qBittorrent. Prowlarr, Bazarr, and Jellyfin never need manual cleanup.

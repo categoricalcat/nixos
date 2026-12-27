@@ -15,7 +15,13 @@ import {
   setFields,
   stripTrailingSlashes,
 } from "./fields.ts";
-import { asRecords, type Client, implementationOf, upsert } from "./servarr.ts";
+import {
+  asRecords,
+  type Client,
+  implementationOf,
+  reconcileSingleton,
+  upsert,
+} from "./servarr.ts";
 
 const ensureRootFolder = async (
   client: Client,
@@ -130,8 +136,8 @@ const reconcileLidarrLimeTorrents = async (
   prowlarrUrl: string,
   prowlarrKey: string,
   ltId: number,
-): Promise<void> => {
-  await upsert(
+): Promise<number> => {
+  return await upsert(
     client,
     "indexer",
     (indexer) =>
@@ -203,6 +209,15 @@ export const reconcileApp = async (
     "QBittorrent",
     false,
   );
+
+  if (config.mediaManagement !== undefined) {
+    mutations += await reconcileSingleton(
+      client,
+      "config/mediamanagement",
+      config.mediaManagement,
+    );
+  }
+
   mutations += await reconcileAppIndexers(
     client,
     name,
@@ -212,7 +227,7 @@ export const reconcileApp = async (
   );
 
   if (name === "lidarr" && ltId !== null) {
-    await reconcileLidarrLimeTorrents(
+    mutations += await reconcileLidarrLimeTorrents(
       client,
       targets.prowlarrUrl,
       prowlarrKey,

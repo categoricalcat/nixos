@@ -11,6 +11,7 @@ import {
   type BuildExecutionMode,
   type BuildResultRecord,
   isRecord,
+  loadManifest,
   type RunManifest,
   safeJobToken,
   spawnCommand,
@@ -326,20 +327,6 @@ const printFailedDerivationLogs = async (
       });
     });
   }
-};
-
-const loadManifest = (manifestPath: string): RunManifest => {
-  const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-
-  if (
-    !isRecord(parsed) ||
-    parsed["version"] !== 1 ||
-    !isRecord(parsed["jobs"])
-  ) {
-    throw new Error(`invalid run manifest: ${manifestPath}`);
-  }
-
-  return parsed as unknown as RunManifest;
 };
 
 export const resolveBuildSpec = (
