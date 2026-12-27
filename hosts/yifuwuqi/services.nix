@@ -43,6 +43,7 @@ in
     ../../modules/services/ci/nix-cache.nix
     ../../modules/services/media/jellyfin.nix
     ../../modules/services/media/pinepods.nix
+    ../../modules/services/media/digarr.nix
     ../../modules/services/observe/homepage
     ../../modules/services/ai/sillytavern
     ../../modules/services/identity/authelia.nix
@@ -82,6 +83,10 @@ in
         mcp.enable = true;
       };
       pinepods.enable = true;
+      digarr = {
+        enable = true;
+        inherit systemdHardening;
+      };
       prometheusExporters.enable = true;
       valkey.enable = true;
       authelia.enable = true;

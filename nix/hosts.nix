@@ -64,6 +64,7 @@ in
                 );
               };
               nixCache.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.ci-bridge);
+              digarr.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.digarr);
               jellyfin.package = withSystem "x86_64-linux" ({ config, ... }: config.packages.jellyfin);
               sillytavern.tools = withSystem "x86_64-linux" ({ config, ... }: config.packages.sillytavern);
             };

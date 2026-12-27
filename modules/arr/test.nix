@@ -317,17 +317,36 @@ in
         ).strip()
         assert ver, "empty qBittorrent webapiVersion"
 
-    with subtest("Prowlarr has FlareSolverr, Cardigann Torrent-Indexer BR, and all 4 Applications"):
+    with subtest("Prowlarr has FlareSolverr + tag, custom/native indexers, and all 4 Applications"):
+        tags = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/tag", KEYS["prowlarr"])
+        flare_tag = next(t for t in tags if t["label"] == "flaresolverr")
+        flare_tag_id = flare_tag["id"]
+
         proxies = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexerproxy", KEYS["prowlarr"])
-        assert any(p["implementation"] == "FlareSolverr" for p in proxies)
+        fs_proxy = next(p for p in proxies if p["implementation"] == "FlareSolverr")
+        assert flare_tag_id in fs_proxy["tags"], f"FlareSolverr proxy missing tag {flare_tag_id}: {fs_proxy}"
 
         indexers = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
-        ti = next(i for i in indexers if i["name"] == "Torrent-Indexer BR")
+        by_name = {i["name"]: i for i in indexers}
+        ti = by_name["Torrent-Indexer BR"]
         assert ti["implementation"] == "Cardigann"
         assert ti["definitionName"] == "torrent-indexer"
         assert ti["appProfileId"] > 0 and ti["enable"] is True
+        assert flare_tag_id not in ti["tags"]
         # Exercise the real Cardigann YAML parser against the JSON stub.
         api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/test", KEYS["prowlarr"], "POST", ti)
+
+        ext = by_name["EXT Torrents"]
+        assert ext["implementation"] == "Cardigann"
+        assert ext["definitionName"] == "extto"
+        assert ext["appProfileId"] > 0 and ext["enable"] is True
+        assert flare_tag_id in ext["tags"], f"EXT Torrents missing flaresolverr tag: {ext}"
+
+        for native in ("Knaben", "SubsPlease", "TorrentsCSV"):
+            entry = by_name[native]
+            assert entry["implementation"] == native
+            assert entry["appProfileId"] > 0 and entry["enable"] is True
+            assert flare_tag_id not in entry["tags"]
 
         apps = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/applications", KEYS["prowlarr"])
         assert {a["implementation"].lower() for a in apps} == {"radarr", "sonarr", "lidarr", "readarr"}

@@ -164,6 +164,10 @@ in
       readarr = servarrMinus;
       prowlarr = servarrMinus;
       arr-reconcile = nodeMinus;
+      digarr = nodeMinus // {
+        why = "Bun JIT needs writable executable mappings, reads non-pid /proc, and its fs layer uses @chown (modules/services/media/digarr.nix)";
+        confineWhy = "Bun server reading /run/postgresql socket and loopback Lidarr/Jellyfin/llama-cpp/slskd; outside Phase 3b scope";
+      };
       jellyfin-reconcile = nodeMinus;
       seerr = nodeMinus;
       llama-cpp = gpuMinus;

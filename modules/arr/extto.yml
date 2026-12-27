@@ -1,0 +1,88 @@
+id: extto
+name: EXT Torrents
+description: "EXT Torrents is a public torrent site for Movies, TV, Games, Music, Anime, Books, Apps and XXX"
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - https://extto.org/
+
+caps:
+  categorymappings:
+    - {id: Movies, cat: Movies, desc: "Movies"}
+    - {id: TV, cat: TV, desc: "TV"}
+    - {id: Anime, cat: TV/Anime, desc: "Anime"}
+    - {id: Documentaries, cat: TV/Documentary, desc: "Documentaries"}
+    - {id: Music, cat: Audio, desc: "Music"}
+    - {id: Games, cat: PC/Games, desc: "Games"}
+    - {id: Apps, cat: PC, desc: "Apps"}
+    - {id: Books, cat: Books, desc: "Books"}
+    - {id: XXX, cat: XXX, desc: "XXX"}
+    - {id: Other, cat: Other, desc: "Other",}
+
+  modes:
+    search: [q]
+    tv-search: [q, imdbid]
+    movie-search: [q, imdbid]
+    music-search: [q]
+    book-search: [q]
+  allowrawsearch: true
+
+settings:
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: "-a"
+    options:
+      "-a": created (newest first)
+      "a": created (oldest first)
+      "-se": seeders
+      "-s": size
+  - name: info_freeleech
+    type: info
+    label: About freeleech
+    default: All releases are reported as freeleech (downloadvolumefactor 0).
+
+# Meilisearch JSON endpoint:
+#   /get-posts/order:-a:keywords:matrix/?format=json
+#   /get-posts/order:-a:keywords:tt0133093/?format=json (IMDb id search)
+# Empty keywords returns the latest torrents (used for RSS sync and test).
+# Fields: n=name c=category s=size(bytes) se=seeders le=leechers a=added(unix) h=infohash pk=detail id
+search:
+  paths:
+    - path: "get-posts/order:{{ .Config.sort }}:keywords:{{ if .Query.IMDBID }}{{ .Query.IMDBID }}{{ else }}{{ .Keywords }}{{ end }}/"
+      response:
+        type: json
+
+  inputs:
+    format: json
+
+  rows:
+    selector: results
+
+  fields:
+    title:
+      selector: n
+    category:
+      selector: c
+    infohash:
+      selector: h
+    details:
+      selector: pk
+      filters:
+        - name: prepend
+          args: "post-detail/"
+        - name: append
+          args: "/trb/"
+    size:
+      selector: s
+    seeders:
+      selector: se
+    leechers:
+      selector: le
+    date:
+      selector: a
+    downloadvolumefactor:
+      text: 0
+    uploadvolumefactor:
+      text: 1

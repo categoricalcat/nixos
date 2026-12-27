@@ -5,7 +5,7 @@ let
 
   units = suffix: names: lib.concatMapStringsSep "|" (name: "${name}[.]${suffix}") names;
 
-  nativeDaemons = lib.splitString " " "jellyfin radarr sonarr lidarr readarr bazarr prowlarr seerr";
+  nativeDaemons = lib.splitString " " "jellyfin radarr sonarr lidarr readarr bazarr prowlarr seerr digarr";
   nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile recyclarr soularr";
   containerNames = lib.splitString " " "gluetun qbittorrent slskd flaresolverr torrent-indexer pinepods pinepods-db pinepods-valkey";
   nativeDaemonUnits = units "service" nativeDaemons;

@@ -15,6 +15,7 @@ in
     pkgs.callPackage ../modules/services/observe/monitoring/adguard-exporter/package.nix
       { };
   amplitube = pkgs.callPackage ../modules/audio/ik-product-manager.nix { };
+  digarr = pkgs.callPackage ../packages/digarr { };
   eslint-env = pkgs.callPackage ../packages/eslint { };
   sdcpp-webui = pkgs.callPackage ../modules/services/ai/sd-cpp-webui.nix { };
   torrent-indexer = pkgs.callPackage ../packages/arr/torrent-indexer.nix { };

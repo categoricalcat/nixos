@@ -50,6 +50,11 @@ let
       description = "System console";
       icon = "cockpit-light.png";
     };
+    digarr = {
+      description = "Music discovery";
+      healthPath = "/health";
+      icon = "mdi-music-box-multiple";
+    };
     docs.description = "Gang docs";
     dsh.description = "Agent workspace";
     forgejo.description = "Git forge";

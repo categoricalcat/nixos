@@ -182,6 +182,7 @@ Running in a secure hybrid arrangement: network-isolated containers share a Prot
   - Radarr (port 24878), Sonarr (port 24989), Lidarr (port 24686), Readarr (port 24787), Bazarr (port 24767), Prowlarr (port 24696).
   - Jellyfin Media Server (`127.0.0.1:24096`, declarative `network.xml` + `jellyfin-reconcile.service` with Radeon 680M VA-API / Vulkan `libplacebo` BT.2390 tone-mapping and loopback `/metrics`), Jellyseerr / Seerr (port 24055).
   - Pinepods podcast catcher (port 24085, `pinepods.aset.love`): subscribes to external RSS feeds and downloads episodes to `/persist/media/podcasts`. Nothing is published.
+  - Digarr music discovery (`127.0.0.1:24086`, `digarr.aset.love`): native Bun service backed by PostgreSQL 18 (`/run/postgresql` peer auth, daily `postgresqlBackup`), Authelia SSO (`X-Forwarded-User`), loopback Lidarr + local `llama-cpp` (`qwen3.5-9b`), and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true` for Jellyfin and `slskd`.
   - Recyclarr declarative quality profile sync.
 
 ______________________________________________________________________

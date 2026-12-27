@@ -1,12 +1,60 @@
-// Prowlarr declarative reconciliation: FlareSolverr proxy, downstream *arr
-// application registrations (with duplicate pruning and domain-leak warnings),
-// and the custom Cardigann Torrent-Indexer BR entry.
+// Prowlarr declarative reconciliation: FlareSolverr proxy + tag, downstream
+// *arr application registrations (with duplicate pruning and domain-leak
+// warnings), and declared public/custom indexers.
 
-import type { Targets } from "./reconcile.ts";
+import type { ProwlarrIndexerTarget, Targets } from "./reconcile.ts";
 
 import { mustKey } from "./credentials.ts";
 import { capitalize, getField, setFields } from "./fields.ts";
-import { asRecords, type Client, implementationOf, upsert } from "./servarr.ts";
+import { isRecord } from "./guards.ts";
+import {
+  asRecords,
+  type Client,
+  implementationOf,
+  upsert,
+  upsertRecord,
+} from "./servarr.ts";
+
+const FLARESOLVERR_TAG = "flaresolverr";
+
+const ensureTag = async (prowlarr: Client, label: string): Promise<number> => {
+  const existing = asRecords(await prowlarr.req("GET", "tag")).find(
+    (tag) => String(tag["label"] ?? "").toLowerCase() === label,
+  );
+
+  if (existing !== undefined && typeof existing["id"] === "number") {
+    return existing["id"];
+  }
+
+  const created = await prowlarr.req("POST", "tag", { label });
+
+  if (!isRecord(created) || typeof created["id"] !== "number") {
+    throw new Error(`failed to create Prowlarr tag ${label}`);
+  }
+
+  return created["id"];
+};
+
+const withTag = (item: Record<string, unknown>, tagId: number): number[] => {
+  const current = Array.isArray(item["tags"])
+    ? item["tags"].filter((value): value is number => typeof value === "number")
+    : [];
+  return current.includes(tagId) ? current : [...current, tagId];
+};
+
+const doesMatchIndexerTarget = (
+  item: Record<string, unknown>,
+  target: ProwlarrIndexerTarget,
+): boolean => {
+  const implementation = implementationOf(item);
+  const targetImplementation = target.implementation.toLowerCase();
+
+  return targetImplementation === "cardigann"
+    ? implementation === "cardigann" &&
+        String(item["definitionName"] ?? "").toLowerCase() ===
+          target.definitionName?.toLowerCase()
+    : implementation === targetImplementation;
+};
 
 const reconcileProwlarrApps = async (
   prowlarr: Client,
@@ -68,9 +116,10 @@ const reconcileProwlarrApps = async (
   return changes;
 };
 
-const reconcileTorrentIndexer = async (
+const reconcileIndexers = async (
   prowlarr: Client,
-  torrentIndexer: Targets["torrentIndexer"],
+  indexerTargets: readonly ProwlarrIndexerTarget[],
+  flareTagId: number,
 ): Promise<number> => {
   const appProfiles = asRecords(await prowlarr.req("GET", "appprofile"));
   const appProfile =
@@ -82,36 +131,63 @@ const reconcileTorrentIndexer = async (
   }
 
   const profileId = Number(appProfile["id"]);
-  const stale = asRecords(await prowlarr.req("GET", "indexer")).find(
-    (indexer) =>
-      indexer["name"] === torrentIndexer.name &&
-      implementationOf(indexer) !== "cardigann",
-  );
+  const existing = asRecords(await prowlarr.req("GET", "indexer"));
+  let schemas: Record<string, unknown>[] | undefined;
+  let changes = 0;
 
-  if (stale !== undefined) {
-    await prowlarr.req("DELETE", `indexer/${String(stale["id"])}`);
+  for (const target of indexerTargets) {
+    const stale = existing.find(
+      (indexer) =>
+        indexer["name"] === target.name &&
+        !doesMatchIndexerTarget(indexer, target),
+    );
+
+    if (stale !== undefined) {
+      await prowlarr.req("DELETE", `indexer/${String(stale["id"])}`);
+    }
+
+    const current = existing.find((indexer) =>
+      doesMatchIndexerTarget(indexer, target),
+    );
+    let schema: Record<string, unknown> | undefined;
+
+    if (current === undefined) {
+      schemas ??= asRecords(await prowlarr.req("GET", "indexer/schema"));
+      schema = schemas.find((entry) => doesMatchIndexerTarget(entry, target));
+
+      if (schema === undefined) {
+        const identifier = target.definitionName ?? target.implementation;
+
+        if (target.required) {
+          throw new Error(
+            `indexer schema missing for ${target.name} (${identifier})`,
+          );
+        }
+
+        console.log(
+          `arr-reconcile: skipping indexer ${target.name} (${identifier}): schema unavailable`,
+        );
+        continue;
+      }
+    }
+
+    changes += await upsertRecord(
+      prowlarr,
+      "indexer",
+      current,
+      schema,
+      (item) => ({
+        ...item,
+        appProfileId: item["appProfileId"] || profileId,
+        enable: true,
+        name: target.name,
+        ...(target.flaresolverr && { tags: withTag(item, flareTagId) }),
+      }),
+      false,
+    );
   }
 
-  const definitionName = torrentIndexer.definitionName.toLowerCase();
-  return await upsert(
-    prowlarr,
-    "indexer",
-    (indexer) =>
-      (implementationOf(indexer) === "cardigann" &&
-        String(indexer["definitionName"] ?? "").toLowerCase() ===
-          definitionName) ||
-      indexer["name"] === torrentIndexer.name,
-    (item) => ({
-      ...item,
-      appProfileId: item["appProfileId"] || profileId,
-      enable: true,
-      name: torrentIndexer.name,
-    }),
-    (schema) =>
-      implementationOf(schema) === "cardigann" &&
-      String(schema["definitionName"] ?? "").toLowerCase() === definitionName,
-    false,
-  );
+  return changes;
 };
 
 export const reconcileProwlarr = async (
@@ -119,13 +195,18 @@ export const reconcileProwlarr = async (
   targets: Targets,
   keys: Record<string, string>,
 ): Promise<number> => {
+  const flareTagId = await ensureTag(prowlarr, FLARESOLVERR_TAG);
   await upsert(
     prowlarr,
     "indexerproxy",
     (proxy) => implementationOf(proxy) === "flaresolverr",
     (item, isCreating) =>
       setFields(
-        { ...item, ...(isCreating && { name: "FlareSolverr" }) },
+        {
+          ...item,
+          ...(isCreating && { name: "FlareSolverr" }),
+          tags: withTag(item, flareTagId),
+        },
         { host: targets.flaresolverrUrl },
         isCreating,
       ),
@@ -133,9 +214,10 @@ export const reconcileProwlarr = async (
     false,
   );
   const appChanges = await reconcileProwlarrApps(prowlarr, targets, keys);
-  const indexerChanges = await reconcileTorrentIndexer(
+  const indexerChanges = await reconcileIndexers(
     prowlarr,
-    targets.torrentIndexer,
+    targets.prowlarrIndexers,
+    flareTagId,
   );
   return appChanges + indexerChanges;
 };

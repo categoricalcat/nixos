@@ -5,6 +5,7 @@
 | yifuwuqi | authelia | authelia.aset.love | 24140 |
 | yifuwuqi | bazarr | bazarr.aset.love | 24767 |
 | yifuwuqi | cockpit | cockpit.aset.love | 24091 |
+| yifuwuqi | digarr | digarr.aset.love | 24086 |
 | yifuwuqi | docs | docs.aset.love | 24083 |
 | yifuwuqi | dsh | dsh.aset.love | 24011 |
 | yifuwuqi | firecrawl | — | 24002 |

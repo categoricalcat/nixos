@@ -97,14 +97,112 @@ let
     };
   };
 
+  mkCardigann =
+    {
+      name,
+      definitionName,
+      flaresolverr ? false,
+      required ? false,
+    }:
+    {
+      inherit
+        name
+        definitionName
+        flaresolverr
+        required
+        ;
+      implementation = "Cardigann";
+    };
+
+  mkNativeIndexer = name: {
+    inherit name;
+    implementation = name;
+    flaresolverr = false;
+    required = true;
+  };
+
+  # Declarative public Prowlarr indexers: custom YAMLs (installed under
+  # Definitions/Custom/) and compiled native C# definitions are required even
+  # offline; upstream Cardigann definitions sync from indexers.prowlarr.com and
+  # are skipped cleanly when offline (e.g. arr-vm).
+  prowlarrIndexers = [
+    (mkCardigann {
+      name = "Torrent-Indexer BR";
+      definitionName = "torrent-indexer";
+      required = true;
+    })
+    (mkCardigann {
+      name = "EXT Torrents";
+      definitionName = "extto";
+      flaresolverr = true;
+      required = true;
+    })
+    (mkNativeIndexer "Knaben")
+    (mkNativeIndexer "SubsPlease")
+    (mkNativeIndexer "TorrentsCSV")
+    (mkCardigann {
+      name = "YTS";
+      definitionName = "yts";
+    })
+    (mkCardigann {
+      name = "nekoBT";
+      definitionName = "nekobt";
+    })
+    (mkCardigann {
+      name = "Internet Archive";
+      definitionName = "internetarchive";
+    })
+    (mkCardigann {
+      name = "Shana Project";
+      definitionName = "shanaproject";
+    })
+    (mkCardigann {
+      name = "Nipponsei";
+      definitionName = "nipponsei";
+    })
+    (mkCardigann {
+      name = "showRSS";
+      definitionName = "showrss";
+    })
+    (mkCardigann {
+      name = "FileMood";
+      definitionName = "filemood";
+    })
+    (mkCardigann {
+      name = "PandaCD";
+      definitionName = "pandacd";
+    })
+    (mkCardigann {
+      name = "EBookBay";
+      definitionName = "ebookbay";
+    })
+    (mkCardigann {
+      name = "1337x";
+      definitionName = "1337x";
+      flaresolverr = true;
+    })
+    (mkCardigann {
+      name = "Uindex";
+      definitionName = "uindex";
+      flaresolverr = true;
+    })
+    (mkCardigann {
+      name = "TorrentDownload";
+      definitionName = "torrentdownload";
+      flaresolverr = true;
+    })
+    (mkCardigann {
+      name = "Torrent Downloads";
+      definitionName = "torrentdownloads";
+      flaresolverr = true;
+    })
+  ];
+
   arrTargets = (pkgs.formats.json { }).generate "arr-reconcile-targets.json" {
     prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
     prowlarrDomain = prowlarr.domain;
     flaresolverrUrl = "http://127.0.0.1:${toString flaresolverr.port}/";
-    torrentIndexer = {
-      name = "Torrent-Indexer BR";
-      definitionName = "torrent-indexer";
-    };
+    inherit prowlarrIndexers;
     qbittorrent = {
       host = "127.0.0.1";
       inherit (qbittorrent) port;

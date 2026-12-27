@@ -27,20 +27,25 @@ export interface AppTargets {
   url: string;
 }
 
+export interface ProwlarrIndexerTarget {
+  definitionName?: string;
+  flaresolverr: boolean;
+  implementation: string;
+  name: string;
+  required: boolean;
+}
+
 export interface Targets {
   apps: Record<string, AppTargets>;
   flaresolverrUrl: string;
   prowlarrDomain: string;
+  prowlarrIndexers: ProwlarrIndexerTarget[];
   prowlarrUrl: string;
   qbittorrent: {
     host: string;
     port: number;
     urlBase: string;
     useSsl: boolean;
-  };
-  torrentIndexer: {
-    definitionName: string;
-    name: string;
   };
 }
 
@@ -132,6 +137,66 @@ const parseAppTarget = (name: string, value: unknown): AppTargets => {
   };
 };
 
+const requiresBoolean = (
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): boolean => {
+  const value = record[key];
+
+  if (typeof value !== "boolean") {
+    throw new TypeError(`invalid ${context}.${key}: expected boolean`);
+  }
+
+  return value;
+};
+
+const parseProwlarrIndexerTarget = (
+  value: unknown,
+  index: number,
+): ProwlarrIndexerTarget => {
+  const context = `prowlarrIndexers[${index}]`;
+
+  if (!isRecord(value)) {
+    throw new Error(`invalid ${context}: expected object`);
+  }
+
+  const name = requireString(value, "name", context);
+  const implementation = requireString(value, "implementation", context);
+  const isFlaresolverr = requiresBoolean(value, "flaresolverr", context);
+  const isRequired = requiresBoolean(value, "required", context);
+  const rawDefinition = value["definitionName"];
+
+  if (implementation.toLowerCase() === "cardigann") {
+    const definitionName = requireString(value, "definitionName", context);
+    return {
+      definitionName,
+      flaresolverr: isFlaresolverr,
+      implementation,
+      name,
+      required: isRequired,
+    };
+  }
+
+  if (rawDefinition !== undefined) {
+    const definitionName = requireString(value, "definitionName", context);
+    return {
+      definitionName,
+      flaresolverr: isFlaresolverr,
+      implementation,
+      name,
+      required: isRequired,
+    };
+  }
+
+  return {
+    flaresolverr: isFlaresolverr,
+    implementation,
+    name,
+    required: isRequired,
+  };
+};
+
 export const parseTargets = (value: unknown): Targets => {
   if (!isRecord(value)) {
     throw new Error("invalid reconcile targets: expected object");
@@ -155,26 +220,38 @@ export const parseTargets = (value: unknown): Targets => {
     throw new Error("invalid reconcile targets: invalid qbittorrent");
   }
 
-  const rawTi = value["torrentIndexer"];
+  const rawIndexers = value["prowlarrIndexers"];
 
-  if (!isRecord(rawTi)) {
-    throw new Error("invalid reconcile targets: invalid torrentIndexer");
+  if (!Array.isArray(rawIndexers) || rawIndexers.length === 0) {
+    throw new Error("invalid reconcile targets: missing prowlarrIndexers");
   }
+
+  const seenNames = new Set<string>();
+  const prowlarrIndexers = rawIndexers.map((entry, index) => {
+    const target = parseProwlarrIndexerTarget(entry, index);
+    const normalizedName = target.name.toLowerCase();
+
+    if (seenNames.has(normalizedName)) {
+      throw new Error(
+        `invalid reconcile targets: duplicate prowlarrIndexer name ${target.name}`,
+      );
+    }
+
+    seenNames.add(normalizedName);
+    return target;
+  });
 
   return {
     apps,
     flaresolverrUrl: requireString(value, "flaresolverrUrl", "targets"),
     prowlarrDomain: requireString(value, "prowlarrDomain", "targets"),
+    prowlarrIndexers,
     prowlarrUrl: requireString(value, "prowlarrUrl", "targets"),
     qbittorrent: {
       host: requireString(rawQbt, "host", "qbittorrent"),
       port: requirePort(rawQbt, "port", "qbittorrent"),
       urlBase: requireString(rawQbt, "urlBase", "qbittorrent", true),
       useSsl: rawQbt["useSsl"],
-    },
-    torrentIndexer: {
-      definitionName: requireString(rawTi, "definitionName", "torrentIndexer"),
-      name: requireString(rawTi, "name", "torrentIndexer"),
     },
   };
 };

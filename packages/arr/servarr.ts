@@ -126,18 +126,14 @@ type SchemaMatch = ((schema: Record<string, unknown>) => boolean) | string;
 
 // Mutation count (0 or 1): 1 when a row was created or drifted, 0 otherwise
 // (a forced put without drift writes but reports 0, like python's bool).
-export const upsert = async (
+export const upsertRecord = async (
   client: Client,
   endpoint: string,
-  doesMatch: MatchFunction,
+  current: Record<string, unknown> | undefined,
+  schema: Record<string, unknown> | undefined,
   patchFunction: PatchFunction,
-  schemaMatch: SchemaMatch | undefined,
   isForcePut: boolean,
 ): Promise<number> => {
-  const current = asRecords(await client.req("GET", endpoint)).find((item) =>
-    doesMatch(item),
-  );
-
   if (current !== undefined) {
     const updated = patchFunction(structuredClone(current), false);
     const isDrifted = !isDeepStrictEqual(
@@ -153,20 +149,7 @@ export const upsert = async (
     return isDrifted ? 1 : 0;
   }
 
-  if (schemaMatch === undefined) return 0;
-  const predicate =
-    typeof schemaMatch === "string"
-      ? (schema: Record<string, unknown>) =>
-          implementationOf(schema) === schemaMatch.toLowerCase()
-      : schemaMatch;
-  const schema = asRecords(await client.req("GET", `${endpoint}/schema`)).find(
-    (entry) => predicate(entry),
-  );
-
-  if (schema === undefined) {
-    throw new Error(`${endpoint} schema missing for ${String(schemaMatch)}`);
-  }
-
+  if (schema === undefined) return 0;
   const payload = patchFunction(structuredClone(schema), true);
   const disabled: Record<string, unknown> = {};
 
@@ -194,6 +177,52 @@ export const upsert = async (
   }
 
   return 1;
+};
+
+export const upsert = async (
+  client: Client,
+  endpoint: string,
+  doesMatch: MatchFunction,
+  patchFunction: PatchFunction,
+  schemaMatch: SchemaMatch | undefined,
+  isForcePut: boolean,
+): Promise<number> => {
+  const current = asRecords(await client.req("GET", endpoint)).find((item) =>
+    doesMatch(item),
+  );
+
+  if (current !== undefined || schemaMatch === undefined) {
+    return await upsertRecord(
+      client,
+      endpoint,
+      current,
+      undefined,
+      patchFunction,
+      isForcePut,
+    );
+  }
+
+  const predicate =
+    typeof schemaMatch === "string"
+      ? (schema: Record<string, unknown>) =>
+          implementationOf(schema) === schemaMatch.toLowerCase()
+      : schemaMatch;
+  const schema = asRecords(await client.req("GET", `${endpoint}/schema`)).find(
+    (entry) => predicate(entry),
+  );
+
+  if (schema === undefined) {
+    throw new Error(`${endpoint} schema missing for ${String(schemaMatch)}`);
+  }
+
+  return await upsertRecord(
+    client,
+    endpoint,
+    undefined,
+    schema,
+    patchFunction,
+    isForcePut,
+  );
 };
 
 // Idempotent singleton config convergence (e.g. config/mediamanagement):

@@ -67,7 +67,7 @@ const prowlarrStore = () => ({
       fields: [],
       id: 9,
       implementation: "Torznab",
-      name: testTargets.torrentIndexer.name,
+      name: "Torrent-Indexer BR",
     },
     {
       definitionName: "limetorrents",
@@ -87,16 +87,37 @@ const prowlarrStore = () => ({
     },
     {
       appProfileId: 0,
-      definitionName: testTargets.torrentIndexer.definitionName,
+      definitionName: "torrent-indexer",
       enable: true,
       fields: [
-        {
-          name: "definitionFile",
-          value: testTargets.torrentIndexer.definitionName,
-        },
+        { name: "definitionFile", value: "torrent-indexer" },
         { name: "indexer", value: 5 },
       ],
       implementation: "Cardigann",
+    },
+    {
+      appProfileId: 0,
+      definitionName: "extto",
+      enable: true,
+      fields: [{ name: "definitionFile", value: "extto" }],
+      implementation: "Cardigann",
+      tags: [],
+    },
+    {
+      appProfileId: 0,
+      definitionName: "Knaben",
+      enable: true,
+      fields: [],
+      implementation: "Knaben",
+      tags: [],
+    },
+    {
+      appProfileId: 0,
+      definitionName: "1337x",
+      enable: true,
+      fields: [{ name: "definitionFile", value: "1337x" }],
+      implementation: "Cardigann",
+      tags: [],
     },
   ],
   indexerproxy: [
@@ -107,6 +128,7 @@ const prowlarrStore = () => ({
       tags: [9],
     },
   ],
+  tag: [],
 });
 
 const lidarrStore = () => ({
@@ -161,23 +183,60 @@ const lidarrStore = () => ({
   rootFolder: [],
 });
 
-test("reconcileProwlarr converges duplicates, proxy, and Torrent-Indexer BR", async () => {
+test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers", async () => {
   const client = new FakeClient(prowlarrStore());
-  const { result: changes } = await captureLogs(() =>
+  const { lines, result: changes } = await captureLogs(() =>
     reconcileProwlarr(client, testTargets, keys),
   );
   assert.ok(changes > 0);
-  assert.deepEqual(client.store.get("indexerproxy")?.[0]?.["tags"], [9]);
-  const ti = (client.store.get("indexer") ?? []).find(
-    (indexer) => indexer["name"] === testTargets.torrentIndexer.name,
+  const flareTag = (client.store.get("tag") ?? []).find(
+    (tag) => tag["label"] === "flaresolverr",
+  );
+  assert.ok(flareTag !== undefined && typeof flareTag["id"] === "number");
+  assert.deepEqual(client.store.get("indexerproxy")?.[0]?.["tags"], [
+    9,
+    flareTag["id"],
+  ]);
+  const indexers = client.store.get("indexer") ?? [];
+  const ti = indexers.find(
+    (indexer) => indexer["name"] === "Torrent-Indexer BR",
   );
   assert.ok(ti !== undefined);
   assert.equal(ti["appProfileId"], 1);
   assert.equal(ti["enable"], true);
-  assert.equal(
-    getField(ti, "definitionFile"),
-    testTargets.torrentIndexer.definitionName,
+  assert.equal(getField(ti, "definitionFile"), "torrent-indexer");
+
+  const extension = indexers.find(
+    (indexer) => indexer["name"] === "EXT Torrents",
   );
+  assert.ok(extension !== undefined);
+  assert.equal(extension["enable"], true);
+  assert.deepEqual(extension["tags"], [flareTag["id"]]);
+
+  const knaben = indexers.find((indexer) => indexer["name"] === "Knaben");
+  assert.ok(knaben !== undefined);
+  assert.equal(knaben["implementation"], "Knaben");
+  assert.equal(knaben["enable"], true);
+  assert.deepEqual(knaben["tags"], []);
+
+  const leet = indexers.find((indexer) => indexer["name"] === "1337x");
+  assert.ok(leet !== undefined);
+  assert.equal(leet["enable"], true);
+  assert.deepEqual(leet["tags"], [flareTag["id"]]);
+
+  // Optional upstream Cardigann indexer missing from schema skips cleanly.
+  assert.equal(
+    indexers.find((indexer) => indexer["name"] === "YTS"),
+    undefined,
+  );
+  assert.ok(
+    lines.some(
+      (line) =>
+        line.includes("skipping indexer YTS") &&
+        line.includes("schema unavailable"),
+    ),
+  );
+
   // Created disabled first (CreateProvider runs live Test() when enabled),
   // then enabled via PUT.
   assert.ok(
@@ -203,6 +262,18 @@ test("reconcileProwlarr converges duplicates, proxy, and Torrent-Indexer BR", as
   assert.equal(
     (client.store.get("applications") ?? []).length,
     Object.keys(testTargets.apps).length,
+  );
+});
+
+test("reconcileProwlarr fails closed when a required indexer schema is missing", async () => {
+  const store = prowlarrStore();
+  store["indexer/schema"] = store["indexer/schema"].filter(
+    (schema) => schema["implementation"] !== "Knaben",
+  );
+  const client = new FakeClient(store);
+  await assert.rejects(
+    captureLogs(() => reconcileProwlarr(client, testTargets, keys)),
+    /indexer schema missing for Knaben/,
   );
 });
 
@@ -368,5 +439,45 @@ test("parseTargets accepts valid targets and fails closed on malformed fields", 
         },
       }),
     /apps\.lidarr\.naming: expected object/,
+  );
+  assert.throws(
+    () => parseTargets({ ...testTargets, prowlarrIndexers: [] }),
+    /missing prowlarrIndexers/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        prowlarrIndexers: [
+          {
+            flaresolverr: false,
+            implementation: "Cardigann",
+            name: "Broken",
+            required: true,
+          },
+        ],
+      }),
+    /prowlarrIndexers\[0\]\.definitionName/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        prowlarrIndexers: [
+          {
+            flaresolverr: false,
+            implementation: "Knaben",
+            name: "Knaben",
+            required: true,
+          },
+          {
+            flaresolverr: false,
+            implementation: "Knaben",
+            name: "knaben",
+            required: true,
+          },
+        ],
+      }),
+    /duplicate prowlarrIndexer name/,
   );
 });

@@ -219,7 +219,7 @@ for t in "${nv_docker[@]}"; do
   unset "is_static[$t]"
 done
 
-nix_update_targets=(eslint-env torrent-indexer sdcpp-webui tpm-fido2 adguard-exporter amplitube)
+nix_update_targets=(eslint-env torrent-indexer digarr sdcpp-webui tpm-fido2 adguard-exporter amplitube)
 for t in "${nix_update_targets[@]}"; do
   is_known["$t"]=1
 done
@@ -428,6 +428,10 @@ fi
 
 if [[ -n "${selected["torrent-indexer"]:-}" ]]; then
   launch "torrent-indexer" nix-update -f "$repo/nix/update-pkgs.nix" --use-github-releases "${ver_flag[@]}" torrent-indexer
+fi
+
+if [[ -n "${selected["digarr"]:-}" ]]; then
+  launch "digarr" nix-update -f "$repo/nix/update-pkgs.nix" --use-github-releases --subpackage bunDeps "${ver_flag[@]}" digarr
 fi
 
 if [[ -n "${selected["sdcpp-webui"]:-}" ]]; then

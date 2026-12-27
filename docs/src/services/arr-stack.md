@@ -22,7 +22,7 @@ Machine clients must use local listeners: the `*.aset.love` names sit behind the
 
 - **Prowlarr & \*arr SQLite DBs** ([reconcile.nix](../../../modules/arr/reconcile.nix), `arr-reconcile.service`): reconciles via local Servarr REST APIs using `LoadCredential`:
 
-  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`), `Torrent-Indexer BR` (custom Cardigann YAML installed in `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` targeting `http://127.0.0.1:24181/`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (public Cardigann indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain managed in Prowlarr UI/DB).
+  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`) + `flaresolverr` tag, custom Cardigann definitions installed in `/var/lib/prowlarr/Definitions/Custom/` (`torrent-indexer.yml` targeting `http://127.0.0.1:24181/` and `extto.yml` targeting `https://extto.org/`), declarative public indexers (`Torrent-Indexer BR`, `EXT Torrents`, `Knaben`, `SubsPlease`, `TorrentsCSV`, `YTS`, `nekoBT`, `Internet Archive`, `Shana Project`, `Nipponsei`, `showRSS`, `FileMood`, `PandaCD`, `EBookBay`, `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (existing UI-managed public indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain untouched).
   - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, categories `radarr`/`tv-sonarr`/`music`/`readarr`), Media Management (`copyUsingHardlinks = true`, `deleteEmptyFolders = true`, `autoUnmonitorPreviouslyDownloaded{Movies,Episodes,Tracks,Books} = true`), Lidarr track naming (`renameTracks = true`, per-album `{Album Title} ({Release Year})/` folders), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
 
 - **Jellyfin** ([jellyfin.nix](../../../modules/services/media/jellyfin.nix)): `preStart` renders `network.xml` (`127.0.0.1:24096`, `AutoDiscovery = false`, `KnownProxies = [127.0.0.1, 10.42.0.1]`) before Kestrel binds and seeds `services.jellyfin.api_key` into `jellyfin.db` via `LoadCredential`; `jellyfin-reconcile.service` converges `system`, `encoding` (Radeon 680M VA-API + 10-bit HEVC + Vulkan `libplacebo` BT.2390 tone-mapping), `branding`, `libraries`, `users` (reusing `samba/credentials/yi` on cold creation without resetting existing passwords), and `plugins` over loopback, deriving UI culture (`pt-BR`), metadata language/country (`pt`/`BR`), video subtitle download languages (`pt-br`, `en`), and default user subtitle preference (`por`) from `modules/locale.nix` (`config.i18n`). Local `/metrics` is scraped by Prometheus on loopback and blocked with `404` on the `jellyfin.aset.love` ingress vhost.
@@ -66,15 +66,19 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 - Add application integrations for Radarr, Sonarr, Lidarr, and Readarr using Prowlarr server `http://127.0.0.1:24696` and each app's local listener (`http://127.0.0.1:24878` Radarr, `http://127.0.0.1:24989` Sonarr, `http://127.0.0.1:24787` Readarr, `http://127.0.0.1:24686` Lidarr) with the API keys from `secrets.yaml`.
 - Sync indexers to the configured applications.
 
-**Indexers to use:**
+**Indexers reconciled declaratively (`arr-reconcile.service`):**
 
-- The Pirate Bay (Cardigann, base URL `https://thepiratebay.org/`)
-- Nyaa.si (Cardigann, base URL `https://nyaa.si/`)
-- LimeTorrents (Cardigann, base URL `https://www.limetorrents.lol/`)
-- `Torrent-Indexer BR` (Custom Cardigann `torrent-indexer`, URL `http://127.0.0.1:24181/`) — the local container scraping Brazilian public trackers, for pt-BR content
-- `RuTracker.org` **should not be used**: since 2025 it requires a paid account for search/RSS and its Cloudflare challenge blocks automated login. FlareSolverr does not help. Remove it if present.
+- **Custom Cardigann (`/var/lib/prowlarr/Definitions/Custom/`):**
+  - `Torrent-Indexer BR` (`torrent-indexer`, `http://127.0.0.1:24181/`) — local container scraping Brazilian public trackers for pt-BR content
+  - `EXT Torrents` (`extto`, `https://extto.org/`, tagged `flaresolverr`) — Meilisearch JSON aggregator with IMDb ID search
+- **Native C# (built into Prowlarr):** `Knaben` (JSON meta-search across all 4 apps, including cached RuTracker hits without login), `SubsPlease` (seasonal anime JSON API), `TorrentsCSV` (JSON search API; category `8000` only, no RSS)
+- **Upstream Cardigann (no FlareSolverr):** `YTS` (movies JSON API + IMDb search), `nekoBT` (anonymous Torznab anime + `tvdbid` / `ptbr` sub tags), `Internet Archive` (archival books/audio/movies JSON API), `Shana Project` (anime fansub aggregator), `Nipponsei` (Japanese/anime OSTs), `showRSS` (TV RSS feed), `FileMood` (DHT search; category `8000` only), `PandaCD` (Creative Commons FLAC/MP3/Opus Torznab), `EBookBay` (Readarr e-books/comics/audiobooks; uses pinned CA cert)
+- **Upstream Cardigann (tagged `flaresolverr`):** `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`
+- **Additional UI-managed indexers:** The Pirate Bay, Nyaa.si, and LimeTorrents remain untouched by `arr-reconcile`.
+- **Category `8000 (Other)` note:** `TorrentsCSV` and `FileMood` emit only category `8000`; they work in Prowlarr search immediately, and only sync to an `*arr` app if `8000` is added to that app's Sync Categories in Prowlarr.
+- **Do not use `RuTracker.org` or `EZTV`:** `RuTracker.org` requires a paid account behind Cloudflare; `EZTV` (`eztv.yml`/`eztvl.yml`) was removed upstream from Jackett/Prowlarr on 2026-12-27 (`Jackett@b1ef9a67`) due to malware links.
 
-**FlareSolverr:** Cloudflare-protected indexers (e.g. EZTV) need it. Prowlarr's indexer settings show an "info_flaresolverr" note on those indexers; add a FlareSolverr indexer proxy pointing at `http://127.0.0.1:24191/` (host publish of the gluetun mapping `24191:8191`). `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_URL` (set in `modules/arr/services.nix`).
+**FlareSolverr:** `arr-reconcile` ensures a `flaresolverr` tag exists in Prowlarr, attaches it to the `FlareSolverr` proxy (`http://127.0.0.1:24191/`, host publish of the gluetun mapping `24191:8191`), and tags every Cloudflare-protected indexer above (Prowlarr only routes a request through FlareSolverr when an actual Cloudflare challenge is detected). `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_URL` (set in `modules/arr/services.nix`).
 
 **Known limitation — LimeTorrents and Lidarr:** Prowlarr refuses to sync LimeTorrents to Lidarr because its sync test (keywordless query with music categories) returns no results. Workaround: in Lidarr, add it manually via **Add Indexer > Torznab**:
 
@@ -121,7 +125,17 @@ To change the title matching, edit the `ReleaseTitleSpecification` regex there �
 
 Assigning a score alone does not force a preference; raise the profile's `min_format_score` if you want pt-BR releases to be required rather than merely preferred.
 
-## 9. Podcasts (Pinepods)
+## 9. Music Discovery (Digarr)
+
+Digarr (`modules/services/media/digarr.nix`) is a native loopback music-discovery companion (`127.0.0.1:24086`, web UI at `https://digarr.aset.love` behind Authelia SSO via `X-Forwarded-User`). It runs on host PostgreSQL 18 (`/run/postgresql`, peer auth, backed up on the `backups` slot) with `DIGARR_ENCRYPTION_KEY` from `secrets.yaml` (`services.digarr.encryption_key`), pre-wired to loopback Lidarr (`127.0.0.1:24686` + `arr/lidarr_api_key`), local `llama-cpp` (`http://127.0.0.1:11436/v1`, `qwen3.5-9b`), and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true` for loopback Jellyfin (`http://127.0.0.1:24096`) and `slskd` (`http://127.0.0.1:24530`).
+
+Bootstrap:
+
+1. Generate a 32-byte hex key (`openssl rand -hex 32`) and store it in `secrets.yaml` under `services.digarr.encryption_key`, then deploy `yifuwuqi` and `yirukou`.
+1. Open `https://digarr.aset.love` — Authelia auto-provisions `yi` as admin (`PROXY_AUTH_ENABLED=true`).
+1. In **Settings → Connections**, optionally add Jellyfin (`http://127.0.0.1:24096`), `slskd` (`http://127.0.0.1:24530`), or a ListenBrainz username. Approving an album monitors only that release in Lidarr so `soularr` grabs it without pulling a whole discography.
+
+## 10. Podcasts (Pinepods)
 
 Pinepods (`modules/services/media/pinepods.nix`) is a podcast catcher. It downloads other people's shows and does not publish any. It runs with its own Postgres and Valkey sidecars on an internal container network; state lives under `/var/lib/container-volumes/pinepods`, with downloaded podcasts stored in `/persist/media/podcasts`:
 
@@ -129,7 +143,7 @@ Pinepods (`modules/services/media/pinepods.nix`) is a podcast catcher. It downlo
 1. Import subscriptions via OPML (Settings → Import/Export) or add podcasts by search/RSS.
 1. Configure automatic downloads or download specific episodes directly from the web interface.
 
-## 10. Media Audit & Safe Removal (Forever-Seeding Setup)
+## 11. Media Audit & Safe Removal (Forever-Seeding Setup)
 
 Because `/persist/media/downloads/complete` and `/persist/media/{movies,tv,music,books}` sit on the same ext4 filesystem and `arr-reconcile` pins `copyUsingHardlinks = true`, imported torrents share inodes (`nlink = 2`) with zero duplicated disk space. qBittorrent intentionally has no seeding limits so torrents seed until manually removed; `downloads/soulseek/failed_imports` is auto-pruned after 14 days by `systemd-tmpfiles-clean.timer`.
 

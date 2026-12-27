@@ -326,6 +326,7 @@ lib.mkIf cfg.enable {
     prowlarr = {
       preStart = lib.mkAfter ''
         install -Dm644 ${torrentIndexerDef} /var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml
+        install -Dm644 ${./extto.yml} /var/lib/prowlarr/Definitions/Custom/extto.yml
       '';
       serviceConfig = servarrHardening // {
         PrivateUsers = true;

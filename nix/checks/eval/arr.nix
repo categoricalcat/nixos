@@ -11,6 +11,7 @@
 {
   self,
   lib,
+  addresses,
   contractIssues,
   lines,
   ...
@@ -19,6 +20,9 @@ let
   arrHosts = lib.filter (h: self.nixosConfigurations.${h}.config.yi.services.arr.enable or false) (
     lib.attrNames self.nixosConfigurations
   );
+  digarrHosts = lib.filter (
+    h: self.nixosConfigurations.${h}.config.yi.services.digarr.enable or false
+  ) (lib.attrNames self.nixosConfigurations);
 
   checkHost =
     host:
@@ -102,5 +106,52 @@ let
       ) "gluetun missing read-only /gluetun/auth/config.toml mount"
       ++ lib.optional (lib.any (lib.hasInfix ":8000") gluetunPorts) "gluetun must not publish control server port 8000 to the host"
     );
+  checkDigarrHost =
+    host:
+    let
+      c = self.nixosConfigurations.${host}.config;
+      h = addresses.hosts.${host};
+      svc = c.systemd.services.digarr or null;
+      env = if svc != null then svc.environment or { } else { };
+      tpl = c.sops.templates."digarr.env" or null;
+      vhost = c.services.nginx.virtualHosts.${h.services.digarr.domain} or null;
+      locCfg = if vhost != null then vhost.locations."/".extraConfig or "" else "";
+    in
+    contractIssues "arr-digarr" host (
+      lib.optional (svc == null) "missing systemd.services.digarr"
+      ++ lib.optional (tpl == null) "missing sops.templates.\"digarr.env\""
+      ++ lib.optional (
+        tpl != null && !(lib.elem "digarr.service" (tpl.restartUnits or [ ]))
+      ) "sops.templates.\"digarr.env\".restartUnits must include digarr.service"
+      ++ lib.optional ((env.HOST or null) != "127.0.0.1") "digarr must bind HOST=127.0.0.1"
+      ++ lib.optional (
+        (env.PORT or null) != toString h.services.digarr.port
+      ) "digarr PORT must match registry"
+      ++ lib.optional (
+        (env.DATABASE_URL or null) != "postgresql:///digarr?host=${h.services.postgresql.socketDir}"
+      ) "digarr must use PostgreSQL Unix socket peer auth"
+      ++ lib.optional (
+        (env.PROXY_AUTH_ENABLED or null) != "true"
+      ) "digarr must enable PROXY_AUTH_ENABLED=true behind Authelia"
+      ++ lib.optional (
+        (env.PROXY_AUTH_TRUSTED_PROXIES or null) != "127.0.0.1/32,::1/128"
+      ) "digarr PROXY_AUTH_TRUSTED_PROXIES must be loopback-only"
+      ++ lib.optional (
+        (env.ALLOWED_ORIGIN or null) != "https://${h.services.digarr.domain}"
+      ) "digarr ALLOWED_ORIGIN must match https://${h.services.digarr.domain}"
+      ++ lib.optional (
+        (env.DIGARR_MEDIA_SERVER_ALLOW_LOCAL or null) != "true"
+      ) "digarr must set DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true for loopback Jellyfin/slskd"
+      ++ lib.optional (
+        (env.AI_PROVIDER or null) != "openai-compatible"
+        || (env.AI_BASE_URL or null) != "http://127.0.0.1:${toString h.services.llama-cpp.port}/v1"
+      ) "digarr must default AI to local llama-cpp loopback endpoint"
+      ++ lib.optional (
+        !lib.hasInfix "proxy_set_header X-Forwarded-User $http_remote_user;" locCfg
+      ) "local ingress vhost must forward Remote-User as X-Forwarded-User to digarr"
+      ++ lib.optional (
+        !lib.elem "digarr" (c.services.postgresqlBackup.databases or [ ])
+      ) "postgresqlBackup must include digarr database"
+    );
 in
-map checkHost arrHosts
+map checkHost arrHosts ++ map checkDigarrHost digarrHosts

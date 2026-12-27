@@ -4,7 +4,7 @@ The monolith server (`yifuwuqi`) runs several central web applications, manageme
 
 All services are configured in `modules/services/` and enabled selectively via `hosts/yifuwuqi/services.nix`. Importing a service module does not enable it; the host also sets its enable flag there. Most services are internal-only, bound to loopback (`127.0.0.1`) and fronted by the `yifuwuqi` local ingress (`modules/services/ingress/nginx/local-ingress.nix`), a single nginx listener on the LAN address that routes each domain to its backend. `yirukou`'s Nginx reverse proxy terminates TLS and forwards every domain to that ingress. A few services that cannot bind loopback (jellyseerr, homepage) keep the LAN address and are fronted there too.
 
-Logins: Authelia is the one login in front of every browser-facing service ([the gate](dns-and-proxy.md#221-authelia-gate-forward-auth)). Services drop their own login wherever they can: the \*arr apps, Bazarr, slskd and Grafana have none, and OpenCode's password is presented by the ingress. The remaining exceptions are named. Cockpit logs into OS accounts (PAM), Forgejo and Seerr keep their own login behind the gate, and Jellyfin, Pinepods, and WebDAV (`dufs`) stay outside it for their native clients.
+Logins: Authelia is the one login in front of every browser-facing service ([the gate](dns-and-proxy.md#221-authelia-gate-forward-auth)). Services drop their own login wherever they can: the \*arr apps, Bazarr, slskd, Digarr and Grafana have none, and OpenCode's password is presented by the ingress. The remaining exceptions are named. Cockpit logs into OS accounts (PAM), Forgejo and Seerr keep their own login behind the gate, and Jellyfin, Pinepods, and WebDAV (`dufs`) stay outside it for their native clients.
 
 ______________________________________________________________________
 
@@ -29,7 +29,7 @@ ______________________________________________________________________
 - **Layout Architecture**: Balanced mixed grid (`Media` 3-col row, `Infrastructure` 4-col row, `Arr Stack` 3-col row, and `Monitoring` / `Network` as 2 side-by-side columns):
   1. **Media**: Jellyfin, Jellyseerr, Pinepods (`pinepods.aset.love`, podcast catcher).
   1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, DeepSeek Harness, SillyTavern, Docs, WebDAV, Authelia.
-  1. **Arr Stack**: Sonarr, Radarr, Lidarr, Readarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`).
+  1. **Arr Stack**: Sonarr, Radarr, Lidarr, Readarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`), Digarr (`digarr.aset.love`).
   1. **Monitoring**: Grafana (`grafana.aset.love`), GoAccess (`goaccess.aset.love`).
   1. **Network**: AdGuard Home, SearXNG.
 - **Widgets**: Real-time CPU, RAM, root filesystem disk, and uptime monitors, an integrated SearXNG search bar, and a live clock.

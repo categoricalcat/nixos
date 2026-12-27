@@ -16,6 +16,7 @@
     {
       packages = {
         arr = pkgs.callPackage ../packages/arr { };
+        digarr = pkgs.callPackage ../packages/digarr { };
         jellyfin = pkgs.callPackage ../packages/jellyfin { };
         torrent-indexer = pkgs.callPackage ../packages/arr/torrent-indexer.nix { };
         ci-bridge = pkgs.callPackage ../packages/ci-bridge { };

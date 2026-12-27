@@ -103,6 +103,7 @@ in
         forgejo = "forgejo";
         grafana = "grafana";
         authelia = "authelia";
+        digarr = "digarr";
       };
       defaultContainerSubnet = "10.88.0.0/16";
       containerSubnetPools = [
@@ -363,6 +364,14 @@ in
           domain = "slskd.${baseDomain}";
           port = 24530;
           listenPort = 2234;
+          proxy = { };
+        };
+        digarr = {
+          name = "Digarr";
+          group = "Arr Stack";
+          desktopIcon = "multimedia-audio-player.svg";
+          domain = "digarr.${baseDomain}";
+          port = 24086;
           proxy = { };
         };
         homepage = {

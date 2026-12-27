@@ -62,6 +62,13 @@
           }
         );
 
+        digarr-vm = pkgs.testers.runNixOSTest (
+          import ../../../modules/services/media/digarr-test.nix {
+            sopsNix = inputs.sops-nix;
+            digarrPackage = config.packages.digarr;
+          }
+        );
+
         # Runs the yirukou DNS recovery module against systemd-resolved
         # configured as on yirukou, with a stub standing in for AdGuard (:53) and
         # Unbound (its loopback listener).

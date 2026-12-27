@@ -81,16 +81,48 @@ export const testTargets = {
   },
   flaresolverrUrl: "http://127.0.0.1:24191/",
   prowlarrDomain: "prowlarr.example.invalid",
+  prowlarrIndexers: [
+    {
+      definitionName: "torrent-indexer",
+      flaresolverr: false,
+      implementation: "Cardigann",
+      name: "Torrent-Indexer BR",
+      required: true,
+    },
+    {
+      definitionName: "extto",
+      flaresolverr: true,
+      implementation: "Cardigann",
+      name: "EXT Torrents",
+      required: true,
+    },
+    {
+      flaresolverr: false,
+      implementation: "Knaben",
+      name: "Knaben",
+      required: true,
+    },
+    {
+      definitionName: "1337x",
+      flaresolverr: true,
+      implementation: "Cardigann",
+      name: "1337x",
+      required: false,
+    },
+    {
+      definitionName: "yts",
+      flaresolverr: false,
+      implementation: "Cardigann",
+      name: "YTS",
+      required: false,
+    },
+  ],
   prowlarrUrl: "http://127.0.0.1:24696",
   qbittorrent: {
     host: "127.0.0.1",
     port: 24_080,
     urlBase: "",
     useSsl: false,
-  },
-  torrentIndexer: {
-    definitionName: "torrent-indexer",
-    name: "Torrent-Indexer BR",
   },
 } satisfies Targets;
 
