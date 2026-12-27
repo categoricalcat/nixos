@@ -31,7 +31,10 @@ in
         useDHCP = false;
         firewall.enable = false;
       };
-      environment.systemPackages = [ pkgs.curl ];
+      environment.systemPackages = [
+        pkgs.curl
+        pkgs.iproute2
+      ];
       # Match the servers' persistent journal so vector reads /var/log/journal
       # exactly like production.
       services.journald.settings.Journal.Storage = "persistent";
@@ -269,6 +272,13 @@ in
     check_confined(edge, "goaccess", "${pkgs.goaccess}/bin/goaccess")
     edge.wait_for_open_port(7890)
     edge.wait_until_succeeds("grep -q confinement-probe /var/lib/goaccess/index.html")
+    edge.succeed(
+        "grep -q 'wss://goaccess.${allAddresses.baseDomain}:443/ws' /var/lib/goaccess/index.html"
+    )
+    goaccess_listeners = edge.succeed(
+        "ss -tln | awk '$4 ~ /:7890$/ { print $4 }'"
+    ).strip().splitlines()
+    assert goaccess_listeners == ["127.0.0.1:7890"], f"expected loopback only, got {goaccess_listeners}"
 
     # --- Wave 2 (yifuwuqi): sillytavern, loki, vector ---
     check_confined(central, "sillytavern")

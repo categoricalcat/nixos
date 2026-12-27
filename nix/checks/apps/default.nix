@@ -530,6 +530,237 @@
 
               touch "$out"
             '';
+
+        # Offline integration test of the real pkgs.bitmagnet binary, evaluated
+        # yifuwuqi env, bitmagnet-ensure-db, and bitmagnet-prune against real
+        # PostgreSQL 18 over a private Unix socket.
+        bitmagnet-config =
+          let
+            yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
+            bmEnv = yifuwuqiCfg.virtualisation.oci-containers.containers.bitmagnet.environment;
+            bmPrune = yifuwuqiCfg.systemd.services.bitmagnet-prune.serviceConfig.ExecStart;
+            bmPreStart = yifuwuqiCfg.systemd.services."podman-bitmagnet".preStart;
+            bmPreStartFile = pkgs.writeText "yifuwuqi-bitmagnet-prestart.sh" bmPreStart;
+            ensureDbMatch = builtins.match ".*(/nix/store/[^[:space:]]+-bitmagnet-ensure-db/bin/bitmagnet-ensure-db).*" bmPreStart;
+            bmEnsureDb =
+              if ensureDbMatch != null then
+                builtins.head ensureDbMatch
+              else
+                throw "bitmagnet-config: missing bitmagnet-ensure-db in podman-bitmagnet.preStart";
+            bmEnvExports = lib.concatStringsSep "\n" (
+              lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg (toString v)}") bmEnv
+            );
+          in
+          pkgs.runCommand "check-bitmagnet-config"
+            {
+              # Preserve store references extracted via builtins.match (which drops context).
+              BM_PRESTART = bmPreStartFile;
+              nativeBuildInputs = [
+                pkgs.bitmagnet
+                pkgs.curl
+                pkgs.postgresql_18
+              ];
+            }
+            ''
+              sock="$TMPDIR/pg-sock"
+              pgdata="$TMPDIR/pgdata"
+              mkdir -p "$sock" "$pgdata"
+              initdb -D "$pgdata" -U postgres --auth=trust --no-locale --encoding=UTF8 >/dev/null
+              pg_ctl -D "$pgdata" -o "-k $sock -c listen_addresses=" -l "$TMPDIR/pg.log" start >/dev/null
+              cleanup() {
+                if [ -n "''${bm_pid:-}" ]; then
+                  kill "$bm_pid" 2>/dev/null || true
+                  wait "$bm_pid" 2>/dev/null || true
+                fi
+                pg_ctl -D "$pgdata" -m fast stop >/dev/null 2>&1 || true
+              }
+              trap cleanup EXIT
+
+              # Prove bitmagnet-ensure-db creates the missing DB and is idempotent.
+              BITMAGNET_PG_SOCKET="$sock" ${bmEnsureDb}
+              BITMAGNET_PG_SOCKET="$sock" ${bmEnsureDb}
+              exists=$(psql -h "$sock" -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'bitmagnet'")
+              [ "$exists" = "1" ]
+
+              # Boot real pkgs.bitmagnet with the evaluated yifuwuqi container env.
+              (
+                ${bmEnvExports}
+                export HOME="$TMPDIR/bm-home"
+                mkdir -p "$HOME"
+                export POSTGRES_HOST="$sock"
+                export HTTP_SERVER_LOCAL_ADDRESS="127.0.0.1:24333"
+                exec ${lib.getExe pkgs.bitmagnet} worker run --keys=http_server
+              ) >"$TMPDIR/bm.log" 2>&1 &
+              bm_pid=$!
+
+              ready=0
+              for _ in $(seq 1 30); do
+                if curl -fsS "http://127.0.0.1:24333/torznab/api?t=caps" >"$TMPDIR/caps.xml" 2>/dev/null; then
+                  ready=1
+                  break
+                fi
+                if ! kill -0 "$bm_pid" 2>/dev/null; then
+                  cat "$TMPDIR/bm.log" >&2
+                  exit 1
+                fi
+                sleep 1
+              done
+              if [ "$ready" -ne 1 ]; then
+                cat "$TMPDIR/bm.log" >&2
+                exit 1
+              fi
+
+              grep -q '<caps' "$TMPDIR/caps.xml"
+
+              # Gin's /torznab/*any redirects bare /torznab with 301; disabled routes return 404.
+              bare_code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:24333/torznab?t=caps")
+              [ "$bare_code" = "301" ]
+              for route in /status /graphql / /debug/pprof/; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:24333$route")
+                if [ "$code" != "404" ]; then
+                  echo "expected 404 for disabled route $route, got $code" >&2
+                  exit 1
+                fi
+              done
+
+              kill "$bm_pid"
+              wait "$bm_pid" || true
+              bm_pid=""
+
+              # Exercise the real bitmagnet-prune script on the migrated BitMagnet 0.10.0 schema.
+              psql -v ON_ERROR_STOP=1 -h "$sock" -U postgres -d bitmagnet <<'SQL'
+                INSERT INTO queue_jobs (fingerprint, queue, status, payload, run_after, archival_duration, created_at)
+                VALUES
+                  ('old-done', 'process_torrent', 'processed', '{}'::jsonb, now(), interval '1 day', now() - interval '2 days'),
+                  ('old-pending', 'process_torrent', 'pending', '{}'::jsonb, now(), interval '1 day', now() - interval '2 days');
+
+                INSERT INTO torrents (info_hash, name, size, private, created_at, updated_at)
+                VALUES
+                  ('\x0101010101010101010101010101010101010101', 'old-unclassified', 100, false, now() - interval '20 days', now() - interval '20 days'),
+                  ('\x0202020202020202020202020202020202020202', 'old-classified', 100, false, now() - interval '20 days', now() - interval '20 days');
+
+                INSERT INTO torrent_contents (info_hash, content_type, created_at, updated_at)
+                VALUES ('\x0202020202020202020202020202020202020202', 'movie', now() - interval '20 days', now() - interval '20 days');
+              SQL
+
+              BITMAGNET_PG_SOCKET="$sock" BITMAGNET_MAX_DB_BYTES=100000000000 ${bmPrune}
+              jobs_left=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM queue_jobs")
+              torrents_left=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM torrents")
+              [ "$jobs_left" = "1" ]
+              [ "$torrents_left" = "1" ]
+
+              # Size-cap eviction: bounded to 3 passes of 25% and never empties a non-empty table.
+              for pair in 0:0 1:1 2:1 3:1 20:9; do
+                seed_n=''${pair%%:*}
+                want_n=''${pair##*:}
+                psql -v ON_ERROR_STOP=1 -h "$sock" -U postgres -d bitmagnet -c "TRUNCATE torrents CASCADE;" >/dev/null
+                if [ "$seed_n" -gt 0 ]; then
+                  psql -v ON_ERROR_STOP=1 -h "$sock" -U postgres -d bitmagnet -c "
+                    INSERT INTO torrents (info_hash, name, size, private, created_at, updated_at)
+                    SELECT decode(lpad(to_hex(i), 40, '0'), 'hex'), 't-' || i, 1024, false,
+                           now() - (i || ' seconds')::interval, now()
+                    FROM generate_series(1, $seed_n) AS s(i);
+                  " >/dev/null
+                fi
+                BITMAGNET_PG_SOCKET="$sock" BITMAGNET_MAX_DB_BYTES=1 ${bmPrune} >/dev/null
+                got_n=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM torrents")
+                if [ "$got_n" != "$want_n" ]; then
+                  echo "prune seed=$seed_n: expected $want_n rows remaining, got $got_n" >&2
+                  exit 1
+                fi
+              done
+
+              touch "$out"
+            '';
+
+        # Offline verification of flaresolverr-turnstile.patch inside the real
+        # patched pkgs.flaresolverr Python environment using a fake CDP driver.
+        flaresolverr-turnstile =
+          let
+            patchedFlaresolverr = pkgs.flaresolverr.overrideAttrs (old: {
+              patches = (old.patches or [ ]) ++ [ ../../../modules/arr/flaresolverr-turnstile.patch ];
+            });
+          in
+          pkgs.runCommand "check-flaresolverr-turnstile" { } ''
+            py=$(grep -oE '/nix/store/[^" ]+/bin/python[0-9.]*' ${patchedFlaresolverr}/bin/flaresolverr | head -n1)
+            src="${patchedFlaresolverr}/share/flaresolverr-${patchedFlaresolverr.version}/src"
+            PYTHONPATH="$src" "$py" - <<'PY'
+            import inspect
+            import logging
+            import flaresolverr_service
+            import turnstile
+
+            sig = inspect.signature(flaresolverr_service.click_verify)
+            assert list(sig.parameters) == ["driver", "num_tabs"], sig
+            assert "click_checkbox(driver)" in inspect.getsource(flaresolverr_service.click_verify)
+
+            turnstile.time.sleep = lambda _: None
+
+            class FakeDriver:
+                def __init__(self, doc, fail=False):
+                    self.doc = doc
+                    self.fail = fail
+                    self.calls = []
+
+                def execute_cdp_cmd(self, method, params):
+                    self.calls.append((method, params))
+                    if self.fail:
+                        raise RuntimeError("cdp-transport-broken")
+                    if method == "DOM.getDocument":
+                        return {"root": self.doc}
+                    if method == "DOM.getBoxModel":
+                        return {"model": {"content": [10.0, 20.0, 30.0, 20.0, 30.0, 40.0, 10.0, 40.0]}}
+                    return {}
+
+            # 1. Same-process Turnstile iframe with checkbox in closed shadow root dispatches click.
+            doc_with_widget = {
+                "nodeName": "#document",
+                "children": [{
+                    "nodeName": "IFRAME",
+                    "backendNodeId": 10,
+                    "attributes": ["src", "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile"],
+                    "contentDocument": {
+                        "nodeName": "#document",
+                        "shadowRoots": [{
+                            "nodeName": "#document-fragment",
+                            "children": [{
+                                "nodeName": "INPUT",
+                                "backendNodeId": 42,
+                                "attributes": ["type", "checkbox"],
+                            }],
+                        }],
+                    },
+                }],
+            }
+            d1 = FakeDriver(doc_with_widget)
+            assert turnstile.click_checkbox(d1, timeout=1) is True
+            mouse_types = [p["type"] for m, p in d1.calls if m == "Input.dispatchMouseEvent"]
+            assert "mouseMoved" in mouse_types and "mousePressed" in mouse_types and "mouseReleased" in mouse_types, mouse_types
+
+            # 2. No Turnstile widget returns False immediately without mouse clicks.
+            d2 = FakeDriver({"nodeName": "#document", "children": []})
+            assert turnstile.click_checkbox(d2, timeout=1) is False
+            assert not any(m == "Input.dispatchMouseEvent" for m, _ in d2.calls)
+
+            # 3. Persistent CDP errors emit a WARNING instead of vanishing at debug level.
+            warnings = []
+            class CaptureWarning(logging.Handler):
+                def emit(self, record):
+                    if record.levelno >= logging.WARNING:
+                        warnings.append(record.getMessage())
+
+            logger = logging.getLogger()
+            handler = CaptureWarning()
+            logger.addHandler(handler)
+            try:
+                d3 = FakeDriver({}, fail=True)
+                assert turnstile.click_checkbox(d3, timeout=0.05) is False
+            finally:
+                logger.removeHandler(handler)
+            assert any("cdp-transport-broken" in msg for msg in warnings), warnings
+            PY
+            touch "$out"
+          '';
       };
     };
 }

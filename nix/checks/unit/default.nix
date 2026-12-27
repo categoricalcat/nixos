@@ -363,6 +363,23 @@ in
           lib.head (lib.splitString ":" gluetunAuthMount)
         else
           throw "arr-config-syntax: missing gluetun /gluetun/auth/config.toml:ro mount";
+      recyclarrYaml =
+        (pkgs.formats.yaml { }).generate "yifuwuqi-recyclarr.yml"
+          yifuwuqiCfg.services.recyclarr.configuration;
+      recyclarrPreStart = yifuwuqiCfg.systemd.services.recyclarr.preStart;
+      recyclarrPreStartFile = pkgs.writeText "yifuwuqi-recyclarr-prestart.sh" recyclarrPreStart;
+      recyclarrSettingsMatch = builtins.match ".*(/nix/store/[^[:space:]]+-recyclarr-settings\\.yml).*" recyclarrPreStart;
+      recyclarrSettingsFile =
+        if recyclarrSettingsMatch != null then
+          builtins.head recyclarrSettingsMatch
+        else
+          throw "arr-config-syntax: missing recyclarr-settings.yml in recyclarr.preStart";
+      ptBrMatch = builtins.match ".*(/nix/store/[^[:space:]]+-ptbr-dubbed-dual-audio\\.json).*" recyclarrPreStart;
+      ptBrFile =
+        if ptBrMatch != null then
+          builtins.head ptBrMatch
+        else
+          throw "arr-config-syntax: missing ptbr-dubbed-dual-audio.json in recyclarr.preStart";
       pyCheck = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
     in
     {
@@ -375,73 +392,145 @@ in
               touch "$out"
             '';
 
-        # Parse and schema-check rendered slskd.yml, soularr.ini, and
-        # gluetun-auth.toml against upstream Options.cs / soularr.py contracts.
-        arr-config-syntax = pkgs.runCommand "check-arr-config-syntax" { } ''
-          ${lib.getExe pyCheck} - ${slskdYaml} ${soularrIni} ${gluetunAuthFile} <<'PY'
-          import configparser, re, sys, tomllib, yaml
+        # Parse and schema-check rendered slskd.yml, soularr.ini,
+        # gluetun-auth.toml, and Recyclarr YAML/CF/language-override artifacts.
+        arr-config-syntax =
+          pkgs.runCommand "check-arr-config-syntax"
+            {
+              # Preserve store references extracted via builtins.match (which drops context).
+              RECYCLARR_PRESTART = recyclarrPreStartFile;
+            }
+            ''
+              ${lib.getExe pyCheck} - \
+                ${slskdYaml} \
+                ${soularrIni} \
+                ${gluetunAuthFile} \
+                ${recyclarrYaml} \
+                ${recyclarrSettingsFile} \
+                ${ptBrFile} \
+                ${lib.getExe pkgs.jq} <<'PY'
+              import configparser, json, re, subprocess, sys, tomllib, yaml
 
-          slskd_path, soularr_path, gluetun_path = sys.argv[1:4]
+              (
+                  slskd_path,
+                  soularr_path,
+                  gluetun_path,
+                  recyclarr_path,
+                  recyclarr_settings_path,
+                  ptbr_path,
+                  jq_bin,
+              ) = sys.argv[1:8]
 
-          with open(slskd_path, "r", encoding="utf-8") as f:
-              slskd = yaml.safe_load(f)
-          assert isinstance(slskd, dict), "slskd.yml must parse to a mapping"
-          assert "integration" not in slskd, "obsolete singular 'integration' key"
-          assert slskd["remote_file_management"] is True
-          assert slskd["flags"]["no_version_check"] is True
+              with open(slskd_path, "r", encoding="utf-8") as f:
+                  slskd = yaml.safe_load(f)
+              assert isinstance(slskd, dict), "slskd.yml must parse to a mapping"
+              assert "integration" not in slskd, "obsolete singular 'integration' key"
+              assert slskd["remote_file_management"] is True
+              assert slskd["flags"]["no_version_check"] is True
 
-          dirs = slskd["directories"]
-          assert dirs["downloads"] == "/downloads"
-          assert dirs["incomplete"].startswith(dirs["downloads"] + "/"), (
-              f"incomplete {dirs['incomplete']} must live under {dirs['downloads']}"
-          )
+              dirs = slskd["directories"]
+              assert dirs["downloads"] == "/downloads"
+              assert dirs["incomplete"].startswith(dirs["downloads"] + "/"), (
+                  f"incomplete {dirs['incomplete']} must live under {dirs['downloads']}"
+              )
 
-          shares = slskd["shares"]
-          assert shares["directories"] == ["[Music]/music"]
-          assert len(shares["filters"]) > 0
-          for pattern in shares["filters"]:
-              re.compile(pattern)
-          assert any(re.search(pattern, "album.nfo", re.IGNORECASE) for pattern in shares["filters"])
-          assert shares["cache"]["storage_mode"] in ("memory", "disk")
-          assert shares["cache"]["retention"] >= 60
+              shares = slskd["shares"]
+              assert shares["directories"] == ["[Music]/music"]
+              assert len(shares["filters"]) > 0
+              for pattern in shares["filters"]:
+                  re.compile(pattern)
+              assert any(re.search(pattern, "album.nfo", re.IGNORECASE) for pattern in shares["filters"])
+              assert shares["cache"]["storage_mode"] in ("memory", "disk")
+              assert shares["cache"]["retention"] >= 60
 
-          ret = slskd["retention"]
-          assert ret["search"] >= 5
-          assert ret["logs"] >= 2
-          assert ret["files"]["incomplete"] >= 30
-          assert "complete" not in ret["files"]
-          for direction in ("download", "upload"):
-              for key in ("succeeded", "errored", "cancelled"):
-                  assert ret["transfers"][direction][key] >= 5
+              ret = slskd["retention"]
+              assert ret["search"] >= 5
+              assert ret["logs"] >= 2
+              assert ret["files"]["incomplete"] >= 30
+              assert "complete" not in ret["files"]
+              for direction in ("download", "upload"):
+                  for key in ("succeeded", "errored", "cancelled"):
+                      assert ret["transfers"][direction][key] >= 5
 
-          assert slskd["web"]["https"]["disabled"] is True
-          vpn = slskd["integrations"]["vpn"]
-          assert vpn["enabled"] is True
-          assert vpn["port_forwarding"] is False
-          assert vpn["polling_interval"] >= 500
-          assert vpn["gluetun"]["url"] == "http://127.0.0.1:8000"
-          assert 500 <= vpn["gluetun"]["timeout"] <= 10000
+              assert slskd["web"]["https"]["disabled"] is True
+              vpn = slskd["integrations"]["vpn"]
+              assert vpn["enabled"] is True
+              assert vpn["port_forwarding"] is False
+              assert vpn["polling_interval"] >= 500
+              assert vpn["gluetun"]["url"] == "http://127.0.0.1:8000"
+              assert 500 <= vpn["gluetun"]["timeout"] <= 10000
 
-          # Match soularr.py's EnvInterpolation(ExtendedInterpolation).
-          parser = configparser.ConfigParser(interpolation=configparser.ExtendedInterpolation())
-          with open(soularr_path, "r", encoding="utf-8") as f:
-              parser.read_file(f)
-          assert parser["Lidarr"]["download_dir"] == parser["Slskd"]["download_dir"]
-          assert parser.getint("Slskd", "request_timeout") > 0
-          assert parser.getboolean("Search Settings", "album_prepend_artist") is True
-          assert parser.getfloat("Search Settings", "search_retry_wait_hours") > 0
-          assert parser.getboolean("Search Settings", "ignore_failed_users") is True
-          assert parser.getfloat("Search Settings", "failed_user_ignore_hours") > 0
+              # Match soularr.py's EnvInterpolation(ExtendedInterpolation).
+              parser = configparser.ConfigParser(interpolation=configparser.ExtendedInterpolation())
+              with open(soularr_path, "r", encoding="utf-8") as f:
+                  parser.read_file(f)
+              assert parser["Lidarr"]["download_dir"] == parser["Slskd"]["download_dir"]
+              assert parser.getint("Slskd", "request_timeout") > 0
+              assert parser.getboolean("Search Settings", "album_prepend_artist") is True
+              assert parser.getfloat("Search Settings", "search_retry_wait_hours") > 0
+              assert parser.getboolean("Search Settings", "ignore_failed_users") is True
+              assert parser.getfloat("Search Settings", "failed_user_ignore_hours") > 0
 
-          with open(gluetun_path, "rb") as f:
-              gluetun = tomllib.load(f)
-          roles = gluetun.get("roles", [])
-          assert len(roles) == 1, f"expected single least-privilege role, got {roles}"
-          assert roles[0]["auth"] == "none"
-          assert roles[0]["routes"] == ["GET /v1/publicip/ip"]
-          PY
-          touch "$out"
-        '';
+              with open(gluetun_path, "rb") as f:
+                  gluetun = tomllib.load(f)
+              roles = gluetun.get("roles", [])
+              assert len(roles) == 1, f"expected single least-privilege role, got {roles}"
+              assert roles[0]["auth"] == "none"
+              assert roles[0]["routes"] == ["GET /v1/publicip/ip"]
+
+              with open(recyclarr_path, "r", encoding="utf-8") as f:
+                  recyclarr = yaml.safe_load(f)
+              with open(recyclarr_settings_path, "r", encoding="utf-8") as f:
+                  recyclarr_settings = yaml.safe_load(f)
+              with open(ptbr_path, "r", encoding="utf-8") as f:
+                  ptbr = json.load(f)
+
+              ptbr_id = ptbr["trash_id"]
+              assert ptbr["trash_scores"]["default"] == 50
+              specs = ptbr["specifications"]
+              assert len(specs) == 1 and specs[0]["implementation"] == "ReleaseTitleSpecification"
+              pattern = re.compile(specs[0]["fields"]["value"])
+              for match_title in (
+                  "Matrix (1999) 1080p Dublado",
+                  "Movie Dual-Áudio 2160p",
+                  "Show.DUALÁUDIO.1080p",
+                  "Film_DUBLADO_WEB",
+                  "Series PT-BR 1080p",
+                  "Series pt_br WEB-DL",
+              ):
+                  assert pattern.search(match_title), f"pt-BR regex missed {match_title!r}"
+              for skip_title in ("DualPixel.1080p", "Dubstep.Mix", "DualCore.2020", "Adapter.720p"):
+                  assert not pattern.search(skip_title), f"pt-BR regex false-matched {skip_title!r}"
+
+              providers = {p["name"]: p for p in recyclarr_settings["resource_providers"]}
+              assert providers["ptbr-radarr"]["type"] == "custom-formats"
+              assert providers["ptbr-sonarr"]["type"] == "custom-formats"
+              assert providers["radarr-any-language"]["type"] == "trash-guides"
+
+              for section, inst_key in (("radarr", "radarr-main"), ("sonarr", "sonarr-main")):
+                  inst = recyclarr[section][inst_key]
+                  assert inst["base_url"].startswith("http://127.0.0.1:")
+                  assert inst["api_key"]["_secret"].startswith("/run/secrets/arr/")
+                  assert inst["delete_old_custom_formats"] is True
+                  assert inst["media_management"]["propers_and_repacks"] == "do_not_prefer"
+                  cf_ids = [tid for cf in inst["custom_formats"] for tid in cf.get("trash_ids", [])]
+                  assert ptbr_id in cf_ids, f"{section} missing {ptbr_id}"
+
+              sample_profile = json.dumps({
+                  "trash_id": "sample-id",
+                  "name": "UHD Bluray + WEB",
+                  "language": "Original",
+                  "items": [{"name": "Bluray-2160p", "allowed": True}],
+              })
+              rewritten = json.loads(
+                  subprocess.check_output([jq_bin, '.language = "Any"'], input=sample_profile, text=True)
+              )
+              assert rewritten["language"] == "Any"
+              assert rewritten["trash_id"] == "sample-id"
+              assert rewritten["items"] == [{"name": "Bluray-2160p", "allowed": True}]
+              PY
+              touch "$out"
+            '';
       };
     };
 }

@@ -19,8 +19,15 @@ let
     flaresolverr
     torrentIndexer
     slskd
+    bitmagnet
     ;
   gluetunNetwork = gluetun.network;
+
+  # Patch FlareSolverr 3.5.2 for Cloudflare's Dec 2026 delayed Turnstile checkbox
+  # (FlareSolverr/FlareSolverr#1835 / #1841); drop once nixpkgs ships > 3.5.2.
+  flaresolverrPkg = pkgs.flaresolverr.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./flaresolverr-turnstile.patch ];
+  });
 
   # Chromium aborts when fontconfig reports zero font families
   flaresolverrFonts = pkgs.makeFontsConf {
@@ -38,7 +45,7 @@ let
       pkgs.bashInteractive
       pkgs.coreutils
       pkgs.dumb-init
-      pkgs.flaresolverr
+      flaresolverrPkg
     ];
     extraCommands = ''
       mkdir -p tmp var/tmp
@@ -50,7 +57,7 @@ let
         (lib.getExe' pkgs.dumb-init "dumb-init")
         "--"
       ];
-      Cmd = [ (lib.getExe' pkgs.flaresolverr "flaresolverr") ];
+      Cmd = [ (lib.getExe' flaresolverrPkg "flaresolverr") ];
       Env = [
         "HOME=/tmp"
         "LANG=C.UTF-8"
@@ -64,6 +71,7 @@ let
   gluetunUnit = "podman-gluetun.service";
   # Podman cannot replace Gluetun while a shared-network-namespace container remains.
   gluetunConsumers = [
+    "bitmagnet"
     "slskd"
     "torrent-indexer"
     "flaresolverr"
@@ -192,6 +200,7 @@ lib.mkIf cfg.enable {
         # Containers sharing gluetun's namespace publish through it
         "127.0.0.1:${toString torrentIndexer.port}:${toString torrentIndexer.port}"
         "127.0.0.1:${toString slskd.port}:${toString slskd.port}"
+        "127.0.0.1:${toString bitmagnet.port}:${toString bitmagnet.internalPort}"
       ];
     };
 

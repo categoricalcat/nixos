@@ -2,7 +2,7 @@
 // download client, Prowlarr Torznab URL normalization/re-enablement, and
 // Lidarr's manual LimeTorrents Torznab entry.
 
-import type { AppTargets, Targets } from "./reconcile.ts";
+import type { AppTargets, Targets } from "./targets.ts";
 
 import {
   ENABLE_FLAGS,
@@ -16,11 +16,16 @@ import {
   stripTrailingSlashes,
 } from "./fields.ts";
 import {
+  reconcileMetadataProfiles,
+  reconcileQualityProfiles,
+} from "./profiles.ts";
+import {
   asRecords,
   type Client,
   implementationOf,
   reconcileSingleton,
   upsert,
+  upsertRecord,
 } from "./servarr.ts";
 
 const ensureRootFolder = async (
@@ -74,6 +79,29 @@ const warnIndexerDomainFields = (
   }
 };
 
+const warnUnnormalizedIndexer = (
+  name: string,
+  indexer: Record<string, unknown>,
+  rawUrl: string,
+  prowlarrDomain: string,
+): void => {
+  if (rawUrl.includes(prowlarrDomain)) {
+    console.log(
+      `arr-reconcile: warning ${name} indexer unnormalized: id=${String(indexer["id"])} name=${String(indexer["name"] ?? "")} impl=${String(indexer["implementation"] ?? "")} baseUrl=${rawUrl}`,
+    );
+    return;
+  }
+
+  if (rawUrl === "") {
+    return;
+  }
+
+  const host = parseUrl(rawUrl).netloc.toLowerCase() || rawUrl;
+  console.log(
+    `arr-reconcile: warning ${name} indexer host=${host} id=${String(indexer["id"])} name=${String(indexer["name"] ?? "")} impl=${String(indexer["implementation"] ?? "")} baseUrl=${rawUrl} is not a known Prowlarr listener; repoint or delete the indexer`,
+  );
+};
+
 const reconcileAppIndexers = async (
   client: Client,
   name: string,
@@ -94,17 +122,7 @@ const reconcileAppIndexers = async (
     );
 
     if (normalized === null) {
-      if (rawUrl.includes(targets.prowlarrDomain)) {
-        console.log(
-          `arr-reconcile: warning ${name} indexer unnormalized: id=${String(indexer["id"])} name=${String(indexer["name"] ?? "")} impl=${String(indexer["implementation"] ?? "")} baseUrl=${rawUrl}`,
-        );
-      } else if (rawUrl !== "") {
-        const host = parseUrl(rawUrl).netloc.toLowerCase() || rawUrl;
-        console.log(
-          `arr-reconcile: warning ${name} indexer host=${host} id=${String(indexer["id"])} name=${String(indexer["name"] ?? "")} impl=${String(indexer["implementation"] ?? "")} baseUrl=${rawUrl} is not a known Prowlarr listener; repoint or delete the indexer`,
-        );
-      }
-
+      warnUnnormalizedIndexer(name, indexer, rawUrl, targets.prowlarrDomain);
       continue;
     }
 
@@ -120,12 +138,22 @@ const reconcileAppIndexers = async (
       if (Object.hasOwn(flagged, flag)) flagged[flag] = true;
     }
 
-    await client.req(
-      "PUT",
-      `indexer/${String(indexer["id"])}?forceSave=true`,
-      setFields(flagged, { apiKey: prowlarrKey, baseUrl: normalized }, false),
+    const updated = setFields(
+      flagged,
+      { apiKey: prowlarrKey, baseUrl: normalized },
+      false,
     );
-    mutations += 1;
+
+    // Servarr masks apiKey on GET, so a rotated key is undetectable: always
+    // write it, and count only visible drift.
+    mutations += await upsertRecord(
+      client,
+      "indexer",
+      indexer,
+      undefined,
+      () => updated,
+      true,
+    );
   }
 
   return mutations;
@@ -167,7 +195,7 @@ const reconcileLidarrLimeTorrents = async (
       );
     },
     "Torznab",
-    false,
+    true,
   );
 };
 
@@ -180,7 +208,19 @@ export const reconcileApp = async (
   prowlarrKey: string,
   ltId: null | number,
 ): Promise<number> => {
-  let mutations = await ensureRootFolder(client, name, config);
+  // Reconcile metadata/quality profiles before creating a root folder so a
+  // cold v1 database immediately binds the declared All-in-One/Standard IDs.
+  let mutations = await reconcileMetadataProfiles(
+    client,
+    name,
+    config.metadataProfiles,
+  );
+  mutations += await reconcileQualityProfiles(
+    client,
+    name,
+    config.qualityProfiles,
+  );
+  mutations += await ensureRootFolder(client, name, config);
   const qbUpdates: Record<string, unknown> = {
     host: targets.qbittorrent.host,
     port: targets.qbittorrent.port,

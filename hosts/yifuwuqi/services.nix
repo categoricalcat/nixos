@@ -43,7 +43,7 @@ in
     ../../modules/services/ci/nix-cache.nix
     ../../modules/services/media/jellyfin.nix
     ../../modules/services/media/pinepods.nix
-    ../../modules/services/media/digarr.nix
+    ../../modules/arr/digarr.nix
     ../../modules/services/observe/homepage
     ../../modules/services/ai/sillytavern
     ../../modules/services/identity/authelia.nix
@@ -120,6 +120,11 @@ in
           };
           slskd = {
             inherit (addresses.services.slskd) port listenPort;
+          };
+          bitmagnet = {
+            inherit (addresses.services.bitmagnet) port internalPort;
+            pruneCalendar = config.yi.maintenance.slots.bitmagnetPrune.calendar;
+            pruneTimerConfig = config.yi.maintenance.slots.bitmagnetPrune.timerConfig;
           };
         };
       };

@@ -22,8 +22,8 @@ Machine clients must use local listeners: the `*.aset.love` names sit behind the
 
 - **Prowlarr & \*arr SQLite DBs** ([reconcile.nix](../../../modules/arr/reconcile.nix), `arr-reconcile.service`): reconciles via local Servarr REST APIs using `LoadCredential`:
 
-  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`) + `flaresolverr` tag, custom Cardigann definitions installed in `/var/lib/prowlarr/Definitions/Custom/` (`torrent-indexer.yml` targeting `http://127.0.0.1:24181/` and `extto.yml` targeting `https://extto.org/`), declarative public indexers (`Torrent-Indexer BR`, `EXT Torrents`, `Knaben`, `SubsPlease`, `TorrentsCSV`, `YTS`, `nekoBT`, `Internet Archive`, `Shana Project`, `Nipponsei`, `showRSS`, `FileMood`, `PandaCD`, `EBookBay`, `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (existing UI-managed public indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain untouched).
-  - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, categories `radarr`/`tv-sonarr`/`music`/`readarr`), Media Management (`copyUsingHardlinks = true`, `deleteEmptyFolders = true`, `autoUnmonitorPreviouslyDownloaded{Movies,Episodes,Tracks,Books} = true`), Lidarr track naming (`renameTracks = true`, per-album `{Album Title} ({Release Year})/` folders), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
+  - Prowlarr `FlareSolverr` proxy (`http://127.0.0.1:24191/`) + `flaresolverr` tag, custom Cardigann definitions installed in `/var/lib/prowlarr/Definitions/Custom/` (`torrent-indexer.yml` targeting `http://127.0.0.1:24181/` and `extto.yml` targeting `https://extto.org/`), local Torznab `BitMagnet` (`http://127.0.0.1:24333/torznab`), declarative public indexers (`Torrent-Indexer BR`, `EXT Torrents`, `Knaben`, `SubsPlease`, `TorrentsCSV`, `YTS`, `nekoBT`, `Internet Archive`, `Shana Project`, `Nipponsei`, `showRSS`, `PandaCD`, `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`), explicit pruning of removed/dead definitions (`eztv`, `eztvl`, `ebookbay`, `filemood`), and `Applications` (`127.0.0.1:{24878,24989,24686,24787}`) followed by `ApplicationIndexerSync` (existing UI-managed public indexers such as The Pirate Bay, Nyaa.si, and LimeTorrents remain untouched).
+  - Radarr, Sonarr, Lidarr, and Readarr `RootFolders` (`/persist/media/{movies,tv,music,books}`), `qBittorrent` download clients (`127.0.0.1:24080`, SSL off, categories `radarr`/`tv-sonarr`/`music`/`readarr`), Media Management (`copyUsingHardlinks = true`, `deleteEmptyFolders = true`, `autoUnmonitorPreviouslyDownloaded{Movies,Episodes,Tracks,Books} = true`), Lidarr `Standard` Metadata Profile (`Album` + `EP`, `Studio`/`Live`/`Compilation`/`Soundtrack`/`Remix`/`Demo`/`Mixtape/Street`, `Official`), `All-in-One` Quality Profile (`FLAC 24bit`/`ALAC 24bit`/`FLAC`/`ALAC` with `MP3-320`/`V0`/`AAC-320`/`VBR` fallback, cutoff `FLAC`), and track naming (`renameTracks = true`, per-album `{Album Title} ({Release Year})/` folders), Readarr `Standard` Metadata Profile (`allowedLanguages = "eng, por, null"`, `minPopularity = 10`), `eBook` (`EPUB`/`AZW3`/`MOBI`/`PDF`, cutoff `EPUB`) and `Spoken` (`FLAC`/`M4B`/`MP3`, cutoff `M4B`) Quality Profiles, and book naming (`renameBooks = true`, per-book folders), normalized/re-enabled Prowlarr Torznab indexers, and Lidarr's manual `LimeTorrents (Prowlarr)` Torznab entry.
 
 - **Jellyfin** ([jellyfin.nix](../../../modules/services/media/jellyfin.nix)): `preStart` renders `network.xml` (`127.0.0.1:24096`, `AutoDiscovery = false`, `KnownProxies = [127.0.0.1, 10.42.0.1]`) before Kestrel binds and seeds `services.jellyfin.api_key` into `jellyfin.db` via `LoadCredential`; `jellyfin-reconcile.service` converges `system`, `encoding` (Radeon 680M VA-API + 10-bit HEVC + Vulkan `libplacebo` BT.2390 tone-mapping), `branding`, `libraries`, `users` (reusing `samba/credentials/yi` on cold creation without resetting existing passwords), and `plugins` over loopback, deriving UI culture (`pt-BR`), metadata language/country (`pt`/`BR`), video subtitle download languages (`pt-br`, `en`), and default user subtitle preference (`por`) from `modules/locale.nix` (`config.i18n`). Local `/metrics` is scraped by Prometheus on loopback and blocked with `404` on the `jellyfin.aset.love` ingress vhost.
 
@@ -68,17 +68,18 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 
 **Indexers reconciled declaratively (`arr-reconcile.service`):**
 
-- **Custom Cardigann (`/var/lib/prowlarr/Definitions/Custom/`):**
-  - `Torrent-Indexer BR` (`torrent-indexer`, `http://127.0.0.1:24181/`) — local container scraping Brazilian public trackers for pt-BR content
-  - `EXT Torrents` (`extto`, `https://extto.org/`, tagged `flaresolverr`) — Meilisearch JSON aggregator with IMDb ID search
-- **Native C# (built into Prowlarr):** `Knaben` (JSON meta-search across all 4 apps, including cached RuTracker hits without login), `SubsPlease` (seasonal anime JSON API), `TorrentsCSV` (JSON search API; category `8000` only, no RSS)
-- **Upstream Cardigann (no FlareSolverr):** `YTS` (movies JSON API + IMDb search), `nekoBT` (anonymous Torznab anime + `tvdbid` / `ptbr` sub tags), `Internet Archive` (archival books/audio/movies JSON API), `Shana Project` (anime fansub aggregator), `Nipponsei` (Japanese/anime OSTs), `showRSS` (TV RSS feed), `FileMood` (DHT search; category `8000` only), `PandaCD` (Creative Commons FLAC/MP3/Opus Torznab), `EBookBay` (Readarr e-books/comics/audiobooks; uses pinned CA cert)
-- **Upstream Cardigann (tagged `flaresolverr`):** `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`
+- **Local indexers (no FlareSolverr):**
+  - `BitMagnet` (`http://127.0.0.1:24333/torznab`, `modules/arr/bitmagnet.nix`) — self-hosted DHT crawler built from `pkgs.bitmagnet` sharing Gluetun's ProtonVPN namespace (`HTTP_SERVER_OPTIONS=torznab`, `TMDB_ENABLED=false`, `CLASSIFIER_DELETE_XXX=true`, `DHT_CRAWLER_SCALING_FACTOR=2`), backed by an air-gapped (`--network=none`) PostgreSQL 18 sidecar over `/run/bitmagnet-pg` with a daily `bitmagnet-prune.timer` enforcing a 3 GiB disk ceiling
+  - `Torrent-Indexer BR` (`torrent-indexer`, `http://127.0.0.1:24181/`) — local container scraping Brazilian public trackers for pt-BR content (uses FlareSolverr internally inside Gluetun's netns)
+- **Custom Cardigann (`/var/lib/prowlarr/Definitions/Custom/`, tagged `flaresolverr`):**
+  - `EXT Torrents` (`extto`, `https://extto.org/`) — Meilisearch JSON aggregator with IMDb ID search
+- **Native C# (built into Prowlarr, tagged `flaresolverr`):** `Knaben` (JSON meta-search across all 4 apps, including cached RuTracker hits without login), `SubsPlease` (seasonal anime JSON API), `TorrentsCSV` (JSON search API; category `8000` only, no RSS)
+- **Upstream Cardigann (all remote indexers tagged `flaresolverr`):** `YTS` (movies JSON API + IMDb search), `nekoBT` (anonymous Torznab anime + `tvdbid` / `ptbr` sub tags), `Internet Archive` (archival books/audio/movies JSON API), `Shana Project` (anime fansub aggregator), `Nipponsei` (Japanese/anime OSTs), `showRSS` (TV RSS feed), `PandaCD` (Creative Commons FLAC/MP3/Opus Torznab), `1337x`, `Uindex`, `TorrentDownload`, `Torrent Downloads`
 - **Additional UI-managed indexers:** The Pirate Bay, Nyaa.si, and LimeTorrents remain untouched by `arr-reconcile`.
-- **Category `8000 (Other)` note:** `TorrentsCSV` and `FileMood` emit only category `8000`; they work in Prowlarr search immediately, and only sync to an `*arr` app if `8000` is added to that app's Sync Categories in Prowlarr.
-- **Do not use `RuTracker.org` or `EZTV`:** `RuTracker.org` requires a paid account behind Cloudflare; `EZTV` (`eztv.yml`/`eztvl.yml`) was removed upstream from Jackett/Prowlarr on 2026-12-27 (`Jackett@b1ef9a67`) due to malware links.
+- **Category `8000 (Other)` note:** `TorrentsCSV` emits only category `8000`; it works in Prowlarr search immediately, and only syncs to an `*arr` app if `8000` is added to that app's Sync Categories in Prowlarr.
+- **Pruned / excluded indexers:** `arr-reconcile` automatically removes `EZTV` (`eztv`/`eztvl`, removed upstream 2026-12-27 as malware, `Jackett@b1ef9a67`), `EBookBay` (`ebb.la` TLS mismatch), and `FileMood` (hard HTTP 429 Turnstile).
 
-**FlareSolverr:** `arr-reconcile` ensures a `flaresolverr` tag exists in Prowlarr, attaches it to the `FlareSolverr` proxy (`http://127.0.0.1:24191/`, host publish of the gluetun mapping `24191:8191`), and tags every Cloudflare-protected indexer above (Prowlarr only routes a request through FlareSolverr when an actual Cloudflare challenge is detected). `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_URL` (set in `modules/arr/services.nix`).
+**FlareSolverr:** `arr-reconcile` ensures a `flaresolverr` tag exists in Prowlarr, attaches it to the `FlareSolverr` proxy (`http://127.0.0.1:24191/`, host publish of the gluetun mapping `24191:8191`), and tags every remote public indexer above (Prowlarr only routes a request through FlareSolverr when `CloudFlareDetectionService.IsCloudflareProtected` detects an actual 403/503 Cloudflare challenge; unchallenged responses incur zero proxy overhead, while local loopback indexers `BitMagnet` and `Torrent-Indexer BR` stay untagged). `modules/arr/vpn.nix` patches `pkgs.flaresolverr` with `flaresolverr-turnstile.patch` (`FlareSolverr/FlareSolverr#1841`) to click Cloudflare's delayed Turnstile checkbox via CDP instead of premature Tab presses. `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_ADDRESS` (set in `modules/arr/services.nix`).
 
 **Known limitation — LimeTorrents and Lidarr:** Prowlarr refuses to sync LimeTorrents to Lidarr because its sync test (keywordless query with music categories) returns no results. Workaround: in Lidarr, add it manually via **Add Indexer > Torznab**:
 
@@ -89,9 +90,18 @@ Also remove any stale manual Torznab entries in Lidarr pointing at `prowlarr.ase
 
 ## 6. Recyclarr (TRaSH Guides Sync)
 
-Recyclarr is declarative: keys arrive through systemd credentials, and the nixpkgs module renders `config.yml` while the unit installs `settings.yml` plus the pt-BR custom-format JSON. It syncs on the maintenance slot `*-*-* 04:15:00` (with up to 5m jitter), so the timer fires around 04:17. Trigger it manually with `systemctl start recyclarr.service`.
+Recyclarr is declarative (`modules/arr/services.nix`): keys arrive through systemd credentials (`LoadCredential`), `/var/lib/recyclarr` is locked down (`StateDirectoryMode = 0700`, `UMask = 0077`, `config.yml` `0600`), and the unit orders after `radarr`, `sonarr`, and `sops-install-secrets` while installing `settings.yml`, the local pt-BR custom-format JSON, and the Radarr `language = Any` profile override. It syncs on the maintenance slot `*-*-* 04:15:00` (with up to 5m jitter), so the timer fires around 04:17. Trigger it manually with `systemctl start recyclarr.service`.
 
-Scope is quality definitions (movie/series), the `All-in-One` quality profiles, and the pt-BR custom format from §8. Lidarr and Readarr are unsupported: the recyclarr config schema only admits `sonarr` and `radarr`.
+Scope for **Radarr** and **Sonarr**:
+
+- **Quality definitions**: `movie` (Radarr) and `series` / `anime` (Sonarr v5 per-profile).
+- **TRaSH guide-backed quality profiles**: `All-in-One` (adopted in place onto `UHD Bluray + WEB` on Radarr and `WEB-2160p (Combined)` on Sonarr, allowing 720p–2160p WEB + Bluray with no Remux, `BR-DISK`, `Raw-HD`, or `HDTV`, `until_score = 10000`, and `language = Any` on Radarr) plus `[Anime] Remux-1080p`.
+- **TRaSH Custom Formats & groups**: default Unwanted, Repack/Proper, Audio, HDR, Streaming Services, and Release Group Tiers (plus `HD Bluray Tier 01-03` on Radarr and `[HDR Formats] DV (w/o HDR fallback)` on both for Jellyfin client compatibility), with `Bad Dual Groups` excluded on both and Sonarr's `[Optional] Language Profiles` (`Language: Not Original`) skipped so pt-BR dubbed/dual-audio releases are not rejected for their language or group, alongside the local pt-BR custom format from §8 (`delete_old_custom_formats = true`).
+- **Radarr `language = Any`**: Recyclarr has no language option and copies the guide's `Original`, so `recyclarr.service`'s `preStart` refreshes the guide clone, rewrites `language` in its Radarr quality profiles, and publishes them as a local `trash-guides` provider (`/var/lib/recyclarr/radarr-any-language`) that overrides the official one. Upstream profile changes still arrive on every sync.
+- **Releases the guide defaults still reject (score -10000)**: `x265 (no HDR/DV)` blocks 720p/1080p x265 releases without HDR in `All-in-One`, and `Dubs Only` blocks dub-only releases in `[Anime] Remux-1080p`. Both apply to pt-BR releases too; the +50 pt-BR score does not offset them.
+- **Media naming & management**: TRaSH Jellyfin naming (`jellyfin-tmdb` on Radarr, `jellyfin-tvdb` + standard/daily/anime episode formats on Sonarr) and `propers_and_repacks = do_not_prefer` so Custom Formats control Repack/Proper upgrades.
+
+**Lidarr and Readarr**: Recyclarr's schema only admits `sonarr` and `radarr`, so Lidarr and Readarr Metadata Profiles, Quality Profiles, and naming are reconciled declaratively by `arr-reconcile.service` (`modules/arr/reconcile.nix`). Servarr allows a quality group only as a whole, so naming one member (e.g. `FLAC`) enables its entire group, and a cutoff inside a group resolves to that group.
 
 ## 7. Soulseek (hard-to-find music via Lidarr)
 
@@ -119,7 +129,7 @@ To automatically discover and download foreign movies and TV shows with Brazilia
 The `torrent-indexer` container scrapes Brazilian public trackers (comando_torrents, bludv, filme_torrent, etc.) as a JSON API on `http://127.0.0.1:24181/`. `prowlarr.preStart` installs `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` and `arr-reconcile.service` ensures `Torrent-Indexer BR` is enabled and synced to Radarr and Sonarr.
 
 **2. Radarr / Sonarr Custom Formats:**
-The pt-BR format is declarative: `modules/arr/services.nix` generates a local recyclarr `custom-formats` resource provider (`settings.yml` + one JSON) and both instances assign it to `All-in-One`. The score (50) lives once, as `trash_scores.default` in that JSON; recyclarr applies it to every assigning profile.
+The pt-BR format is declarative: `modules/arr/services.nix` generates a local recyclarr `custom-formats` resource provider (`settings.yml` + one JSON) and both instances assign it to `All-in-One` and `[Anime] Remux-1080p`. The score (50) lives once, as `trash_scores.default` in that JSON; recyclarr applies it to every assigning profile.
 
 To change the title matching, edit the `ReleaseTitleSpecification` regex there — not in the UI, which the next sync overwrites. The shipped pattern is `(?i)(?:^|[^a-z0-9])(dublado|dual[\W_]?(?:[aá]udio)|pt[\W_]?br)(?:$|[^a-z0-9])`. It replaces an earlier `\b`-anchored form that missed `Dual-Áudio`, `DUALÁUDIO` and `_DUBLADO_` (accented `Áudio`; `_` is a word character, so `\b` never fires).
 
@@ -127,13 +137,19 @@ Assigning a score alone does not force a preference; raise the profile's `min_fo
 
 ## 9. Music Discovery (Digarr)
 
-Digarr (`modules/services/media/digarr.nix`) is a native loopback music-discovery companion (`127.0.0.1:24086`, web UI at `https://digarr.aset.love` behind Authelia SSO via `X-Forwarded-User`). It runs on host PostgreSQL 18 (`/run/postgresql`, peer auth, backed up on the `backups` slot) with `DIGARR_ENCRYPTION_KEY` from `secrets.yaml` (`services.digarr.encryption_key`), pre-wired to loopback Lidarr (`127.0.0.1:24686` + `arr/lidarr_api_key`), local `llama-cpp` (`http://127.0.0.1:11436/v1`, `qwen3.5-9b`), and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true` for loopback Jellyfin (`http://127.0.0.1:24096`) and `slskd` (`http://127.0.0.1:24530`).
+Digarr (`modules/arr/digarr.nix`) is a native loopback music-discovery companion (`127.0.0.1:24086`, web UI at `https://digarr.aset.love` behind Authelia SSO via `X-Forwarded-User`). It runs on host PostgreSQL 18 (`/run/postgresql`, peer auth, backed up on the `backups` slot) with `DIGARR_ENCRYPTION_KEY` from `secrets.yaml` (`services.digarr.encryption_key`), `DIGARR_AI_TIMEOUT_SECONDS=180` for local `llama-cpp` cold model loads, and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true`.
+
+`digarr-reconcile.service` ([reconcile.ts](../../../packages/digarr/reconcile.ts)) declaratively converges every local integration over loopback via `LoadCredential` on start, switch, and SOPS key rotation:
+
+- **Lidarr:** server URL (`http://127.0.0.1:24686`), SOPS `arr/lidarr_api_key`, public UI link (`https://lidarr.aset.love`), and `Lidarr` destination target (`useServerConnection: true`).
+- **Local AI:** `openai-compatible` against `http://127.0.0.1:11436/v1` (`qwen3.5-9b`).
+- **Jellyfin:** resolves `yi`'s Jellyfin user ID and `Music` library ID live over `http://127.0.0.1:24096` (`services/jellyfin/api_key`) to wire both listening-history sync and the `Jellyfin` playlist destination target.
+- **Soulseek (`slskd`):** `Soulseek (slskd)` destination target (`http://127.0.0.1:24530`, `services/slskd/api_key`), linked to the `Lidarr` target with download path `/persist/media/downloads/soulseek`.
 
 Bootstrap:
 
 1. Generate a 32-byte hex key (`openssl rand -hex 32`) and store it in `secrets.yaml` under `services.digarr.encryption_key`, then deploy `yifuwuqi` and `yirukou`.
-1. Open `https://digarr.aset.love` — Authelia auto-provisions `yi` as admin (`PROXY_AUTH_ENABLED=true`).
-1. In **Settings → Connections**, optionally add Jellyfin (`http://127.0.0.1:24096`), `slskd` (`http://127.0.0.1:24530`), or a ListenBrainz username. Approving an album monitors only that release in Lidarr so `soularr` grabs it without pulling a whole discography.
+1. Open `https://digarr.aset.love` — Authelia authenticates `yi` as admin (`PROXY_AUTH_ENABLED=true`) and every local integration is already wired. Approving an album monitors only that release in Lidarr so `soularr` grabs it without pulling a whole discography.
 
 ## 10. Podcasts (Pinepods)
 

@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { reconcileApp } from "./app.ts";
 import { getField, prowlarrHosts } from "./fields.ts";
 import { isRecord } from "./guards.ts";
-import { reconcileProwlarr } from "./prowlarr.ts";
-import { parseTargets } from "./reconcile.ts";
+import { indexerIdentityKey, reconcileProwlarr, withTag } from "./prowlarr.ts";
+import { parseTargets } from "./targets.ts";
 import { captureLogs, FakeClient, testTargets } from "./test-support.ts";
 
 const keys: Record<string, string> = {
@@ -76,8 +76,37 @@ const prowlarrStore = () => ({
       implementation: "Cardigann",
       name: "LimeTorrents",
     },
+    {
+      definitionName: "eztv",
+      fields: [],
+      id: 5,
+      implementation: "Cardigann",
+      name: "EZTV",
+    },
   ],
   "indexer/schema": [
+    {
+      appProfileId: 0,
+      enable: true,
+      fields: [
+        { name: "baseUrl", value: "https://feed.animetosho.org" },
+        { name: "apiPath", value: "/api" },
+      ],
+      implementation: "Torznab",
+      name: "AnimeTosho",
+      tags: [],
+    },
+    {
+      appProfileId: 0,
+      enable: true,
+      fields: [
+        { name: "baseUrl", value: "" },
+        { name: "apiPath", value: "/api" },
+      ],
+      implementation: "Torznab",
+      name: "Generic Torznab",
+      tags: [],
+    },
     {
       appProfileId: 0,
       definitionName: "0daykie",
@@ -178,9 +207,66 @@ const lidarrStore = () => ({
       implementation: "Torznab",
     },
   ],
-  metadataprofile: [{ id: 3, name: "Standard" }],
-  qualityprofile: [{ id: 7, name: "All-in-One" }],
+  metadataprofile: [
+    {
+      id: 3,
+      name: "Standard",
+      primaryAlbumTypes: [
+        { albumType: { id: 0, name: "Album" }, allowed: true },
+        { albumType: { id: 1, name: "EP" }, allowed: false },
+        { albumType: { id: 2, name: "Single" }, allowed: false },
+      ],
+      releaseStatuses: [
+        { allowed: true, releaseStatus: { id: 0, name: "Official" } },
+        { allowed: false, releaseStatus: { id: 2, name: "Bootleg" } },
+      ],
+      secondaryAlbumTypes: [
+        { albumType: { id: 0, name: "Studio" }, allowed: true },
+        { albumType: { id: 1, name: "Compilation" }, allowed: false },
+        { albumType: { id: 2, name: "Soundtrack" }, allowed: false },
+        { albumType: { id: 6, name: "Live" }, allowed: false },
+        { albumType: { id: 7, name: "Remix" }, allowed: false },
+        { albumType: { id: 9, name: "Mixtape/Street" }, allowed: false },
+        { albumType: { id: 10, name: "Demo" }, allowed: false },
+      ],
+    },
+  ],
+  qualityprofile: [
+    {
+      cutoff: 4,
+      cutoffFormatScore: 0,
+      formatItems: [],
+      id: 1,
+      items: [
+        { allowed: false, items: [], quality: { id: 2, name: "MP3-VBR-V0" } },
+        { allowed: true, items: [], quality: { id: 4, name: "MP3-320" } },
+        { allowed: false, items: [], quality: { id: 6, name: "FLAC" } },
+      ],
+      minFormatScore: 0,
+      name: "Standard",
+      upgradeAllowed: false,
+    },
+  ],
   rootFolder: [],
+});
+
+const lidarrQualitySchema = () => ({
+  cutoff: 0,
+  cutoffFormatScore: 0,
+  formatItems: [],
+  items: [
+    { allowed: false, items: [], quality: { id: 2, name: "MP3-VBR-V0" } },
+    { allowed: false, items: [], quality: { id: 4, name: "MP3-320" } },
+    { allowed: false, items: [], quality: { id: 6, name: "FLAC" } },
+    { allowed: false, items: [], quality: { id: 7, name: "ALAC" } },
+    { allowed: false, items: [], quality: { id: 11, name: "AAC-320" } },
+    { allowed: false, items: [], quality: { id: 12, name: "AAC-VBR" } },
+    { allowed: false, items: [], quality: { id: 21, name: "FLAC 24bit" } },
+    { allowed: false, items: [], quality: { id: 37, name: "ALAC 24bit" } },
+  ],
+  minFormatScore: 0,
+  name: "",
+  upgradeAllowed: false,
 });
 
 test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers", async () => {
@@ -198,6 +284,27 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
     flareTag["id"],
   ]);
   const indexers = client.store.get("indexer") ?? [];
+  const bitmagnet = indexers.find((indexer) => indexer["name"] === "BitMagnet");
+  assert.ok(bitmagnet !== undefined);
+  assert.equal(bitmagnet["implementation"], "Torznab");
+  assert.equal(
+    getField(bitmagnet, "baseUrl"),
+    "http://127.0.0.1:24333/torznab",
+  );
+  assert.equal(getField(bitmagnet, "apiPath"), "/api");
+  assert.equal(bitmagnet["enable"], true);
+  assert.deepEqual(bitmagnet["tags"], []);
+
+  // Explicitly removed malware/broken definitions are pruned while user-managed
+  // indexers (LimeTorrents) stay intact.
+  assert.equal(
+    indexers.find((indexer) => indexer["definitionName"] === "eztv"),
+    undefined,
+  );
+  assert.ok(
+    indexers.some((indexer) => indexer["definitionName"] === "limetorrents"),
+  );
+
   const ti = indexers.find(
     (indexer) => indexer["name"] === "Torrent-Indexer BR",
   );
@@ -205,6 +312,7 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
   assert.equal(ti["appProfileId"], 1);
   assert.equal(ti["enable"], true);
   assert.equal(getField(ti, "definitionFile"), "torrent-indexer");
+  assert.equal(ti["tags"], undefined);
 
   const extension = indexers.find(
     (indexer) => indexer["name"] === "EXT Torrents",
@@ -217,7 +325,7 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
   assert.ok(knaben !== undefined);
   assert.equal(knaben["implementation"], "Knaben");
   assert.equal(knaben["enable"], true);
-  assert.deepEqual(knaben["tags"], []);
+  assert.deepEqual(knaben["tags"], [flareTag["id"]]);
 
   const leet = indexers.find((indexer) => indexer["name"] === "1337x");
   assert.ok(leet !== undefined);
@@ -277,7 +385,7 @@ test("reconcileProwlarr fails closed when a required indexer schema is missing",
   );
 });
 
-test("reconcileProwlarr second run is idempotent", async () => {
+test("reconcileProwlarr second run is idempotent and counts FlareSolverr proxy drift", async () => {
   const client = new FakeClient(prowlarrStore());
   await captureLogs(() => reconcileProwlarr(client, testTargets, keys));
   client.writes.length = 0;
@@ -288,6 +396,38 @@ test("reconcileProwlarr second run is idempotent", async () => {
   assert.ok(client.writes.length > 0);
   assert.ok(
     client.writes.every((write) => write.path.startsWith("applications/")),
+  );
+
+  // Mutating only the FlareSolverr proxy host must report a change so
+  // ApplicationIndexerSync still fires.
+  const proxy = client.store.get("indexerproxy")?.[0];
+  assert.ok(proxy !== undefined);
+  (proxy["fields"] as { name: string; value: unknown }[])[0] = {
+    name: "host",
+    value: "http://127.0.0.1:9999/",
+  };
+  const { result: proxyOnlyChanges } = await captureLogs(() =>
+    reconcileProwlarr(client, testTargets, keys),
+  );
+  assert.equal(proxyOnlyChanges, 1);
+});
+
+test("reconcileProwlarr pruning never wipes UI-managed Cardigann indexers on generic names", async () => {
+  const client = new FakeClient(prowlarrStore());
+  await captureLogs(() =>
+    reconcileProwlarr(
+      client,
+      { ...testTargets, removedProwlarrIndexers: ["cardigann", "eztv"] },
+      keys,
+    ),
+  );
+  const indexers = client.store.get("indexer") ?? [];
+  assert.equal(
+    indexers.find((entry) => entry["definitionName"] === "eztv"),
+    undefined,
+  );
+  assert.ok(
+    indexers.some((entry) => entry["definitionName"] === "limetorrents"),
   );
 });
 
@@ -309,6 +449,7 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       replaceIllegalCharacters: false,
       standardTrackFormat: "{track:00} {Track Title}",
     },
+    "qualityprofile/schema": lidarrQualitySchema(),
   });
   const lidarr = testTargets.apps["lidarr"];
   assert.ok(lidarr !== undefined);
@@ -323,8 +464,16 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       2,
     ),
   );
-  // rootFolder + downloadclient + mediaManagement + naming + normalized indexer + LimeTorrents
-  assert.equal(mutations, 6);
+  // metadataProfile + qualityProfile + rootFolder + downloadclient + mediaManagement + naming + normalized indexer + LimeTorrents
+  assert.equal(mutations, 8);
+  const createdAllInOne = (client.store.get("qualityprofile") ?? []).find(
+    (profile) => profile["name"] === "All-in-One",
+  );
+  assert.ok(createdAllInOne !== undefined);
+  assert.equal(
+    client.store.get("rootFolder")?.[0]?.["defaultQualityProfileId"],
+    createdAllInOne["id"],
+  );
   assert.ok(lines.some((line) => line.includes("normalizing")));
   assert.ok(
     lines.some(
@@ -383,18 +532,33 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       lidarr,
       testTargets,
       hosts,
-      keys["prowlarr"] ?? "",
+      "rotated-prowlarr-key",
       2,
     ),
   );
-  // Known Prowlarr indexers (id 5 and created LimeTorrents) still re-PUT with
-  // apiKey, while rootFolder, downloadclient, mediaManagement, naming, and
-  // LimeTorrents upsert produce zero writes.
-  assert.equal(secondMutations, 2);
+  // Converged run reports zero mutations but still pushes the masked apiKey,
+  // so a rotated Prowlarr key reaches every synced indexer.
+  assert.equal(secondMutations, 0);
+  const syncedIndexers = (client.store.get("indexer") ?? []).filter(
+    (indexer) => indexer["id"] !== 7,
+  );
+  assert.ok(syncedIndexers.length >= 2);
   assert.ok(
-    client.writes.every((write) => write.path.startsWith("indexer/")),
+    client.writes.every(
+      (write) =>
+        write.method === "PUT" &&
+        write.path.startsWith("indexer/") &&
+        isRecord(write.payload) &&
+        getField(write.payload, "apiKey") === "rotated-prowlarr-key",
+    ),
     `unexpected writes on second run: ${JSON.stringify(client.writes)}`,
   );
+  const writtenPaths = new Set(client.writes.map((write) => write.path));
+  assert.ok(!writtenPaths.has("indexer/7"));
+
+  for (const indexer of syncedIndexers) {
+    assert.ok(writtenPaths.has(`indexer/${String(indexer["id"])}`));
+  }
 });
 
 test("parseTargets accepts valid targets and fails closed on malformed fields", () => {
@@ -480,4 +644,203 @@ test("parseTargets accepts valid targets and fails closed on malformed fields", 
       }),
     /duplicate prowlarrIndexer name/,
   );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        prowlarrIndexers: [
+          {
+            definitionName: "yts",
+            flaresolverr: true,
+            implementation: "Cardigann",
+            name: "YTS A",
+            required: false,
+          },
+          {
+            definitionName: "YTS",
+            flaresolverr: true,
+            implementation: "Cardigann",
+            name: "YTS B",
+            required: false,
+          },
+        ],
+      }),
+    /duplicate prowlarrIndexer identity/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        prowlarrIndexers: [
+          {
+            definitionName: "eztv",
+            flaresolverr: true,
+            implementation: "Cardigann",
+            name: "EZTV",
+            required: false,
+          },
+        ],
+        removedProwlarrIndexers: ["EZTV"],
+      }),
+    /also listed in removedProwlarrIndexers/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        removedProwlarrIndexers: ["Cardigann"],
+      }),
+    /refusing generic implementation/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        removedProwlarrIndexers: ["torznab"],
+      }),
+    /refusing generic implementation/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        removedProwlarrIndexers: ["knaben"],
+      }),
+    /also listed in removedProwlarrIndexers/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        apps: {
+          ...testTargets.apps,
+          readarr: {
+            ...testTargets.apps.readarr,
+            metadataProfiles: [{ minPopualrity: 10, name: "Standard" }],
+          },
+        },
+      }),
+    /unknown Readarr field 'minPopualrity'/,
+  );
+});
+
+const createNextInt = (seed: number): ((max: number) => number) => {
+  let state = seed;
+
+  return (max: number): number => {
+    state = Math.trunc(state + 0x6d_2b_79_f5);
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4_294_967_296) * max);
+  };
+};
+
+test("property: withTag is set-union idempotent across boundary tag shapes", () => {
+  const nextInt = createNextInt(0x20_26_12_27);
+
+  assert.deepEqual(withTag({}, 5), [5]);
+  assert.deepEqual(withTag({ tags: "invalid" }, 5), [5]);
+  assert.deepEqual(withTag({ tags: [5, 5, 2, 2] }, 5), [5, 2]);
+
+  for (let index = 0; index < 200; index += 1) {
+    const length = nextInt(8);
+    const rawTags: unknown[] = [];
+
+    for (let position = 0; position < length; position += 1) {
+      rawTags.push(nextInt(5) === 0 ? "ignored" : nextInt(10));
+    }
+
+    const tagId = nextInt(12);
+    const once = withTag({ tags: rawTags }, tagId);
+    const twice = withTag({ tags: once }, tagId);
+    assert.deepEqual(twice, once);
+    assert.ok(once.includes(tagId));
+    assert.equal(new Set(once).size, once.length);
+
+    for (const value of rawTags) {
+      if (typeof value === "number") {
+        assert.ok(once.includes(value));
+      }
+    }
+  }
+});
+
+test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-invariant", () => {
+  const nextInt = createNextInt(0x12_27_20_26);
+
+  const randomCase = (input: string): string =>
+    [...input]
+      .map((char) =>
+        nextInt(2) === 0 ? char.toLowerCase() : char.toUpperCase(),
+      )
+      .join("");
+
+  const tokens = [
+    "yts",
+    "extto",
+    "1337x",
+    "torrent-indexer",
+    "nekobt",
+    "knaben",
+  ];
+
+  for (let index = 0; index < 200; index += 1) {
+    const token = `${tokens[nextInt(tokens.length)] ?? "yts"}-${index % 7}`;
+    const cardigannA = indexerIdentityKey({
+      definitionName: token,
+      flaresolverr: true,
+      implementation: "Cardigann",
+      name: token,
+      required: false,
+    });
+    const cardigannB = indexerIdentityKey({
+      definitionName: randomCase(token),
+      flaresolverr: false,
+      implementation: randomCase("Cardigann"),
+      name: "Other",
+      required: true,
+    });
+    assert.equal(cardigannB, cardigannA);
+    assert.equal(cardigannA, `cardigann:${token}`);
+
+    const port = 1000 + nextInt(50_000);
+    const slashes = "/".repeat(nextInt(6));
+    const pad = " ".repeat(nextInt(4));
+    const baseUrl = `http://127.0.0.1:${port}/torznab/${token}`;
+    const variedBaseUrl = randomCase(baseUrl);
+    const torznabA = indexerIdentityKey({
+      fields: { baseUrl },
+      flaresolverr: false,
+      implementation: "Torznab",
+      name: "BM",
+      required: true,
+    });
+    const torznabB = indexerIdentityKey({
+      fields: {
+        baseUrl: `${pad}${variedBaseUrl}${slashes}${pad}`,
+      },
+      flaresolverr: true,
+      implementation: randomCase("Torznab"),
+      name: "BM2",
+      required: false,
+    });
+    assert.equal(torznabB, torznabA);
+    assert.equal(torznabA, `torznab:${baseUrl}`);
+
+    const nativeA = indexerIdentityKey({
+      flaresolverr: true,
+      implementation: token,
+      name: token,
+      required: true,
+    });
+    const nativeB = indexerIdentityKey({
+      flaresolverr: false,
+      implementation: randomCase(token),
+      name: "Renamed",
+      required: false,
+    });
+    assert.equal(nativeB, nativeA);
+    assert.equal(nativeA, token);
+  }
 });

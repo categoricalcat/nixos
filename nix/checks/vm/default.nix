@@ -63,9 +63,10 @@
         );
 
         digarr-vm = pkgs.testers.runNixOSTest (
-          import ../../../modules/services/media/digarr-test.nix {
+          import ../../../modules/arr/digarr-test.nix {
             sopsNix = inputs.sops-nix;
             digarrPackage = config.packages.digarr;
+            digarrReconcilePackage = config.packages.digarr-reconcile;
           }
         );
 

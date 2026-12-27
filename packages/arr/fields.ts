@@ -213,10 +213,12 @@ export const rootFolderPayload = (
   if (apiVersion === "v3") return { path: targetPath };
   const qp =
     qualityProfiles.find(
-      (profile) =>
-        isRecord(profile) &&
-        (profile["name"] === "All-in-One" || profile["name"] === "Standard"),
-    ) ?? qualityProfiles[0];
+      (profile) => isRecord(profile) && profile["name"] === "All-in-One",
+    ) ??
+    qualityProfiles.find(
+      (profile) => isRecord(profile) && profile["name"] === "Standard",
+    ) ??
+    qualityProfiles[0];
   const mp =
     metadataProfiles.find(
       (profile) => isRecord(profile) && profile["name"] === "Standard",

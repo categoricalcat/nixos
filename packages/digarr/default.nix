@@ -39,7 +39,7 @@ let
       buildPhase = ''
         runHook preBuild
 
-        export BUN_INSTALL_CACHE_DIR=$(mktemp -d)/bun-cache
+        export BUN_INSTALL_CACHE_DIR="$(mktemp -d)/bun-cache"
         bun pm fetch --os='*' --cpu='*' --libc='*'
         find "$BUN_INSTALL_CACHE_DIR" -mindepth 2 -maxdepth 3 -type l -delete
         find "$BUN_INSTALL_CACHE_DIR" -mindepth 1 -maxdepth 2 -type d -empty -delete
@@ -79,15 +79,6 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-j/Ae1+hWTuNT3Gg0cdi4eE4CqMiNO03GPpQKKDIAzsE=";
   };
 
-  # Bind strictly to HOST (defaulting to loopback 127.0.0.1) instead of wildcard
-  # 0.0.0.0 so Digarr matches yifuwuqi's loopback-only local-ingress posture.
-  postPatch = ''
-    substituteInPlace src/index.ts \
-      --replace-fail \
-        'const server = serve({ fetch: app.fetch, port })' \
-        "const server = serve({ fetch: app.fetch, hostname: process.env.HOST || '127.0.0.1', port })"
-  '';
-
   nativeBuildInputs = [
     bun
     makeWrapper
@@ -95,6 +86,22 @@ stdenv.mkDerivation (finalAttrs: {
     writableTmpDirAsHomeHook
     zstd
   ];
+
+  # 1. Bind strictly to HOST (defaulting to loopback 127.0.0.1) instead of wildcard
+  #    0.0.0.0 so Digarr matches yifuwuqi's loopback-only local-ingress posture.
+  # 2. Send MediaBrowser Authorization instead of legacy X-Emby-Token for
+  #    jellyfin-playlist targets (Jellyfin 12.x rejects X-Emby-Token with 401;
+  #    src/core/clients/jellyfin.ts already uses MediaBrowser Token).
+  postPatch = ''
+    substituteInPlace src/index.ts \
+      --replace-fail \
+        'const server = serve({ fetch: app.fetch, port })' \
+        "const server = serve({ fetch: app.fetch, hostname: process.env.HOST || '127.0.0.1', port })"
+    substituteInPlace src/core/targets/jellyfin-family-playlist.ts \
+      --replace-fail \
+        "headers: { 'X-Emby-Token': apiKey }," \
+        'headers: type === "jellyfin-playlist" ? { Authorization: `MediaBrowser Token="''${apiKey}"` } : { "X-Emby-Token": apiKey },'
+  '';
 
   env = {
     NODE_ENV = "production";
@@ -122,6 +129,8 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postBuild
   '';
 
+  doInstallCheck = true;
+
   installPhase = ''
     runHook preInstall
 
@@ -142,7 +151,6 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postInstall
   '';
 
-  doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
     test -x "$out/bin/digarr"

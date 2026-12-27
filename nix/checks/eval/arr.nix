@@ -33,7 +33,24 @@ let
       soularrTpl = c.sops.templates."soularr.ini" or null;
       slskdContainer = c.virtualisation.oci-containers.containers.slskd or null;
       gluetunContainer = c.virtualisation.oci-containers.containers.gluetun or null;
+      bitmagnetContainer = c.virtualisation.oci-containers.containers.bitmagnet or null;
+      bitmagnetDbContainer = c.virtualisation.oci-containers.containers.bitmagnet-db or null;
       slskdSvc = c.systemd.services."podman-slskd" or null;
+      bitmagnetPruneSvc = c.systemd.services.bitmagnet-prune or null;
+      bitmagnetPruneTimer = c.systemd.timers.bitmagnet-prune or null;
+      recyclarrSvc = c.systemd.services.recyclarr or null;
+      recyclarrCfg = c.services.recyclarr.configuration or { };
+      recyclarrRadarr = recyclarrCfg.radarr.radarr-main or { };
+      recyclarrSonarr = recyclarrCfg.sonarr.sonarr-main or { };
+      recyclarrRadarrAio = lib.findFirst (p: (p.name or null) == "All-in-One") { } (
+        recyclarrRadarr.quality_profiles or [ ]
+      );
+      recyclarrSonarrAio = lib.findFirst (p: (p.name or null) == "All-in-One") { } (
+        recyclarrSonarr.quality_profiles or [ ]
+      );
+      recyclarrAfter = if recyclarrSvc != null then recyclarrSvc.after or [ ] else [ ];
+      recyclarrSc = if recyclarrSvc != null then recyclarrSvc.serviceConfig or { } else { };
+      recyclarrPreStart = if recyclarrSvc != null then recyclarrSvc.preStart or "" else "";
       slskdLines = if slskdTpl != null then lines slskdTpl.content else [ ];
       soularrLines = if soularrTpl != null then lines soularrTpl.content else [ ];
       rules = c.systemd.tmpfiles.rules;
@@ -46,6 +63,11 @@ let
       gluetunEnv = if gluetunContainer != null then gluetunContainer.environment or { } else { };
       gluetunVols = if gluetunContainer != null then gluetunContainer.volumes or [ ] else [ ];
       gluetunPorts = if gluetunContainer != null then gluetunContainer.ports or [ ] else [ ];
+      bmEnv = if bitmagnetContainer != null then bitmagnetContainer.environment or { } else { };
+      bmOpts = if bitmagnetContainer != null then bitmagnetContainer.extraOptions or [ ] else [ ];
+      bmDbOpts = if bitmagnetDbContainer != null then bitmagnetDbContainer.extraOptions or [ ] else [ ];
+      bmPort = toString c.yi.services.arr.services.bitmagnet.port;
+      bmInternalPort = toString c.yi.services.arr.services.bitmagnet.internalPort;
     in
     contractIssues "arr-soulseek" host (
       lib.optional (slskdTpl == null) "missing sops.templates.\"slskd.yml\""
@@ -105,6 +127,82 @@ let
         !(lib.any (lib.hasSuffix ":/gluetun/auth/config.toml:ro") gluetunVols)
       ) "gluetun missing read-only /gluetun/auth/config.toml mount"
       ++ lib.optional (lib.any (lib.hasInfix ":8000") gluetunPorts) "gluetun must not publish control server port 8000 to the host"
+      ++ lib.optional (bitmagnetContainer == null) "missing bitmagnet OCI container"
+      ++ lib.optional (bitmagnetDbContainer == null) "missing bitmagnet-db OCI container"
+      ++ lib.optional (
+        !lib.elem "--network=container:${c.yi.services.arr.services.gluetun.network.name}" bmOpts
+      ) "bitmagnet must share gluetun's VPN network namespace"
+      ++ lib.optional (
+        !lib.elem "127.0.0.1:${bmPort}:${bmInternalPort}" gluetunPorts
+      ) "gluetun must publish bitmagnet strictly on 127.0.0.1:${bmPort}:${bmInternalPort}"
+      ++ lib.optional (
+        (bmEnv.POSTGRES_SSL_MODE or null) != "disable"
+      ) "bitmagnet must set POSTGRES_SSL_MODE=disable for Unix-socket Postgres"
+      ++ lib.optional (
+        (bmEnv.HTTP_SERVER_OPTIONS or null) != "torznab"
+      ) "bitmagnet must restrict HTTP_SERVER_OPTIONS to torznab"
+      ++ lib.optional (
+        (bmEnv.TMDB_ENABLED or null) != "false"
+      ) "bitmagnet must disable TMDB_ENABLED (no shared key/external account)"
+      ++ lib.optional (
+        (bmEnv.CLASSIFIER_DELETE_XXX or null) != "true"
+      ) "bitmagnet must set CLASSIFIER_DELETE_XXX=true"
+      ++ lib.optional (
+        !lib.elem "--network=none" bmDbOpts
+      ) "bitmagnet-db must be air-gapped with --network=none"
+      ++ lib.optional (
+        bitmagnetPruneSvc == null || bitmagnetPruneTimer == null
+      ) "bitmagnet-prune service and timer must enforce the DB size cap"
+      ++
+        lib.optional
+          ((recyclarrSc.StateDirectoryMode or null) != "0700" || (recyclarrSc.UMask or null) != "0077")
+          "recyclarr.service must set StateDirectoryMode=0700 and UMask=0077 to keep config.yml API keys private"
+      ++ lib.optional (
+        !lib.hasInfix "chmod 0600 /var/lib/recyclarr/config.yml" recyclarrPreStart
+      ) "recyclarr.service preStart must enforce 0600 on /var/lib/recyclarr/config.yml"
+      ++ lib.optional (
+        !(
+          lib.elem "radarr.service" recyclarrAfter
+          && lib.elem "sonarr.service" recyclarrAfter
+          && lib.elem "sops-install-secrets.service" recyclarrAfter
+        )
+      ) "recyclarr.service must order after radarr, sonarr, and sops-install-secrets"
+      ++ lib.optional (
+        !(recyclarrRadarr.delete_old_custom_formats or false)
+        || !(recyclarrSonarr.delete_old_custom_formats or false)
+      ) "recyclarr must enable delete_old_custom_formats on radarr and sonarr"
+      ++
+        lib.optional
+          (
+            (recyclarrRadarr.media_management.propers_and_repacks or null) != "do_not_prefer"
+            || (recyclarrSonarr.media_management.propers_and_repacks or null) != "do_not_prefer"
+          )
+          "recyclarr must set media_management.propers_and_repacks=do_not_prefer for TRaSH Repack/Proper CFs"
+      ++ lib.optional (
+        (recyclarrRadarr.media_naming.folder or null) != "jellyfin-tmdb"
+        || (recyclarrSonarr.media_naming.series or null) != "jellyfin-tvdb"
+      ) "recyclarr must configure TRaSH Jellyfin media_naming for radarr and sonarr"
+      ++ lib.optional (
+        (recyclarrRadarrAio.trash_id or null) == null
+        || (recyclarrRadarrAio.upgrade.until_score or 0) < 10000
+      ) "recyclarr radarr All-in-One must be TRaSH guide-backed with until_score>=10000"
+      ++ lib.optional (
+        !lib.hasInfix ''.language = "Any"'' recyclarrPreStart
+      ) "recyclarr.service preStart must override the Radarr guide profiles with language=Any"
+      ++ lib.optional (
+        !lib.all (lib.elem "podman-bitmagnet.service") [
+          c.systemd.services.arr-reconcile.after
+          c.systemd.services.arr-reconcile.wants
+        ]
+      ) "arr-reconcile.service must order after and want podman-bitmagnet.service"
+      ++
+        lib.optional
+          (
+            (recyclarrSonarrAio.trash_id or null) == null
+            || (recyclarrSonarrAio.upgrade.until_score or 0) < 10000
+            || !lib.elem "74aff4168620ed49dcc67e92b2c2a5b4" (recyclarrSonarr.custom_format_groups.skip or [ ])
+          )
+          "recyclarr sonarr All-in-One must be TRaSH guide-backed with until_score>=10000 and skip Language: Not Original"
     );
   checkDigarrHost =
     host:
@@ -112,6 +210,9 @@ let
       c = self.nixosConfigurations.${host}.config;
       h = addresses.hosts.${host};
       svc = c.systemd.services.digarr or null;
+      reconcileSvc = c.systemd.services.digarr-reconcile or null;
+      reconcileCreds =
+        if reconcileSvc != null then reconcileSvc.serviceConfig.LoadCredential or [ ] else [ ];
       env = if svc != null then svc.environment or { } else { };
       tpl = c.sops.templates."digarr.env" or null;
       vhost = c.services.nginx.virtualHosts.${h.services.digarr.domain} or null;
@@ -119,6 +220,23 @@ let
     in
     contractIssues "arr-digarr" host (
       lib.optional (svc == null) "missing systemd.services.digarr"
+      ++ lib.optional (reconcileSvc == null) "missing systemd.services.digarr-reconcile"
+      ++ lib.optional (
+        reconcileSvc != null && (reconcileSvc.serviceConfig.IPAddressAllow or null) != "localhost"
+      ) "digarr-reconcile must restrict egress to localhost"
+      ++
+        lib.concatMap
+          (
+            cred:
+            lib.optional (
+              !(lib.any (lib.hasPrefix "${cred}:") reconcileCreds)
+            ) "digarr-reconcile missing LoadCredential ${cred}"
+          )
+          [
+            "lidarr_api_key"
+            "jellyfin_api_key"
+            "slskd_api_key"
+          ]
       ++ lib.optional (tpl == null) "missing sops.templates.\"digarr.env\""
       ++ lib.optional (
         tpl != null && !(lib.elem "digarr.service" (tpl.restartUnits or [ ]))
@@ -145,7 +263,9 @@ let
       ++ lib.optional (
         (env.AI_PROVIDER or null) != "openai-compatible"
         || (env.AI_BASE_URL or null) != "http://127.0.0.1:${toString h.services.llama-cpp.port}/v1"
-      ) "digarr must default AI to local llama-cpp loopback endpoint"
+        || (env.AI_MODEL or null) == null
+        || (env.DIGARR_AI_TIMEOUT_SECONDS or null) != "180"
+      ) "digarr must default AI to a local llama-cpp model on loopback with 180s timeout"
       ++ lib.optional (
         !lib.hasInfix "proxy_set_header X-Forwarded-User $http_remote_user;" locCfg
       ) "local ingress vhost must forward Remote-User as X-Forwarded-User to digarr"

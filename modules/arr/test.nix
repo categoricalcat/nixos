@@ -25,6 +25,8 @@ let
     gluetunInternal = 8888;
     slskd = 24530;
     slskdListen = 2234;
+    bitmagnet = 24333;
+    bitmagnetInternal = 3333;
   };
 in
 {
@@ -59,8 +61,60 @@ in
             "count": 1,
         }
 
+        TORZNAB_CAPS = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <caps>
+          <server title="bitmagnet"/>
+          <limits max="100" default="100"/>
+          <searching>
+            <search available="yes" supportedParams="q"/>
+            <tv-search available="yes" supportedParams="q,imdbid,tmdbid,season,ep"/>
+            <movie-search available="yes" supportedParams="q,imdbid,tmdbid"/>
+            <music-search available="yes" supportedParams="q"/>
+            <book-search available="yes" supportedParams="q"/>
+          </searching>
+          <categories>
+            <category id="2000" name="Movies"/>
+            <category id="3000" name="Audio"/>
+            <category id="5000" name="TV"/>
+            <category id="7000" name="Books"/>
+          </categories>
+        </caps>"""
+
+        TORZNAB_RSS = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+          <channel>
+            <title>bitmagnet</title>
+            <item>
+              <title>Matrix (1999) 1080p BluRay</title>
+              <guid>8cc4fdc2c777d1464d9043397309f45859b9297b</guid>
+              <pubDate>Fri, 02 Sep 2016 06:28:49 +0000</pubDate>
+              <size>2179695902</size>
+              <enclosure url="magnet:?xt=urn:btih:8cc4fdc2c777d1464d9043397309f45859b9297b" length="2179695902" type="application/x-bittorrent"/>
+              <torznab:attr name="category" value="2000"/>
+              <torznab:attr name="seeders" value="5"/>
+              <torznab:attr name="peers" value="6"/>
+              <torznab:attr name="infohash" value="8cc4fdc2c777d1464d9043397309f45859b9297b"/>
+            </item>
+          </channel>
+        </rss>"""
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path == "/torznab" or self.path.startswith("/torznab?"):
+                    query = self.path[len("/torznab"):]
+                    self.send_response(301)
+                    self.send_header("Location", "/torznab/" + query)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path.startswith("/torznab/"):
+                    body = TORZNAB_CAPS if "t=caps" in self.path else TORZNAB_RSS
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/xml; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 body = json.dumps(RESULT if self.path.startswith("/indexers/") else {"status": "ok"}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -82,7 +136,7 @@ in
             def log_message(self, *args):
                 pass
 
-        for port in (${toString ports.torrentIndexer}, ${toString ports.flaresolverr}):
+        for port in (${toString ports.torrentIndexer}, ${toString ports.flaresolverr}, ${toString ports.bitmagnet}):
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -143,6 +197,10 @@ in
             port = ports.slskd;
             listenPort = ports.slskdListen;
           };
+          bitmagnet = {
+            port = ports.bitmagnet;
+            internalPort = ports.bitmagnetInternal;
+          };
         };
       };
 
@@ -173,6 +231,7 @@ in
         timers = {
           "restart-gluetun".enable = lib.mkForce false;
           soularr.enable = lib.mkForce false;
+          bitmagnet-prune.enable = lib.mkForce false;
         };
         services = {
           "podman-gluetun".enable = lib.mkForce false;
@@ -180,6 +239,9 @@ in
           "podman-flaresolverr".enable = lib.mkForce false;
           "podman-torrent-indexer".enable = lib.mkForce false;
           "podman-slskd".enable = lib.mkForce false;
+          "podman-bitmagnet".enable = lib.mkForce false;
+          "podman-bitmagnet-db".enable = lib.mkForce false;
+          bitmagnet-prune.enable = lib.mkForce false;
           soularr.enable = lib.mkForce false;
           "restart-gluetun".enable = lib.mkForce false;
           seerr.enable = lib.mkForce false;
@@ -328,6 +390,15 @@ in
 
         indexers = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
         by_name = {i["name"]: i for i in indexers}
+        bm = by_name["BitMagnet"]
+        assert bm["implementation"] == "Torznab"
+        assert bm["appProfileId"] > 0 and bm["enable"] is True
+        assert flare_tag_id not in bm["tags"]
+        bm_base = next((f.get("value") for f in bm["fields"] if f["name"] == "baseUrl"), None)
+        assert bm_base == "http://127.0.0.1:${toString ports.bitmagnet}/torznab", bm
+        # Exercise Prowlarr's real Torznab caps/search test against the BitMagnet stub.
+        api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/test", KEYS["prowlarr"], "POST", bm)
+
         ti = by_name["Torrent-Indexer BR"]
         assert ti["implementation"] == "Cardigann"
         assert ti["definitionName"] == "torrent-indexer"
@@ -346,7 +417,7 @@ in
             entry = by_name[native]
             assert entry["implementation"] == native
             assert entry["appProfileId"] > 0 and entry["enable"] is True
-            assert flare_tag_id not in entry["tags"]
+            assert flare_tag_id in entry["tags"], f"{native} missing flaresolverr tag: {entry}"
 
         apps = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/applications", KEYS["prowlarr"])
         assert {a["implementation"].lower() for a in apps} == {"radarr", "sonarr", "lidarr", "readarr"}
@@ -389,13 +460,41 @@ in
         assert fixed_mm["deleteEmptyFolders"] is True
         assert fixed_mm["autoUnmonitorPreviouslyDownloadedMovies"] is True
 
-        # Verify Lidarr album-folder naming converged and recovers from drift.
+        # Verify Lidarr album-folder naming, metadata profile, and All-in-One quality profile converge and recover from drift.
+        lidarr_mps = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/metadataprofile", KEYS["lidarr"])
+        lidarr_std_mp = next(p for p in lidarr_mps if p["name"] == "Standard")
+        prim_allowed = {e["albumType"]["name"] for e in lidarr_std_mp["primaryAlbumTypes"] if e["allowed"]}
+        sec_allowed = {e["albumType"]["name"] for e in lidarr_std_mp["secondaryAlbumTypes"] if e["allowed"]}
+        stat_allowed = {e["releaseStatus"]["name"] for e in lidarr_std_mp["releaseStatuses"] if e["allowed"]}
+        assert prim_allowed == {"Album", "EP"}, f"unexpected Lidarr primaryAlbumTypes: {prim_allowed}"
+        assert sec_allowed == {"Studio", "Live", "Compilation", "Soundtrack", "Remix", "Demo", "Mixtape/Street"}, f"unexpected Lidarr secondaryAlbumTypes: {sec_allowed}"
+        assert stat_allowed == {"Official"}, f"unexpected Lidarr releaseStatuses: {stat_allowed}"
+
+        lidarr_qps = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/qualityprofile", KEYS["lidarr"])
+        lidarr_aio = next(p for p in lidarr_qps if p["name"] == "All-in-One")
+        assert lidarr_aio["upgradeAllowed"] is True
+        lidarr_rfs = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/rootFolder", KEYS["lidarr"])
+        assert lidarr_rfs[0]["defaultQualityProfileId"] == lidarr_aio["id"]
+        assert lidarr_rfs[0]["defaultMetadataProfileId"] == lidarr_std_mp["id"]
+
         naming = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/config/naming", KEYS["lidarr"])
         assert naming["renameTracks"] is True, f"Lidarr renameTracks not enabled: {naming}"
         assert naming["replaceIllegalCharacters"] is True
         assert "{Album Title} ({Release Year})/" in naming["standardTrackFormat"]
         assert "{Album Title} ({Release Year})/{Medium Format} {medium:00}/" in naming["multiDiscTrackFormat"]
         assert naming["artistFolderFormat"] == "{Artist Name}"
+
+        dirty_lidarr_mp = dict(lidarr_std_mp)
+        dirty_lidarr_mp["primaryAlbumTypes"] = [
+            dict(e, allowed=(e["albumType"]["name"] == "Album"))
+            for e in lidarr_std_mp["primaryAlbumTypes"]
+        ]
+        api(
+            f"http://127.0.0.1:${toString ports.lidarr}/api/v1/metadataprofile/{dirty_lidarr_mp['id']}",
+            KEYS["lidarr"],
+            "PUT",
+            dirty_lidarr_mp,
+        )
 
         dirty_naming = dict(naming)
         dirty_naming["renameTracks"] = False
@@ -406,10 +505,49 @@ in
             "PUT",
             dirty_naming,
         )
+
+        # Verify Readarr metadata profile, quality profiles, and book naming converge and recover from drift.
+        readarr_mps = api("http://127.0.0.1:${toString ports.readarr}/api/v1/metadataprofile", KEYS["readarr"])
+        readarr_std_mp = next(p for p in readarr_mps if p["name"] == "Standard")
+        assert readarr_std_mp["allowedLanguages"] == "eng, por, null", readarr_std_mp
+        assert readarr_std_mp["minPopularity"] == 10, readarr_std_mp
+
+        readarr_qps = api("http://127.0.0.1:${toString ports.readarr}/api/v1/qualityprofile", KEYS["readarr"])
+        readarr_ebook = next(p for p in readarr_qps if p["name"] == "eBook")
+        readarr_spoken = next(p for p in readarr_qps if p["name"] == "Spoken")
+        assert readarr_ebook["upgradeAllowed"] is True
+        assert readarr_spoken["upgradeAllowed"] is True
+        ebook_allowed = {i["quality"]["name"] for i in readarr_ebook["items"] if i["allowed"]}
+        assert ebook_allowed == {"EPUB", "AZW3", "MOBI", "PDF"}, ebook_allowed
+
+        readarr_naming = api("http://127.0.0.1:${toString ports.readarr}/api/v1/config/naming", KEYS["readarr"])
+        assert readarr_naming["renameBooks"] is True, readarr_naming
+        assert readarr_naming["replaceIllegalCharacters"] is True
+        assert "{Book Title} ({Release Year})/" in readarr_naming["standardBookFormat"]
+
+        dirty_readarr_mp = dict(readarr_std_mp, allowedLanguages="eng", minPopularity=350)
+        api(
+            f"http://127.0.0.1:${toString ports.readarr}/api/v1/metadataprofile/{dirty_readarr_mp['id']}",
+            KEYS["readarr"],
+            "PUT",
+            dirty_readarr_mp,
+        )
+
         arr.succeed("systemctl restart arr-reconcile.service")
         fixed_naming = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/config/naming", KEYS["lidarr"])
         assert fixed_naming["renameTracks"] is True
         assert "{Album Title} ({Release Year})/" in fixed_naming["standardTrackFormat"]
+        fixed_lidarr_mp = next(
+            p for p in api("http://127.0.0.1:${toString ports.lidarr}/api/v1/metadataprofile", KEYS["lidarr"])
+            if p["name"] == "Standard"
+        )
+        assert {e["albumType"]["name"] for e in fixed_lidarr_mp["primaryAlbumTypes"] if e["allowed"]} == {"Album", "EP"}
+        fixed_readarr_mp = next(
+            p for p in api("http://127.0.0.1:${toString ports.readarr}/api/v1/metadataprofile", KEYS["readarr"])
+            if p["name"] == "Standard"
+        )
+        assert fixed_readarr_mp["allowedLanguages"] == "eng, por, null"
+        assert fixed_readarr_mp["minPopularity"] == 10
 
     with subtest("slskd/soularr rendered templates and tmpfiles directories are provisioned"):
         arr.succeed("test -d /persist/media/downloads/soulseek/.incomplete")
@@ -439,11 +577,25 @@ in
                 if f["name"] == "baseUrl":
                     f["value"] = "http://127.0.0.1:${toString ports.torrentIndexer}"
             call(f"{pbase}/indexer?forceSave=true", pkey, "POST", torznab)
+
+            # Seed one removed definition (eztv) and one UI-managed indexer (limetorrents)
+            # to prove pruning removes only declared removals and preserves user indexers.
+            schemas = call(f"{pbase}/indexer/schema", pkey)
+            for def_name, label in (("eztv", "EZTV-stale"), ("limetorrents", "LimeTorrents-UI")):
+                schema = next((s for s in schemas if (s.get("definitionName") or "").lower() == def_name), None)
+                if schema is not None:
+                    schema["name"] = label
+                    schema["enable"] = False
+                    schema["appProfileId"] = ti["appProfileId"]
+                    call(f"{pbase}/indexer?forceSave=true", pkey, "POST", schema)
         """)
         arr.succeed(f"python3 -c {shlex.quote(dirty_prowlarr)}")
 
         arr.succeed("systemctl restart arr-reconcile.service")
         indexers2 = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
+        assert not any((i.get("definitionName") or "").lower() == "eztv" for i in indexers2), indexers2
+        if any((s.get("definitionName") or "").lower() == "limetorrents" for s in api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/schema", KEYS["prowlarr"])):
+            assert any(i["name"] == "LimeTorrents-UI" for i in indexers2), indexers2
         ti2 = next(i for i in indexers2 if i["name"] == "Torrent-Indexer BR")
         assert ti2["implementation"] == "Cardigann" and ti2["enable"] is True
         expected_base = f"http://127.0.0.1:${toString ports.prowlarr}/{ti2['id']}/"
@@ -482,6 +634,8 @@ in
 
         arr.succeed("systemctl restart arr-reconcile.service")
         inv_id = arr.succeed("systemctl show -p InvocationID --value arr-reconcile.service").strip()
+        # The unit can exit before journald has stored its last lines.
+        arr.succeed("journalctl --sync")
         out = arr.succeed(f"journalctl _SYSTEMD_INVOCATION_ID={shlex.quote(inv_id)} --no-pager")
         assert f"{stale_url} -> {expected_base}" in out, f"expected normalization log, got:\n{out}"
         assert "prowlarr_changed=False" in out, f"expected idempotent Prowlarr run, got:\n{out}"
@@ -489,6 +643,13 @@ in
         fixed = find_radarr_prowlarr_indexer()
         assert fixed is not None, f"normalized Radarr indexer missing for {expected_base}"
         assert fixed["enableRss"] is True
+
+        # Converged restart must report zero Prowlarr changes and zero app updates.
+        arr.succeed("systemctl restart arr-reconcile.service")
+        inv_id2 = arr.succeed("systemctl show -p InvocationID --value arr-reconcile.service").strip()
+        arr.succeed("journalctl --sync")
+        out2 = arr.succeed(f"journalctl _SYSTEMD_INVOCATION_ID={shlex.quote(inv_id2)} --no-pager")
+        assert "prowlarr_changed=False, app_updates=0" in out2, f"expected zero updates on converged run, got:\n{out2}"
 
     with subtest("Bazarr connects to Radarr and Sonarr via declarative Dynaconf settings"):
         arr.wait_until_succeeds(

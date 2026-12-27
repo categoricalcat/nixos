@@ -118,7 +118,7 @@ in
       ];
       cloudflaredCidr = "10.89.0.0/24";
       # Fixed so the VPN bridge stays deterministic: gluetun owns the network
-      # namespace that qBittorrent, slskd, flaresolverr and torrent-indexer share.
+      # namespace that qBittorrent, slskd, flaresolverr, torrent-indexer, and bitmagnet share.
       gluetunCidr = "172.19.0.0/24";
       applicationSourceSubnets = [
         defaultContainerSubnet
@@ -349,6 +349,12 @@ in
         gluetun = {
           port = 8889;
           internalPort = 8888;
+        };
+        # BitMagnet local DHT Torznab indexer. No domain and no group on purpose:
+        # exposes only Torznab on loopback for Prowlarr (never a web UI).
+        bitmagnet = {
+          port = 24333;
+          internalPort = 3333;
         };
         qbittorrent = {
           name = "qBittorrent";

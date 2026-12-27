@@ -26,9 +26,12 @@ export default tseslint.config(
     },
   },
   {
-    // null is load-bearing: JSON-RPC encodes it on the wire, and DOM APIs
-    // (querySelector, getElementById) return it.
     rules: {
+      // Conflicts with perfectionist/sort-classes (public before private),
+      // which treefmt auto-fixes.
+      "unicorn/consistent-class-member-order": "off",
+      // null is load-bearing: JSON-RPC encodes it on the wire, and DOM APIs
+      // (querySelector, getElementById) return it.
       "unicorn/no-null": "off",
     },
   },

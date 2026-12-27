@@ -92,7 +92,7 @@ ______________________________________________________________________
 │                    yifuwuqi Data Storage                    │
 ├──────────────────────────────┬──────────────────────────────┤
 │ PostgreSQL 18 (Socket / VPN) │ databases: forgejo, grafana, │
-│                              │ authelia                     │
+│                              │ authelia, digarr             │
 ├──────────────────────────────┼──────────────────────────────┤
 │ Valkey (Redis fork)          │ DB 1: SearXNG rate limiter   │
 ├──────────────────────────────┼──────────────────────────────┤
@@ -106,7 +106,7 @@ ______________________________________________________________________
 ### 3.1 PostgreSQL 18 Server
 
 - High-performance database server (`services.postgresql`) bound to unix socket and local/VPN networks.
-- Databases provisioned: `forgejo`, `grafana`, `authelia` (via `postgresql.nix`). Superuser `yi` provisioned with full ownership.
+- Databases provisioned: `forgejo`, `grafana`, `authelia`, `digarr` (via `postgresql.nix`). Superuser `yi` provisioned with full ownership.
 
 ### 3.2 Valkey In-Memory Key-Value Store
 
@@ -175,14 +175,16 @@ Running in a secure hybrid arrangement: network-isolated containers share a Prot
 
 - **VPN Network Namespace (Gluetun)**: OCI container running ProtonVPN WireGuard tunnel.
   - **qBittorrent**: Web UI on port `8080` inside Gluetun namespace, published on the host as `24080`.
-  - **Slskd & Soularr**: Soulseek daemon (web `24530` inside the namespace and on the host) and automated downloader inside Gluetun namespace.
+  - **Slskd**: Soulseek daemon (web `24530` inside the namespace and on the host).
   - **FlareSolverr**: listens on `8191` inside Gluetun, published on the host as `24191`.
   - **Torrent-Indexer**: `24181` inside Gluetun and on the host.
+  - **BitMagnet**: local DHT crawler (`3333` inside Gluetun, published loopback-only as `24333`; `HTTP_SERVER_OPTIONS=torznab`, `TMDB_ENABLED=false`, `CLASSIFIER_DELETE_XXX=true`) backed by an air-gapped (`--network=none`) `bitmagnet-db` PostgreSQL 18 sidecar over `/run/bitmagnet-pg` with daily `bitmagnet-prune.timer` (3 GiB cap).
 - **Native Host Media Daemons**:
   - Radarr (port 24878), Sonarr (port 24989), Lidarr (port 24686), Readarr (port 24787), Bazarr (port 24767), Prowlarr (port 24696).
+  - Soularr (`soularr.timer`, every 5m): polls Lidarr and host-published `slskd` over `127.0.0.1` for Soulseek music downloads.
   - Jellyfin Media Server (`127.0.0.1:24096`, declarative `network.xml` + `jellyfin-reconcile.service` with Radeon 680M VA-API / Vulkan `libplacebo` BT.2390 tone-mapping and loopback `/metrics`), Jellyseerr / Seerr (port 24055).
   - Pinepods podcast catcher (port 24085, `pinepods.aset.love`): subscribes to external RSS feeds and downloads episodes to `/persist/media/podcasts`. Nothing is published.
-  - Digarr music discovery (`127.0.0.1:24086`, `digarr.aset.love`): native Bun service backed by PostgreSQL 18 (`/run/postgresql` peer auth, daily `postgresqlBackup`), Authelia SSO (`X-Forwarded-User`), loopback Lidarr + local `llama-cpp` (`qwen3.5-9b`), and `DIGARR_MEDIA_SERVER_ALLOW_LOCAL=true` for Jellyfin and `slskd`.
+  - Digarr music discovery (`127.0.0.1:24086`, `digarr.aset.love`): native Bun service backed by PostgreSQL 18 (`/run/postgresql` peer auth, daily `postgresqlBackup`), Authelia SSO (`X-Forwarded-User`), and `digarr-reconcile.service` converging loopback Lidarr, local `llama-cpp` (`qwen3.5-9b`, 180s timeout), Jellyfin (`yi` + `Music` library + playlist target), and linked `slskd` (`/persist/media/downloads/soulseek`).
   - Recyclarr declarative quality profile sync.
 
 ______________________________________________________________________

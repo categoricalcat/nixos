@@ -62,8 +62,8 @@ stdenv.mkDerivation {
     runHook preInstall
     install -Dm644 -t $out/lib/arr \
       app.ts credentials.ts fields.ts guards.ts media-audit.ts media-graph.ts \
-      media-io.ts media-rm.ts package.json prowlarr.ts reconcile.ts \
-      seerr-overlay.ts servarr.ts
+      media-io.ts media-rm.ts package.json profiles.ts prowlarr.ts reconcile.ts \
+      seerr-overlay.ts servarr.ts targets.ts
     makeWrapper ${lib.getExe nodejs_26} $out/bin/arr-reconcile \
       --add-flags "$out/lib/arr/reconcile.ts"
     makeWrapper ${lib.getExe nodejs_26} $out/bin/seerr-settings-overlay \

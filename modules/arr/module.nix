@@ -20,6 +20,7 @@ in
     ./seerr.nix
     ./vpn.nix
     ./slskd.nix
+    ./bitmagnet.nix
   ];
 
   options.yi.services.arr = {
@@ -205,6 +206,46 @@ in
           type = lib.types.ints.positive;
           default = 300;
           description = "Soularr polling interval in seconds.";
+        };
+      };
+
+      bitmagnet = {
+        port = mkPort 3333 "BitMagnet Torznab host-published loopback port.";
+        internalPort = mkPort 3333 "BitMagnet HTTP server in-namespace listen port.";
+        uid = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 348;
+          description = "BitMagnet system user UID.";
+        };
+        gid = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 348;
+          description = "BitMagnet system group GID shared with bitmagnet-db socket.";
+        };
+        dbUid = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 349;
+          description = "BitMagnet isolated PostgreSQL sidecar user UID.";
+        };
+        dbImage = lib.mkOption {
+          type = lib.types.str;
+          default = sources.oci.pinepods-postgres;
+          description = "Pinned PostgreSQL OCI container image for bitmagnet-db.";
+        };
+        maxDbBytes = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 3 * 1024 * 1024 * 1024;
+          description = "Hard PostgreSQL size ceiling in bytes enforced daily by bitmagnet-prune.";
+        };
+        pruneCalendar = lib.mkOption {
+          type = lib.types.str;
+          default = "*-*-* 04:30:00";
+          description = "Systemd OnCalendar schedule for bitmagnet-prune.timer.";
+        };
+        pruneTimerConfig = lib.mkOption {
+          type = lib.types.attrsOf lib.types.anything;
+          default = { };
+          description = "Extra systemd timerConfig attributes for bitmagnet-prune.timer.";
         };
       };
     };

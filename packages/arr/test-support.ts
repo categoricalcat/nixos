@@ -7,13 +7,13 @@
 // Evidence label: the package is type-checked (tsc --noEmit at build),
 // example-tested and seeded-property-tested by *.test.ts (node --test at
 // check), wrapper-link-checked at installCheck, and integration-tested
-// against real Servarr daemons in packages/arr/test.nix (arr-vm). Not
+// against real Servarr daemons in modules/arr/test.nix (arr-vm). Not
 // formally verified.
 
 import { mock } from "node:test";
 
-import type { Targets } from "./reconcile.ts";
 import type { OverlayTargets } from "./seerr-overlay.ts";
+import type { Targets } from "./targets.ts";
 
 import { isApiKeyField } from "./fields.ts";
 import { isRecord } from "./guards.ts";
@@ -30,6 +30,22 @@ export const testTargets = {
         copyUsingHardlinks: true,
         deleteEmptyFolders: true,
       },
+      metadataProfiles: [
+        {
+          name: "Standard",
+          primaryAlbumTypes: ["Album", "EP"],
+          releaseStatuses: ["Official"],
+          secondaryAlbumTypes: [
+            "Studio",
+            "Live",
+            "Compilation",
+            "Soundtrack",
+            "Remix",
+            "Demo",
+            "Mixtape/Street",
+          ],
+        },
+      ],
       naming: {
         artistFolderFormat: "{Artist Name}",
         multiDiscTrackFormat:
@@ -39,6 +55,23 @@ export const testTargets = {
         standardTrackFormat:
           "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
       },
+      qualityProfiles: [
+        {
+          allowed: [
+            "FLAC 24bit",
+            "ALAC 24bit",
+            "FLAC",
+            "ALAC",
+            "MP3-320",
+            "MP3-VBR-V0",
+            "AAC-320",
+            "AAC-VBR",
+          ],
+          cutoff: "FLAC",
+          name: "All-in-One",
+          upgradeAllowed: true,
+        },
+      ],
       rootFolder: "/persist/media/music",
       url: "http://10.42.0.2:24686",
     },
@@ -63,6 +96,40 @@ export const testTargets = {
         copyUsingHardlinks: true,
         deleteEmptyFolders: true,
       },
+      metadataProfiles: [
+        {
+          allowedLanguages: "eng, por, null",
+          ignored: [],
+          minPages: 0,
+          minPopularity: 10,
+          name: "Standard",
+          skipMissingDate: true,
+          skipMissingIsbn: false,
+          skipPartsAndSets: true,
+          skipSeriesSecondary: false,
+        },
+      ],
+      naming: {
+        authorFolderFormat: "{Author Name}",
+        renameBooks: true,
+        replaceIllegalCharacters: true,
+        standardBookFormat:
+          "{Book Title} ({Release Year})/{Author Name} - {Book Title}{ (PartNumber)}",
+      },
+      qualityProfiles: [
+        {
+          allowed: ["EPUB", "AZW3", "MOBI", "PDF"],
+          cutoff: "EPUB",
+          name: "eBook",
+          upgradeAllowed: true,
+        },
+        {
+          allowed: ["FLAC", "M4B", "MP3"],
+          cutoff: "M4B",
+          name: "Spoken",
+          upgradeAllowed: true,
+        },
+      ],
       rootFolder: "/persist/media/books",
       url: "http://127.0.0.1:24787",
     },
@@ -83,6 +150,17 @@ export const testTargets = {
   prowlarrDomain: "prowlarr.example.invalid",
   prowlarrIndexers: [
     {
+      fields: {
+        apiPath: "/api",
+        baseUrl: "http://127.0.0.1:24333/torznab",
+      },
+      flaresolverr: false,
+      implementation: "Torznab",
+      name: "BitMagnet",
+      required: true,
+      schemaName: "Generic Torznab",
+    },
+    {
       definitionName: "torrent-indexer",
       flaresolverr: false,
       implementation: "Cardigann",
@@ -97,7 +175,7 @@ export const testTargets = {
       required: true,
     },
     {
-      flaresolverr: false,
+      flaresolverr: true,
       implementation: "Knaben",
       name: "Knaben",
       required: true,
@@ -111,7 +189,7 @@ export const testTargets = {
     },
     {
       definitionName: "yts",
-      flaresolverr: false,
+      flaresolverr: true,
       implementation: "Cardigann",
       name: "YTS",
       required: false,
@@ -124,6 +202,7 @@ export const testTargets = {
     urlBase: "",
     useSsl: false,
   },
+  removedProwlarrIndexers: ["eztv", "eztvl", "ebookbay", "filemood"],
 } satisfies Targets;
 
 export const seerrTestTargets: OverlayTargets = {

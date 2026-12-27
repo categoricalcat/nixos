@@ -15,6 +15,7 @@ let
     prowlarr
     flaresolverr
     qbittorrent
+    bitmagnet
     radarr
     sonarr
     readarr
@@ -28,6 +29,9 @@ let
     "lidarr"
     "readarr"
   ];
+
+  # Prowlarr validates the BitMagnet indexer against its live Torznab endpoint.
+  reconcileUnits = map (name: "${name}.service") (secretNames ++ [ "podman-bitmagnet" ]);
 
   # Single source of truth for *arr app endpoints and root folders shared by
   # arr-reconcile and the host-bound media-audit / media-rm CLI wrappers.
@@ -73,6 +77,53 @@ let
       mediaManagement = commonMediaManagement // {
         autoUnmonitorPreviouslyDownloadedBooks = true;
       };
+      # Include Portuguese alongside English and drop default 350 popularity
+      # floor that hides non-mainstream and pt-BR authors.
+      metadataProfiles = [
+        {
+          name = "Standard";
+          minPopularity = 10;
+          skipMissingDate = true;
+          skipMissingIsbn = false;
+          skipPartsAndSets = true;
+          skipSeriesSecondary = false;
+          allowedLanguages = "eng, por, null";
+          minPages = 0;
+          ignored = [ ];
+        }
+      ];
+      # Upgrade eBooks up to EPUB (and audiobooks up to M4B/FLAC) while keeping
+      # text and spoken profiles distinct so Readarr never cross-upgrades them.
+      qualityProfiles = [
+        {
+          name = "eBook";
+          upgradeAllowed = true;
+          cutoff = "EPUB";
+          allowed = [
+            "EPUB"
+            "AZW3"
+            "MOBI"
+            "PDF"
+          ];
+        }
+        {
+          name = "Spoken";
+          upgradeAllowed = true;
+          cutoff = "M4B";
+          allowed = [
+            "FLAC"
+            "M4B"
+            "MP3"
+          ];
+        }
+      ];
+      naming = {
+        renameBooks = true;
+        replaceIllegalCharacters = true;
+        authorFolderFormat = "{Author Name}";
+        # Readarr rejects formats without PartNumber; it renders only for multi-part books.
+        standardBookFormat = "{Book Title} ({Release Year})/{Author Name} - {Book Title}{ (PartNumber)}";
+      };
     };
     lidarr = {
       url = "http://127.0.0.1:${toString lidarr.port}";
@@ -85,6 +136,47 @@ let
       mediaManagement = commonMediaManagement // {
         autoUnmonitorPreviouslyDownloadedTracks = true;
       };
+      # Expand default Studio-only Album filter so EPs, Live, Compilations,
+      # Soundtracks, Remixes, Demos, and Mixtapes appear while skipping 1-track
+      # Single clutter.
+      metadataProfiles = [
+        {
+          name = "Standard";
+          primaryAlbumTypes = [
+            "Album"
+            "EP"
+          ];
+          secondaryAlbumTypes = [
+            "Studio"
+            "Live"
+            "Compilation"
+            "Soundtrack"
+            "Remix"
+            "Demo"
+            "Mixtape/Street"
+          ];
+          releaseStatuses = [ "Official" ];
+        }
+      ];
+      # Lossless-preferred profile with high-quality lossy fallback, matching
+      # soularr.ini's allowed_filetypes (FLAC 24/16 -> MP3 320/V0 / AAC 320).
+      qualityProfiles = [
+        {
+          name = "All-in-One";
+          upgradeAllowed = true;
+          cutoff = "FLAC";
+          allowed = [
+            "FLAC 24bit"
+            "ALAC 24bit"
+            "FLAC"
+            "ALAC"
+            "MP3-320"
+            "MP3-VBR-V0"
+            "AAC-320"
+            "AAC-VBR"
+          ];
+        }
+      ];
       # Organize imported tracks into per-album folders so Jellyfin and slskd
       # shares see distinct albums instead of a flat artist directory.
       naming = {
@@ -97,11 +189,15 @@ let
     };
   };
 
+  # Prowlarr's FlareSolverr proxy is a zero-cost pass-through unless a response
+  # matches CloudFlareDetectionService.IsCloudflareProtected (403/503 challenge),
+  # so every remote public indexer defaults to flaresolverr = true while local
+  # loopback indexers (BitMagnet, Torrent-Indexer BR) opt out explicitly.
   mkCardigann =
     {
       name,
       definitionName,
-      flaresolverr ? false,
+      flaresolverr ? true,
       required ? false,
     }:
     {
@@ -117,24 +213,35 @@ let
   mkNativeIndexer = name: {
     inherit name;
     implementation = name;
-    flaresolverr = false;
+    flaresolverr = true;
     required = true;
   };
 
-  # Declarative public Prowlarr indexers: custom YAMLs (installed under
-  # Definitions/Custom/) and compiled native C# definitions are required even
-  # offline; upstream Cardigann definitions sync from indexers.prowlarr.com and
-  # are skipped cleanly when offline (e.g. arr-vm).
+  # Declarative public/local Prowlarr indexers: local services, custom YAMLs
+  # (installed under Definitions/Custom/), and compiled native C# definitions
+  # are required even offline; upstream Cardigann definitions sync from
+  # indexers.prowlarr.com and are skipped cleanly when offline (e.g. arr-vm).
   prowlarrIndexers = [
+    {
+      name = "BitMagnet";
+      implementation = "Torznab";
+      schemaName = "Generic Torznab";
+      flaresolverr = false;
+      required = true;
+      fields = {
+        baseUrl = "http://127.0.0.1:${toString bitmagnet.port}/torznab";
+        apiPath = "/api";
+      };
+    }
     (mkCardigann {
       name = "Torrent-Indexer BR";
       definitionName = "torrent-indexer";
+      flaresolverr = false;
       required = true;
     })
     (mkCardigann {
       name = "EXT Torrents";
       definitionName = "extto";
-      flaresolverr = true;
       required = true;
     })
     (mkNativeIndexer "Knaben")
@@ -165,44 +272,43 @@ let
       definitionName = "showrss";
     })
     (mkCardigann {
-      name = "FileMood";
-      definitionName = "filemood";
-    })
-    (mkCardigann {
       name = "PandaCD";
       definitionName = "pandacd";
     })
     (mkCardigann {
-      name = "EBookBay";
-      definitionName = "ebookbay";
-    })
-    (mkCardigann {
       name = "1337x";
       definitionName = "1337x";
-      flaresolverr = true;
     })
     (mkCardigann {
       name = "Uindex";
       definitionName = "uindex";
-      flaresolverr = true;
     })
     (mkCardigann {
       name = "TorrentDownload";
       definitionName = "torrentdownload";
-      flaresolverr = true;
     })
     (mkCardigann {
       name = "Torrent Downloads";
       definitionName = "torrentdownloads";
-      flaresolverr = true;
     })
+  ];
+
+  # Explicitly pruned indexers removed upstream or broken live:
+  # - eztv / eztvl: removed upstream 2026-12-27 as malware (Jackett@b1ef9a67)
+  # - ebookbay: ebb.la fails TLS RemoteCertificateNameMismatch
+  # - filemood: hard HTTP 429 Cloudflare Turnstile (unintercepted by FlareSolverr)
+  removedProwlarrIndexers = [
+    "eztv"
+    "eztvl"
+    "ebookbay"
+    "filemood"
   ];
 
   arrTargets = (pkgs.formats.json { }).generate "arr-reconcile-targets.json" {
     prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
     prowlarrDomain = prowlarr.domain;
     flaresolverrUrl = "http://127.0.0.1:${toString flaresolverr.port}/";
-    inherit prowlarrIndexers;
+    inherit prowlarrIndexers removedProwlarrIndexers;
     qbittorrent = {
       host = "127.0.0.1";
       inherit (qbittorrent) port;
@@ -279,8 +385,8 @@ in
 
     systemd.services.arr-reconcile = {
       description = "Reconcile Prowlarr and *arr loopback wiring, clients, indexers, and root folders";
-      after = map (name: "${name}.service") secretNames;
-      wants = map (name: "${name}.service") secretNames;
+      after = reconcileUnits;
+      wants = reconcileUnits;
       wantedBy = [ "multi-user.target" ];
       restartTriggers = [
         arrTargets

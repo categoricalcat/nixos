@@ -164,10 +164,15 @@ in
       readarr = servarrMinus;
       prowlarr = servarrMinus;
       arr-reconcile = nodeMinus;
+      bitmagnet-prune = {
+        confine = false;
+        confineWhy = "daily psql size-cap pruner over /run/bitmagnet-pg Unix socket with IPAddressDeny=any; outside Phase 3b scope";
+      };
       digarr = nodeMinus // {
-        why = "Bun JIT needs writable executable mappings, reads non-pid /proc, and its fs layer uses @chown (modules/services/media/digarr.nix)";
+        why = "Bun JIT needs writable executable mappings, reads non-pid /proc, and its fs layer uses @chown (modules/arr/digarr.nix)";
         confineWhy = "Bun server reading /run/postgresql socket and loopback Lidarr/Jellyfin/llama-cpp/slskd; outside Phase 3b scope";
       };
+      digarr-reconcile = nodeMinus;
       jellyfin-reconcile = nodeMinus;
       seerr = nodeMinus;
       llama-cpp = gpuMinus;
