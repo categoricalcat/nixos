@@ -119,6 +119,125 @@ in
         };
       };
 
+      jellyfin =
+        let
+          videoLibraryOptions = {
+            EnableRealtimeMonitor = true;
+            EnableTrickplayImageExtraction = true;
+            RequirePerfectSubtitleMatch = false;
+            SaveSubtitlesWithMedia = true;
+            SkipSubtitlesIfAudioTrackMatches = false;
+            SkipSubtitlesIfEmbeddedSubtitlesPresent = false;
+          };
+        in
+        {
+          inherit systemdHardening;
+          hardwareAcceleration = {
+            enable = true;
+            device = "/dev/dri/renderD128";
+          };
+          system = {
+            ServerName = "yifuwuqi";
+            EnableMetrics = true;
+            QuickConnectAvailable = true;
+            RemoteClientBitrateLimit = 0;
+            TrickplayOptions = {
+              EnableHwAcceleration = true;
+              # Radeon 680M VAProfileJPEGBaseline exposes VLD decode only, no EncPicture.
+              EnableHwEncoding = false;
+              JpegQuality = 95;
+              Qscale = 2;
+              WidthResolutions = [ 320 ];
+            };
+          };
+          encoding = {
+            HardwareAccelerationType = "vaapi";
+            VaapiDevice = "/dev/dri/renderD128";
+            EnableHardwareEncoding = true;
+            AllowHevcEncoding = true;
+            AllowAv1Encoding = false;
+            HardwareDecodingCodecs = [
+              "h264"
+              "hevc"
+              "vp9"
+              "av1"
+            ];
+            EnableDecodingColorDepth10Hevc = true;
+            EnableDecodingColorDepth10Vp9 = true;
+            EnableDecodingColorDepth10HevcRext = false;
+            EnableDecodingColorDepth12HevcRext = false;
+            PreferSystemNativeHwDecoder = true;
+            EnableTonemapping = true;
+            EnableVppTonemapping = false;
+            TonemappingAlgorithm = "bt2390";
+            TonemappingMode = "auto";
+            TonemappingRange = "auto";
+            DeinterlaceMethod = "bwdif";
+            DeinterlaceDoubleRate = true;
+            EnableAudioVbr = true;
+            EnableSubtitleExtraction = true;
+            EnableThrottling = true;
+            EnableSegmentDeletion = true;
+            EncodingThreadCount = -1;
+            H264Crf = 18;
+            H265Crf = 22;
+            EncoderPreset = "medium";
+          };
+          branding = {
+            SplashscreenEnabled = false;
+          };
+          libraries = [
+            {
+              name = "Movies";
+              collectionType = "movies";
+              paths = [ "${mediaDir}/movies" ];
+              options = videoLibraryOptions;
+            }
+            {
+              name = "Shows";
+              collectionType = "tvshows";
+              paths = [ "${mediaDir}/tv" ];
+              options = videoLibraryOptions;
+            }
+            {
+              name = "Music";
+              collectionType = "music";
+              paths = [ "${mediaDir}/music" ];
+              options.EnableRealtimeMonitor = true;
+            }
+            {
+              name = "Books";
+              collectionType = "books";
+              paths = [ "${mediaDir}/books" ];
+              options.EnableRealtimeMonitor = true;
+            }
+          ];
+          users = [
+            {
+              name = "yi";
+              passwordSecret = "samba/credentials/yi";
+              passwordKey = "password";
+              policy = {
+                IsAdministrator = true;
+                EnableAllFolders = true;
+                EnableRemoteAccess = true;
+                EnableSubtitleManagement = true;
+                EnableMediaPlayback = true;
+                EnableVideoPlaybackTranscoding = true;
+                EnableAudioPlaybackTranscoding = true;
+                EnablePlaybackRemuxing = true;
+                RemoteClientBitrateLimit = 0;
+              };
+              configuration = {
+                PlayDefaultAudioTrack = true;
+                RememberAudioSelections = true;
+                RememberSubtitleSelections = true;
+                EnableNextEpisodeAutoPlay = true;
+              };
+            }
+          ];
+        };
+
       # Marinara supplies the prompt set; the Nix per-model presets keep
       # their sampler/context tuning on top. Pinned via flake.lock.
       sillytavern = {
@@ -212,6 +331,7 @@ in
         "${mediaDir}/tv" = "data";
         "${mediaDir}/music" = "data";
         "${mediaDir}/books" = "data";
+        "${mediaDir}/downloads" = "data";
         "/persist/media/podcasts" = "data";
         "/srv/shares/share" = "data";
         "/home" = "data";

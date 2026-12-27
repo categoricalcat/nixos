@@ -180,7 +180,7 @@ Running in a secure hybrid arrangement: network-isolated containers share a Prot
   - **Torrent-Indexer**: `24181` inside Gluetun and on the host.
 - **Native Host Media Daemons**:
   - Radarr (port 24878), Sonarr (port 24989), Lidarr (port 24686), Readarr (port 24787), Bazarr (port 24767), Prowlarr (port 24696).
-  - Jellyfin Media Server (port 24096), Jellyseerr / Seerr (port 24055).
+  - Jellyfin Media Server (`127.0.0.1:24096`, declarative `network.xml` + `jellyfin-reconcile.service` with Radeon 680M VA-API / Vulkan `libplacebo` BT.2390 tone-mapping and loopback `/metrics`), Jellyseerr / Seerr (port 24055).
   - Podgrab podcast catcher (port 24085, `pinepods.aset.love`): subscribes to external RSS feeds and downloads episodes to `/persist/media/podcasts`. Nothing is published.
   - Recyclarr declarative quality profile sync.
 
@@ -189,7 +189,7 @@ ______________________________________________________________________
 ## 7. Monitoring & Central Observability
 
 - **Prometheus**: Port 24090, 30-day retention, 15-second scrape intervals, dynamic scrape job generation for all gang exporters.
-- **Grafana**: Unix socket `/run/grafana/grafana.sock` (`grafana.aset.love`), PostgreSQL backend, Authelia header login (`auth.proxy` isolated via `0660 grafana:nginx` socket), declarative Nix-provisioned dashboards (Systemd Units, Services Overview, Fail2ban, Prometheus, Loki, Grafana, Postgres, Valkey, AdGuard, Unbound).
+- **Grafana**: Unix socket `/run/grafana/grafana.sock` (`grafana.aset.love`), PostgreSQL backend, Authelia header login (`auth.proxy` isolated via `0660 grafana:nginx` socket), declarative Nix-provisioned dashboards (Systemd Units, Fail2ban, Prometheus, Loki, Grafana, Postgres, Valkey, AdGuard, Unbound, Arr & Media Stack).
 - **Loki**: Port 24100, TSDB schema v13, 7-day retention period.
 - **Vector**: Ships host journald logs directly to local Loki.
 - **Exporters Running**:

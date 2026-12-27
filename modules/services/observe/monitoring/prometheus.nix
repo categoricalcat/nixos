@@ -164,6 +164,12 @@ in
         ++ lib.optionals (config.yi.services.nixCache.enable or false) [
           (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })
         ]
+        ++
+          lib.optionals
+            (config.services.jellyfin.enable && (config.yi.services.jellyfin.system.EnableMetrics or false))
+            [
+              (mkCentralScrapeJob "jellyfin" "127.0.0.1:${toString centralHost.services.jellyfin.port}" { })
+            ]
         ++ lib.mapAttrsToList mkScrapeConfig exporterMetadata;
       };
     })

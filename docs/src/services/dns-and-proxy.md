@@ -137,7 +137,7 @@ Every service hostname is its registry key (`<key>.aset.love`); the [`vhost-nami
 
 A catch-all vhost (`server_name _;`, `default_server` on 443 and the port-80 redirect listener) answers unmatched `Host` headers with `404 unknown host`. Without it, nginx falls back to the alphabetically-first vhost (`adguardhome.aset.love`) and unknown subdomains render the AdGuard UI.
 
-`yifuwuqi`'s local ingress (`modules/services/ingress/nginx/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyfin, jellyseerr, homepage, lidarr — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
+`yifuwuqi`'s local ingress (`modules/services/ingress/nginx/local-ingress.nix`) is one nginx listener on the LAN address, port `24120` (`services.ingress.port`). It has one vhost per proxied domain pointing at the loopback backend (a few that cannot bind loopback — jellyseerr, homepage — keep the LAN address, `upstreamLan`), and rejects unknown `Host` headers with `404`. Only `yirukou` may reach it (the `yifuwuqi` firewall allows the gateway only `24120`; the vhosts also `allow`/`deny`). It preserves the real client IP, scheme, and host from `yirukou`'s `X-Forwarded-*`/`X-Real-IP` headers.
 
 `sd-cpp.aset.love` bypasses the `yifuwuqi` ingress because its backend runs on `yitaishi`; yirukou proxies directly to the backend's Tailscale-only listener.
 

@@ -164,6 +164,7 @@ in
       readarr = servarrMinus;
       prowlarr = servarrMinus;
       arr-reconcile = nodeMinus;
+      jellyfin-reconcile = nodeMinus;
       seerr = nodeMinus;
       llama-cpp = gpuMinus;
       llama-cpp-idle-unload = idleUnloadSpec;

@@ -54,6 +54,14 @@
           }
         );
 
+        jellyfin-vm = pkgs.testers.runNixOSTest (
+          import ../../../modules/services/media/jellyfin-test.nix {
+            sopsNix = inputs.sops-nix;
+            jellyfinPackage = config.packages.jellyfin;
+            hostConfig = self.nixosConfigurations.yifuwuqi.config;
+          }
+        );
+
         # Runs the yirukou DNS recovery module against systemd-resolved
         # configured as on yirukou, with a stub standing in for AdGuard (:53) and
         # Unbound (its loopback listener).

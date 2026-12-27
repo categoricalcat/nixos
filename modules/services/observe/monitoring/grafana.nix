@@ -27,6 +27,7 @@ let
     "workloads"
     "containers"
     "disk"
+    "arr-media"
   ];
 
   mkDashboardLink =

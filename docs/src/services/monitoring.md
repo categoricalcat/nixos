@@ -193,7 +193,9 @@ ______________________________________________________________________
   - `Loki` (uid: `loki`, url: `http://127.0.0.1:24100`; Loki binds loopback and is otherwise reachable only through the mTLS ingress)
 - **Provisioned Dashboards**:
   - **Vendored JSON Dashboards**: `adguard.json` (grafana.com 23579 rev 3) and `unbound.json` (grafana.com 21006), sanitized during Nix build with `jq` to remove stale IDs and remap datasources.
-  - **Nix Declarative Dashboards**: `systemd-units.json`, `services-overview.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `containers.json`, `workloads.json`, `disk.json`.
+  - **Nix Declarative Dashboards**: `systemd-units.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `security.json`, `containers.json`, `workloads.json`, `disk.json`, `arr-media.json`.
+
+The **Arr & Media Stack** dashboard combines Jellyfin's loopback `/metrics` (`prometheus-net` request rate, p95 latency, in-flight requests; blocked with `404` on the `jellyfin.aset.love` vhost), native + Podman unit health/restarts/network for Jellyfin, Seerr, Pinepods, Gluetun, qBittorrent, slskd, and the \*arr stack, sync timer ages, and `/persist/media/*` disk sizes.
 
 The **Disk Usage** dashboard plots filesystem fill and a sorted table of configured directory sizes (`node_disk_path_bytes`, scanned daily by `services.disk-usage` via node-exporter textfiles on `yifuwuqi` and `yirukou`). `kind=data` paths can be cleaned directly over root SSH; `kind=system` paths (`/nix`, databases, container storage) stay on the scheduled maintenance timers.
 

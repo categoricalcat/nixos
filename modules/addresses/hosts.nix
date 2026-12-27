@@ -317,7 +317,6 @@ in
           domain = "jellyfin.${baseDomain}";
           port = 24096;
           proxy = {
-            upstreamLan = true;
             authExempt = "TV and mobile clients authenticate directly and cannot complete a browser login";
           };
         };
