@@ -101,7 +101,9 @@ in
           sonarr.port = addresses.services.sonarr.port;
           lidarr.port = addresses.services.lidarr.port;
           readarr.port = addresses.services.readarr.port;
-          bazarr.port = addresses.services.bazarr.port;
+          bazarr = {
+            inherit (addresses.services.bazarr) port domain;
+          };
           prowlarr = {
             inherit (addresses.services.prowlarr) port domain;
           };

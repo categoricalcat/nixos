@@ -66,12 +66,14 @@ let
       legendFormat ? "{{instance}}",
       unit ? "none",
       links ? [ ],
+      overrides ? [ ],
     }:
     {
       type = "timeseries";
       inherit title gridPos;
       targets = [ (mkPrometheusTarget { inherit expr legendFormat; }) ];
       fieldConfig = {
+        inherit overrides;
         defaults = withLinks links {
           inherit unit;
           custom = {
@@ -268,17 +270,54 @@ let
         };
       };
     };
+
+  # Panels default to the Prometheus datasource; this retargets one to Loki.
+  onLoki =
+    queryType: panel:
+    panel
+    // {
+      datasource = {
+        type = "loki";
+        uid = "loki";
+      };
+      targets = map (target: target // { inherit queryType; }) panel.targets;
+    };
+
+  mkLogs =
+    {
+      title,
+      expr,
+      gridPos,
+      maxLines ? 500,
+    }:
+    onLoki "range" {
+      type = "logs";
+      inherit title gridPos;
+      targets = [ { inherit expr maxLines; } ];
+      options = {
+        dedupStrategy = "none";
+        enableLogDetails = true;
+        prettifyLogMessage = false;
+        showCommonLabels = false;
+        showLabels = false;
+        showTime = true;
+        sortOrder = "Descending";
+        wrapLogMessage = true;
+      };
+    };
 in
 {
   inherit
     alertThresholds
     mkBarGauge
     mkGauge
+    mkLogs
     mkStateTimeline
     mkStat
     mkTable
     mkThresholdSteps
     mkTimeseries
     mkValueMappings
+    onLoki
     ;
 }

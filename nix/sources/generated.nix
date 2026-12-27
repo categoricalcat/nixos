@@ -133,8 +133,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:b404f9f1f56d4b53138615cba5b880434e4187f2cb4d1b64276a3e11b08fd12f";
-      sha256 = "sha256-EYgIWi4axjYQxRNvGwlDUiPghdpU/g1RnsqEZXLikco=";
+      imageDigest = "sha256:1f3af7a5787debc28a72b739caf1e8602f71241b95da3878372aaf050ce39b95";
+      sha256 = "sha256-fivSYB/KNhUQwF2FsTlA5+KeNdNJVpYWiAlmFXDflOk=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -234,8 +234,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "lscr.io/linuxserver/qbittorrent";
-      imageDigest = "sha256:9bcd82a33cb07a1e22b132f3cc68bb3ac999442da8bed17728d5cf1f4b3eb5af";
-      sha256 = "sha256-8zKIKosjO6TeZI0VL6hc+MwS4v17UL5R8Zr8eyEqR+0=";
+      imageDigest = "sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7";
+      sha256 = "sha256-BI0H0EM2jL8IjHjo1TKMjE0d7d6hWBlowOeUyLIF3yI=";
       finalImageTag = "latest";
       arch = "amd64";
     };

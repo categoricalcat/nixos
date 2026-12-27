@@ -237,6 +237,7 @@ in
           "podman-gluetun".enable = lib.mkForce false;
           "podman-qbittorrent".enable = lib.mkForce false;
           "podman-flaresolverr".enable = lib.mkForce false;
+          "podman-torrent-indexer-valkey".enable = lib.mkForce false;
           "podman-torrent-indexer".enable = lib.mkForce false;
           "podman-slskd".enable = lib.mkForce false;
           "podman-bitmagnet".enable = lib.mkForce false;

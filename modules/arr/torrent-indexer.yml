@@ -68,6 +68,7 @@ search:
     size:
       selector: size
       optional: true
+      default: 0 B
     seeders:
       selector: seed_count
       optional: true

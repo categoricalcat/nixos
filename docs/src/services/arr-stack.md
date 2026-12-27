@@ -48,7 +48,7 @@ For Radarr, Sonarr, Lidarr, and Readarr, configure the root folders to point to 
 
 The unit enforces the save paths and the network interface on every start, so the only manual check left is the forwarded port:
 
-- **Network Interface**: Verify qBittorrent reports the Gluetun interface and the current Proton forwarded port.
+- **Network Interface**: Verify qBittorrent reports the Gluetun interface and the last of the Proton forwarded ports.
 - Paths (`/persist/media/downloads/complete`, `.../incomplete`) are written by the preStart, overriding UI edits of those two settings. Changing them means editing `modules/arr/vpn.nix`.
 
 ## 4. Download Client Integration
@@ -117,7 +117,7 @@ Setup:
 1. Add an album/artist in Lidarr (interactive search is optional — soularr picks up the wanted list automatically).
 1. Verify with `journalctl -u soularr`.
 
-**Networking notes:** all Soulseek peer traffic (`slskd`) goes through the Proton VPN tunnel (`gluetun`). `slskd` polls Gluetun's loopback-only control server (`127.0.0.1:8000`, read-only `GET /v1/publicip/ip` role, unpublished to the host) via `integrations.vpn.gluetun` so it waits for the tunnel to settle on startup and 6h VPN rotations. Proton's single forwarded port belongs to qBittorrent, so `slskd` operates passively on `listen_port: 2234`: transfers with port-forwarded peers work in both directions, while direct peer transfers with other unforwarded peers cannot complete. Every \*arr web UI, including Lidarr, binds loopback behind the `yifuwuqi` local ingress, and `soularr` reaches both Lidarr and the host-published `slskd` API over `127.0.0.1`.
+**Networking notes:** all Soulseek peer traffic (`slskd`) goes through the Proton VPN tunnel (`gluetun`). `slskd` polls Gluetun's loopback-only control server (`127.0.0.1:8000`, read-only `GET /v1/publicip/ip` and `GET /v1/portforward` role, unpublished to the host) via `integrations.vpn.gluetun` so it waits for the tunnel to settle on startup and after the daily 05:00 VPN rotation. Gluetun forwards two Proton ports (`VPN_PORT_FORWARDING_PORTS_COUNT = "2"`): `slskd` listens on the first (`port_forwarding: true` overrides `listen_port: 2234`) and qBittorrent on the last. `slskd` disconnects from Soulseek while no port is assigned. Every \*arr web UI, including Lidarr, binds loopback behind the `yifuwuqi` local ingress, and `soularr` reaches both Lidarr and the host-published `slskd` API over `127.0.0.1`.
 
 **HTTP proxy:** gluetun also runs an unauthenticated HTTP proxy, published loopback-only at `127.0.0.1:8889` (port 8888 inside the namespace). Prowlarr's indexer proxy or an arr app's own proxy settings may point at it; the LAN and tailnet addresses no longer answer, so any stored consumer must use the loopback address.
 
@@ -126,7 +126,7 @@ Setup:
 To automatically discover and download foreign movies and TV shows with Brazilian Portuguese voice acting (Dublado / Dual Áudio):
 
 **1. Prowlarr Indexer Setup:**
-The `torrent-indexer` container scrapes Brazilian public trackers (comando_torrents, bludv, filme_torrent, etc.) as a JSON API on `http://127.0.0.1:24181/`. `prowlarr.preStart` installs `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` and `arr-reconcile.service` ensures `Torrent-Indexer BR` is enabled and synced to Radarr and Sonarr.
+The `torrent-indexer` container scrapes Brazilian public trackers (comando_torrents, bludv, filme_torrent, etc.) as a JSON API on `http://127.0.0.1:24181/`, backed by an in-namespace `torrent-indexer-valkey` cache (`127.0.0.1:6379`, `128mb` LRU) and `FALLBACK_TITLE_ENABLED=true`. `prowlarr.preStart` installs `/var/lib/prowlarr/Definitions/Custom/torrent-indexer.yml` (defaulting missing sizes to `0 B` so Prowlarr does not drop sizeless releases) and `arr-reconcile.service` ensures `Torrent-Indexer BR` is enabled and synced to Radarr and Sonarr.
 
 **2. Radarr / Sonarr Custom Formats:**
 The pt-BR format is declarative: `modules/arr/services.nix` generates a local recyclarr `custom-formats` resource provider (`settings.yml` + one JSON) and both instances assign it to `All-in-One` and `[Anime] Remux-1080p`. The score (50) lives once, as `trash_scores.default` in that JSON; recyclarr applies it to every assigning profile.

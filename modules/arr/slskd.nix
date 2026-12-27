@@ -120,7 +120,8 @@ lib.mkIf cfg.enable {
         integrations:
           vpn:
             enabled: true
-            port_forwarding: false
+            # Replaces soulseek.listen_port with Gluetun's first forwarded port.
+            port_forwarding: true
             polling_interval: 5000
             gluetun:
               url: http://127.0.0.1:8000

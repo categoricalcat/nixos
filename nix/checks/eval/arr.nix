@@ -8,6 +8,7 @@
 # - gluetun binds its control server strictly to loopback `127.0.0.1:8000`
 #   (unpublished to host) with a read-only TOML auth file mounted at
 #   `/gluetun/auth/config.toml:ro`.
+# - gluetun forwards two ports: slskd reads the first, qBittorrent the last.
 {
   self,
   lib,
@@ -33,8 +34,12 @@ let
       soularrTpl = c.sops.templates."soularr.ini" or null;
       slskdContainer = c.virtualisation.oci-containers.containers.slskd or null;
       gluetunContainer = c.virtualisation.oci-containers.containers.gluetun or null;
+      torrentIndexerContainer = c.virtualisation.oci-containers.containers.torrent-indexer or null;
+      torrentIndexerValkeyContainer =
+        c.virtualisation.oci-containers.containers.torrent-indexer-valkey or null;
       bitmagnetContainer = c.virtualisation.oci-containers.containers.bitmagnet or null;
       bitmagnetDbContainer = c.virtualisation.oci-containers.containers.bitmagnet-db or null;
+      bazarrGeneral = c.services.bazarr.settings.general or { };
       slskdSvc = c.systemd.services."podman-slskd" or null;
       bitmagnetPruneSvc = c.systemd.services.bitmagnet-prune or null;
       bitmagnetPruneTimer = c.systemd.timers.bitmagnet-prune or null;
@@ -63,6 +68,12 @@ let
       gluetunEnv = if gluetunContainer != null then gluetunContainer.environment or { } else { };
       gluetunVols = if gluetunContainer != null then gluetunContainer.volumes or [ ] else [ ];
       gluetunPorts = if gluetunContainer != null then gluetunContainer.ports or [ ] else [ ];
+      tiEnv = if torrentIndexerContainer != null then torrentIndexerContainer.environment or { } else { };
+      tiValkeyOpts =
+        if torrentIndexerValkeyContainer != null then
+          torrentIndexerValkeyContainer.extraOptions or [ ]
+        else
+          [ ];
       bmEnv = if bitmagnetContainer != null then bitmagnetContainer.environment or { } else { };
       bmOpts = if bitmagnetContainer != null then bitmagnetContainer.extraOptions or [ ] else [ ];
       bmDbOpts = if bitmagnetDbContainer != null then bitmagnetDbContainer.extraOptions or [ ] else [ ];
@@ -123,6 +134,33 @@ let
       ++ lib.optional (
         (gluetunEnv.HTTP_CONTROL_SERVER_LOG or null) != "off"
       ) "gluetun must set HTTP_CONTROL_SERVER_LOG=off"
+      ++ lib.optional (
+        (gluetunEnv.VPN_PORT_FORWARDING_PORTS_COUNT or null) != "2"
+      ) "gluetun must forward two ports (slskd and qBittorrent)"
+      ++ lib.optional (
+        let
+          up = gluetunEnv.VPN_PORT_FORWARDING_UP_COMMAND or "";
+        in
+        !lib.hasInfix "{{PORTS}}" up || lib.hasInfix "{{PORT}}" up
+      ) "gluetun up command must give qBittorrent the last of {{PORTS}}, never slskd's {{PORT}}"
+      ++ lib.optional (
+        let
+          down = gluetunEnv.VPN_PORT_FORWARDING_DOWN_COMMAND or "";
+        in
+        lib.hasInfix "--retry-connrefused" down || !lib.hasInfix "|| true" down
+      ) "gluetun down command must not retry refused connections on shutdown"
+      ++ lib.optional (
+        torrentIndexerValkeyContainer == null
+      ) "missing torrent-indexer-valkey OCI container"
+      ++ lib.optional (
+        !lib.elem "--network=container:${c.yi.services.arr.services.gluetun.network.name}" tiValkeyOpts
+      ) "torrent-indexer-valkey must share gluetun's VPN network namespace"
+      ++ lib.optional (
+        (tiEnv.FALLBACK_TITLE_ENABLED or null) != "true"
+      ) "torrent-indexer must set FALLBACK_TITLE_ENABLED=true"
+      ++ lib.optional (
+        (bazarrGeneral.trusted_proxy or [ ]) == [ ] || (bazarrGeneral.allowed_hosts or [ ]) == [ ]
+      ) "bazarr must set non-empty general.trusted_proxy and general.allowed_hosts"
       ++ lib.optional (
         !(lib.any (lib.hasSuffix ":/gluetun/auth/config.toml:ro") gluetunVols)
       ) "gluetun missing read-only /gluetun/auth/config.toml mount"

@@ -5,7 +5,7 @@
 #   GraphQL, import, or pprof endpoints; no Nginx vhost).
 # - Backed by an air-gapped (--network=none) PostgreSQL 18 sidecar over a
 #   private Unix socket (/run/bitmagnet-pg) so host Postgres and backups stay
-#   untouched and 6h VPN rotations never interrupt Postgres.
+#   untouched and VPN rotations never interrupt Postgres.
 # - Daily bitmagnet-prune.timer caps database size to keep NVMe usage bounded.
 {
   config,

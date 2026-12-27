@@ -7,13 +7,18 @@ let
       title,
       panels ? [ ],
       templating ? [ ],
+      refresh ? "10s",
     }:
     {
-      inherit uid title panels;
+      inherit
+        uid
+        title
+        panels
+        refresh
+        ;
       schemaVersion = 39;
       tags = [ ];
       timezone = "browser";
-      refresh = "10s";
     }
     // (if templating == [ ] then { } else { templating.list = templating; });
 
@@ -77,8 +82,24 @@ let
     skipUrlSync = false;
   };
 
-  # 24 divides the stat counts both boards pass (2 and 3). A fixed width of 6
-  # left a hole once the combined 4-stat row was split.
+  mkCustomVariable = name: label: values: {
+    inherit name label;
+    type = "custom";
+    query = builtins.concatStringsSep "," values;
+    includeAll = true;
+    multi = true;
+    current = {
+      selected = true;
+      text = [ "All" ];
+      value = [ "$__all" ];
+    };
+    options = [ ];
+    hide = 0;
+    skipUrlSync = false;
+  };
+
+  # The stat count must divide 24. A fixed width of 6 left a hole once the
+  # combined 4-stat row was split.
   mkStatRow =
     items:
     let
@@ -116,6 +137,7 @@ panels
 // {
   inherit
     defaultLokiLinks
+    mkCustomVariable
     mkDashboard
     mkGridPos
     mkHostVariable

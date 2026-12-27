@@ -455,7 +455,7 @@ in
               assert slskd["web"]["https"]["disabled"] is True
               vpn = slskd["integrations"]["vpn"]
               assert vpn["enabled"] is True
-              assert vpn["port_forwarding"] is False
+              assert vpn["port_forwarding"] is True
               assert vpn["polling_interval"] >= 500
               assert vpn["gluetun"]["url"] == "http://127.0.0.1:8000"
               assert 500 <= vpn["gluetun"]["timeout"] <= 10000
@@ -476,7 +476,7 @@ in
               roles = gluetun.get("roles", [])
               assert len(roles) == 1, f"expected single least-privilege role, got {roles}"
               assert roles[0]["auth"] == "none"
-              assert roles[0]["routes"] == ["GET /v1/publicip/ip"]
+              assert roles[0]["routes"] == ["GET /v1/publicip/ip", "GET /v1/portforward"]
 
               with open(recyclarr_path, "r", encoding="utf-8") as f:
                   recyclarr = yaml.safe_load(f)

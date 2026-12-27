@@ -73,6 +73,7 @@ let
   gluetunConsumers = [
     "bitmagnet"
     "slskd"
+    "torrent-indexer-valkey"
     "torrent-indexer"
     "flaresolverr"
     "qbittorrent"
@@ -84,34 +85,43 @@ let
   awkBin = lib.getExe' pkgs.gawk "awk";
 
   # Minimal read-only Gluetun control-server role for slskd VPN readiness
-  # polling (slskd Gluetun.cs calls GET /v1/publicip/ip when port_forwarding=false).
+  # polling (slskd Gluetun.cs reads the public IP, then the forwarded port).
   gluetunAuthConfig = (pkgs.formats.toml { }).generate "gluetun-auth.toml" {
     roles = [
       {
         name = "slskd-readiness";
-        routes = [ "GET /v1/publicip/ip" ];
+        routes = [
+          "GET /v1/publicip/ip"
+          "GET /v1/portforward"
+        ];
         auth = "none";
       }
     ];
   };
 
-  # Gluetun substitutes {{PORT}}/{{VPN_INTERFACE}} (internal/portforward/
+  # Gluetun substitutes {{PORTS}}/{{VPN_INTERFACE}} (internal/portforward/
   # service/command.go) and execs argv without a shell (internal/command/
   # split.go does no expansion), so the JSON needs its own `sh -c`. Two parsers
   # must both survive: gluetun's splitter ends the outer single quotes
   # verbatim, then sh reads a double-quoted word where \" is a literal quote.
+  # {{PORTS}} is sorted and comma-separated. slskd can only read the first one
+  # (the control server's `port`), so qBittorrent takes the last. wget is quiet
+  # because Gluetun logs any stderr output as an error.
   qbittorrentPreferences =
+    {
+      retry ? true,
+    }:
     prefs:
     let
       # The port must land as a JSON number and the interface as a JSON string,
-      # so the caller passes "{{PORT}}" and its quotes are dropped here. The
+      # so the caller passes "$port" and its quotes are dropped here. The
       # substitution must precede the escape pass; replaceStrings is a single
-      # pass, so the escaping cannot re-hit a template.
-      shellJson = lib.replaceStrings [ "\"{{PORT}}\"" "\"" ] [ "{{PORT}}" "\\\"" ] (
-        builtins.toJSON prefs
-      );
+      # pass, so the escaping cannot re-hit it.
+      shellJson = lib.replaceStrings [ "\"$port\"" "\"" ] [ "$port" "\\\"" ] (builtins.toJSON prefs);
+      wgetFlags = if retry then "--retry-connrefused" else "-T 2 -t 1";
+      tail = lib.optionalString (!retry) " || true";
     in
-    "/bin/sh -c 'wget -O- -nv --retry-connrefused --post-data \"json=${shellJson}\" http://127.0.0.1:8080/api/v2/app/setPreferences'";
+    "/bin/sh -c 'port={{PORTS}}; port=\${port##*,}; wget -q -O- ${wgetFlags} --post-data \"json=${shellJson}\" http://127.0.0.1:8080/api/v2/app/setPreferences${tail}'";
 in
 lib.mkIf cfg.enable {
   sops.secrets = {
@@ -170,14 +180,18 @@ lib.mkIf cfg.enable {
         PORT_FORWARD_ONLY = "on";
         VPN_PORT_FORWARDING = "on";
         VPN_PORT_FORWARDING_PROVIDER = "protonvpn";
-        VPN_PORT_FORWARDING_UP_COMMAND = qbittorrentPreferences {
-          listen_port = "{{PORT}}";
+        # One for slskd, one for qBittorrent.
+        VPN_PORT_FORWARDING_PORTS_COUNT = "2";
+        VPN_PORT_FORWARDING_UP_COMMAND = qbittorrentPreferences { } {
+          listen_port = "$port";
           current_network_interface = "{{VPN_INTERFACE}}";
           random_port = false;
           upnp = false;
         };
-        # qBittorrent keeps a stale port across reconnects unless it is re-set.
-        VPN_PORT_FORWARDING_DOWN_COMMAND = qbittorrentPreferences {
+        # qBittorrent keeps a stale port across reconnects unless it is re-set;
+        # best-effort without --retry-connrefused so shutdown does not stall when
+        # qBittorrent has already stopped.
+        VPN_PORT_FORWARDING_DOWN_COMMAND = qbittorrentPreferences { retry = false; } {
           listen_port = 0;
           current_network_interface = "lo";
         };

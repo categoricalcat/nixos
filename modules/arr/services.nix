@@ -58,6 +58,44 @@ let
   };
   torrentIndexerRef = "${torrentIndexerImage.imageName}:${torrentIndexerImage.imageTag}";
 
+  torrentIndexerValkeyImage = pkgs.dockerTools.streamLayeredImage {
+    name = "localhost/torrent-indexer-valkey-nix";
+    contents = [
+      pkgs.dumb-init
+      pkgs.valkey
+    ];
+    extraCommands = ''
+      mkdir -p tmp
+      chmod 1777 tmp
+    '';
+    config = {
+      User = "${toString (pin torrentIndexer.valkeyUid)}:${toString (pin torrentIndexer.valkeyGid)}";
+      Entrypoint = [
+        (lib.getExe' pkgs.dumb-init "dumb-init")
+        "--"
+      ];
+      Cmd = [
+        (lib.getExe' pkgs.valkey "valkey-server")
+        "--bind"
+        "127.0.0.1"
+        "--port"
+        "6379"
+        "--save"
+        ""
+        "--appendonly"
+        "no"
+        "--maxmemory"
+        "128mb"
+        "--maxmemory-policy"
+        "allkeys-lru"
+        "--dir"
+        "/tmp"
+      ];
+      WorkingDir = "/tmp";
+    };
+  };
+  torrentIndexerValkeyRef = "${torrentIndexerValkeyImage.imageName}:${torrentIndexerValkeyImage.imageTag}";
+
   # Recyclarr's `custom_formats` accepts only TRaSH guide trash_ids, so a local
   # release-title regex ships as a `custom-formats` resource provider. ptBrId is
   # the contract between that JSON and the instance config; the score lives once
@@ -210,11 +248,19 @@ lib.mkIf cfg.enable {
     groups = {
       media.gid = pin mediaGid;
       torrent-indexer.gid = pin torrentIndexer.gid;
+      torrent-indexer-valkey.gid = pin torrentIndexer.valkeyGid;
     };
-    users.torrent-indexer = {
-      isSystemUser = true;
-      uid = pin torrentIndexer.uid;
-      group = "torrent-indexer";
+    users = {
+      torrent-indexer = {
+        isSystemUser = true;
+        uid = pin torrentIndexer.uid;
+        group = "torrent-indexer";
+      };
+      torrent-indexer-valkey = {
+        isSystemUser = true;
+        uid = pin torrentIndexer.valkeyUid;
+        group = "torrent-indexer-valkey";
+      };
     };
   };
 
@@ -276,6 +322,12 @@ lib.mkIf cfg.enable {
           ip = "127.0.0.1";
           use_sonarr = true;
           use_radarr = true;
+          trusted_proxy = [ "127.0.0.1" ];
+          allowed_hosts = [
+            bazarr.domain
+            "127.0.0.1"
+            "localhost"
+          ];
         };
         # No login of its own; the Authelia gate fronts the UI.
         auth.type = null;
@@ -419,19 +471,39 @@ lib.mkIf cfg.enable {
     };
   };
 
-  virtualisation.oci-containers.containers.torrent-indexer = {
-    image = torrentIndexerRef;
-    # Share gluetun's network namespace (like FlareSolverr): outbound traffic
-    # goes through the VPN and FlareSolverr is reachable on 127.0.0.1.
-    dependsOn = [ "gluetun" ];
-    extraOptions = [ "--network=container:${cfg.services.gluetun.network.name}" ];
-    user = "${toString config.users.users.torrent-indexer.uid}:${toString config.users.groups.torrent-indexer.gid}";
-    environment = {
-      # 8080 is taken by qBittorrent inside the shared namespace; the host
-      # publishes this port through gluetun.
-      PORT = toString torrentIndexer.port;
-      # Same netns as FlareSolverr: use the in-container listen port, not the host publish.
-      FLARESOLVERR_ADDRESS = "http://127.0.0.1:${toString flaresolverr.internalPort}";
+  virtualisation.oci-containers.containers = {
+    torrent-indexer-valkey = {
+      image = torrentIndexerValkeyRef;
+      dependsOn = [ "gluetun" ];
+      extraOptions = [
+        "--network=container:${cfg.services.gluetun.network.name}"
+        "--memory=256m"
+      ];
+      user = "${toString config.users.users.torrent-indexer-valkey.uid}:${toString config.users.groups.torrent-indexer-valkey.gid}";
+    };
+
+    torrent-indexer = {
+      image = torrentIndexerRef;
+      # Share gluetun's network namespace (like FlareSolverr): outbound traffic
+      # goes through the VPN, FlareSolverr is reachable on 127.0.0.1, and
+      # torrent-indexer-valkey serves the Redis cache on 127.0.0.1:6379.
+      dependsOn = [
+        "gluetun"
+        "torrent-indexer-valkey"
+      ];
+      extraOptions = [ "--network=container:${cfg.services.gluetun.network.name}" ];
+      user = "${toString config.users.users.torrent-indexer.uid}:${toString config.users.groups.torrent-indexer.gid}";
+      environment = {
+        # 8080 is taken by qBittorrent inside the shared namespace; the host
+        # publishes this port through gluetun.
+        PORT = toString torrentIndexer.port;
+        # Same netns as FlareSolverr: use the in-container listen port, not the host publish.
+        FLARESOLVERR_ADDRESS = "http://127.0.0.1:${toString flaresolverr.internalPort}";
+        # Each pooled session keeps a Chromium (~400 MB) open; the default is 5.
+        FLARESOLVERR_POOL_SIZE = "1";
+        # Fall back to the page title when a magnet link lacks a dn= display name.
+        FALLBACK_TITLE_ENABLED = "true";
+      };
     };
   };
 
@@ -526,11 +598,13 @@ lib.mkIf cfg.enable {
         UMask = "0077";
       };
     };
+    "podman-torrent-indexer-valkey" = {
+      bindsTo = [ "podman-gluetun.service" ];
+      partOf = [ "podman-gluetun.service" ];
+      preStart = "${podmanBin} image exists ${torrentIndexerValkeyRef} || ${torrentIndexerValkeyImage} | ${podmanBin} load";
+    };
     "podman-torrent-indexer" = {
-      after = [
-        "podman-gluetun.service"
-        "podman-flaresolverr.service"
-      ];
+      after = [ "podman-flaresolverr.service" ];
       wants = [ "podman-flaresolverr.service" ];
       bindsTo = [ "podman-gluetun.service" ];
       partOf = [ "podman-gluetun.service" ];

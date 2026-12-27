@@ -66,7 +66,14 @@ in
       sonarr.port = mkPort 8989 "Sonarr listen port.";
       lidarr.port = mkPort 8686 "Lidarr listen port.";
       readarr.port = mkPort 8787 "Readarr listen port.";
-      bazarr.port = mkPort 6767 "Bazarr listen port.";
+      bazarr = {
+        port = mkPort 6767 "Bazarr listen port.";
+        domain = lib.mkOption {
+          type = lib.types.str;
+          default = "bazarr.local";
+          description = "Public Bazarr domain allowed in Bazarr Host header checks.";
+        };
+      };
 
       prowlarr = {
         port = mkPort 9696 "Prowlarr listen port.";
@@ -92,6 +99,16 @@ in
           type = lib.types.ints.unsigned;
           default = 342;
           description = "Torrent-Indexer system group GID.";
+        };
+        valkeyUid = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 350;
+          description = "Torrent-Indexer Valkey cache sidecar user UID.";
+        };
+        valkeyGid = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 350;
+          description = "Torrent-Indexer Valkey cache sidecar group GID.";
         };
       };
 
