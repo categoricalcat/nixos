@@ -218,6 +218,14 @@ export const reconcileApp = async (
     );
   }
 
+  if (config.naming !== undefined) {
+    mutations += await reconcileSingleton(
+      client,
+      "config/naming",
+      config.naming,
+    );
+  }
+
   mutations += await reconcileAppIndexers(
     client,
     name,

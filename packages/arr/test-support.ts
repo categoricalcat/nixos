@@ -30,6 +30,15 @@ export const testTargets = {
         copyUsingHardlinks: true,
         deleteEmptyFolders: true,
       },
+      naming: {
+        artistFolderFormat: "{Artist Name}",
+        multiDiscTrackFormat:
+          "{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
+        renameTracks: true,
+        replaceIllegalCharacters: true,
+        standardTrackFormat:
+          "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
+      },
       rootFolder: "/persist/media/music",
       url: "http://10.42.0.2:24686",
     },

@@ -85,6 +85,15 @@ let
       mediaManagement = commonMediaManagement // {
         autoUnmonitorPreviouslyDownloadedTracks = true;
       };
+      # Organize imported tracks into per-album folders so Jellyfin and slskd
+      # shares see distinct albums instead of a flat artist directory.
+      naming = {
+        renameTracks = true;
+        replaceIllegalCharacters = true;
+        artistFolderFormat = "{Artist Name}";
+        standardTrackFormat = "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}";
+        multiDiscTrackFormat = "{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}";
+      };
     };
   };
 

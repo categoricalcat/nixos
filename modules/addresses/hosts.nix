@@ -490,8 +490,8 @@ in
         isolation = {
           inherit applicationSourceSubnets;
           # gluetun is deliberately absent from applicationSourceSubnets: its
-          # shared namespace makes it a caller in its own right, admitted to
-          # DNS and to Lidarr only.
+          # shared namespace is admitted to host DNS only (soularr runs natively
+          # on the host).
           sourceSubnets = applicationSourceSubnets ++ [
             cloudflaredCidr
             gluetunCidr

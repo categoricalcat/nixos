@@ -45,6 +45,7 @@ let
     ++ crypto.lan
     ++ crypto.sops
     ++ import ./ai.nix args
+    ++ import ./arr.nix args
     ++ import ./ci.nix args
     ++ networking.tailscale
     ++ [

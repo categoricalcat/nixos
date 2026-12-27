@@ -349,13 +349,99 @@ let
   );
 in
 {
-  perSystem = { pkgs, ... }: {
-    checks.nix-unit-tests =
-      if nixUnitFailures != [ ] then
-        throw "nix-unit-tests failed: ${builtins.toJSON nixUnitFailures}"
-      else
-        pkgs.runCommand "check-nix-unit-tests" { } ''
+  perSystem =
+    { pkgs, ... }:
+    let
+      yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
+      slskdYaml = pkgs.writeText "yifuwuqi-slskd.yml" yifuwuqiCfg.sops.templates."slskd.yml".content;
+      soularrIni = pkgs.writeText "yifuwuqi-soularr.ini" yifuwuqiCfg.sops.templates."soularr.ini".content;
+      gluetunAuthMount = lib.findFirst (lib.hasSuffix ":/gluetun/auth/config.toml:ro") null (
+        yifuwuqiCfg.virtualisation.oci-containers.containers.gluetun.volumes or [ ]
+      );
+      gluetunAuthFile =
+        if gluetunAuthMount != null then
+          lib.head (lib.splitString ":" gluetunAuthMount)
+        else
+          throw "arr-config-syntax: missing gluetun /gluetun/auth/config.toml:ro mount";
+      pyCheck = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+    in
+    {
+      checks = {
+        nix-unit-tests =
+          if nixUnitFailures != [ ] then
+            throw "nix-unit-tests failed: ${builtins.toJSON nixUnitFailures}"
+          else
+            pkgs.runCommand "check-nix-unit-tests" { } ''
+              touch "$out"
+            '';
+
+        # Parse and schema-check rendered slskd.yml, soularr.ini, and
+        # gluetun-auth.toml against upstream Options.cs / soularr.py contracts.
+        arr-config-syntax = pkgs.runCommand "check-arr-config-syntax" { } ''
+          ${lib.getExe pyCheck} - ${slskdYaml} ${soularrIni} ${gluetunAuthFile} <<'PY'
+          import configparser, re, sys, tomllib, yaml
+
+          slskd_path, soularr_path, gluetun_path = sys.argv[1:4]
+
+          with open(slskd_path, "r", encoding="utf-8") as f:
+              slskd = yaml.safe_load(f)
+          assert isinstance(slskd, dict), "slskd.yml must parse to a mapping"
+          assert "integration" not in slskd, "obsolete singular 'integration' key"
+          assert slskd["remote_file_management"] is True
+          assert slskd["flags"]["no_version_check"] is True
+
+          dirs = slskd["directories"]
+          assert dirs["downloads"] == "/downloads"
+          assert dirs["incomplete"].startswith(dirs["downloads"] + "/"), (
+              f"incomplete {dirs['incomplete']} must live under {dirs['downloads']}"
+          )
+
+          shares = slskd["shares"]
+          assert shares["directories"] == ["[Music]/music"]
+          assert len(shares["filters"]) > 0
+          for pattern in shares["filters"]:
+              re.compile(pattern)
+          assert any(re.search(pattern, "album.nfo", re.IGNORECASE) for pattern in shares["filters"])
+          assert shares["cache"]["storage_mode"] in ("memory", "disk")
+          assert shares["cache"]["retention"] >= 60
+
+          ret = slskd["retention"]
+          assert ret["search"] >= 5
+          assert ret["logs"] >= 2
+          assert ret["files"]["incomplete"] >= 30
+          assert "complete" not in ret["files"]
+          for direction in ("download", "upload"):
+              for key in ("succeeded", "errored", "cancelled"):
+                  assert ret["transfers"][direction][key] >= 5
+
+          assert slskd["web"]["https"]["disabled"] is True
+          vpn = slskd["integrations"]["vpn"]
+          assert vpn["enabled"] is True
+          assert vpn["port_forwarding"] is False
+          assert vpn["polling_interval"] >= 500
+          assert vpn["gluetun"]["url"] == "http://127.0.0.1:8000"
+          assert 500 <= vpn["gluetun"]["timeout"] <= 10000
+
+          # Match soularr.py's EnvInterpolation(ExtendedInterpolation).
+          parser = configparser.ConfigParser(interpolation=configparser.ExtendedInterpolation())
+          with open(soularr_path, "r", encoding="utf-8") as f:
+              parser.read_file(f)
+          assert parser["Lidarr"]["download_dir"] == parser["Slskd"]["download_dir"]
+          assert parser.getint("Slskd", "request_timeout") > 0
+          assert parser.getboolean("Search Settings", "album_prepend_artist") is True
+          assert parser.getfloat("Search Settings", "search_retry_wait_hours") > 0
+          assert parser.getboolean("Search Settings", "ignore_failed_users") is True
+          assert parser.getfloat("Search Settings", "failed_user_ignore_hours") > 0
+
+          with open(gluetun_path, "rb") as f:
+              gluetun = tomllib.load(f)
+          roles = gluetun.get("roles", [])
+          assert len(roles) == 1, f"expected single least-privilege role, got {roles}"
+          assert roles[0]["auth"] == "none"
+          assert roles[0]["routes"] == ["GET /v1/publicip/ip"]
+          PY
           touch "$out"
         '';
-  };
+      };
+    };
 }

@@ -18,8 +18,7 @@ let
     lidarr
     gluetun
     ;
-  gluetunNet = gluetun.network.name;
-  sources = pkgs.callPackage ../../nix/sources/generated.nix { };
+  sources = pkgs.callPackage ../../nix/sources.nix { };
 
   soularrEnv = pkgs.python3.withPackages (ps: [
     ps.music-tag
@@ -37,7 +36,6 @@ let
     })
   ]);
 
-  soularrSrc = sources.soularr.src;
   inherit (import ../virtualisation/container-identity.nix { inherit lib; }) pin;
 in
 lib.mkIf cfg.enable {
@@ -61,27 +59,74 @@ lib.mkIf cfg.enable {
 
   sops.templates = {
     # Owned by the container account: bind-mounted into a container that does
-    # not run as root (sops default is root 0400).
-    "slskd.yml".owner = "slskd";
-    "slskd.yml".content = ''
-      soulseek:
-        username: ${config.sops.placeholder."services/slskd/username"}
-        password: ${config.sops.placeholder."services/slskd/password"}
-        listen_ip_address: 0.0.0.0
-        listen_port: ${toString slskd.listenPort}
-      directories:
-        downloads: /downloads
-      web:
-        port: ${toString slskd.port}
-        ip_address: 0.0.0.0
-        # The Authelia gate on yirukou is the only login in front of the UI.
-        authentication:
-          disabled: true
-          api_keys:
-            soularr:
-              key: ${config.sops.placeholder."services/slskd/api_key"}
-              role: readwrite
-    '';
+    # not run as root (sops default is root 0400). Restart podman-slskd on
+    # re-render because single-file bind mounts stay pinned to the old inode.
+    "slskd.yml" = {
+      owner = "slskd";
+      restartUnits = [ "podman-slskd.service" ];
+      content = ''
+        remote_file_management: true
+        flags:
+          no_version_check: true
+        soulseek:
+          username: ${config.sops.placeholder."services/slskd/username"}
+          password: ${config.sops.placeholder."services/slskd/password"}
+          listen_ip_address: 0.0.0.0
+          listen_port: ${toString slskd.listenPort}
+        directories:
+          downloads: /downloads
+          # Keep incomplete inside the /downloads mount so completed files move
+          # via atomic rename(2) instead of an EXDEV copy racing soularr's poll.
+          incomplete: /downloads/.incomplete
+        shares:
+          directories:
+            - '[Music]/music'
+          filters:
+            - '\.nfo$'
+            - '\.ini$'
+            - '\.DS_Store$'
+            - 'Thumbs\.db$'
+            - '\.tmp$'
+            - '\.part$'
+          cache:
+            storage_mode: memory
+            retention: 360
+        retention:
+          search: 1440
+          transfers:
+            download:
+              succeeded: 1440
+              errored: 10080
+              cancelled: 1440
+            upload:
+              succeeded: 1440
+              errored: 1440
+              cancelled: 1440
+          files:
+            incomplete: 10080
+          logs: 14
+        web:
+          port: ${toString slskd.port}
+          ip_address: 0.0.0.0
+          https:
+            disabled: true
+          # The Authelia gate on yirukou is the only login in front of the UI.
+          authentication:
+            disabled: true
+            api_keys:
+              soularr:
+                key: ${config.sops.placeholder."services/slskd/api_key"}
+                role: readwrite
+        integrations:
+          vpn:
+            enabled: true
+            port_forwarding: false
+            polling_interval: 5000
+            gluetun:
+              url: http://127.0.0.1:8000
+              timeout: 2000
+      '';
+    };
 
     # Delivered to soularr.service via LoadCredential, so the rendered secret
     # stays root-only 0400 on disk. Both Lidarr and soularr run on the host, so
@@ -101,6 +146,7 @@ lib.mkIf cfg.enable {
       delete_searches = True
       stalled_timeout = 3600
       remote_queue_timeout = 300
+      request_timeout = 60
 
       [Release Settings]
       use_selected_lidarr_release = False
@@ -115,12 +161,15 @@ lib.mkIf cfg.enable {
       minimum_peer_upload_speed = 0
       minimum_filename_match_ratio = 0.8
       minimum_search_interval = 5
+      search_retry_wait_hours = 24
       allowed_filetypes = flac 24/192,flac 16/44.1,flac,mp3 320,mp3
-      album_prepend_artist = False
+      album_prepend_artist = True
       search_type = incrementing_page
       number_of_albums_to_grab = 10
       search_source = missing
       failed_import_denylist = True
+      ignore_failed_users = True
+      failed_user_ignore_hours = 168
 
       [Download Settings]
       download_filtering = True
@@ -136,6 +185,8 @@ lib.mkIf cfg.enable {
   systemd.tmpfiles.rules = [
     "d ${containerVolumesDir}/slskd 0775 slskd media - -"
     "d ${mediaDir}/downloads/soulseek 2775 root media - -"
+    # slskd does not auto-create custom directories.incomplete paths.
+    "d ${mediaDir}/downloads/soulseek/.incomplete 2775 root media - -"
     # Prune failed imports after 14 days without touching active downloads or
     # recursively mutating regular audio file modes.
     "e ${mediaDir}/downloads/soulseek/failed_imports 2775 root media 14d -"
@@ -154,11 +205,12 @@ lib.mkIf cfg.enable {
       SLSKD_UMASK = "0002";
     };
     extraOptions = [
-      "--network=container:${gluetunNet}"
+      "--network=container:${gluetun.network.name}"
     ];
     volumes = [
       "${containerVolumesDir}/slskd:/app"
       "${mediaDir}/downloads/soulseek:/downloads"
+      "${mediaDir}/music:/music:ro"
       "${config.sops.templates."slskd.yml".path}:/app/slskd.yml:ro"
     ];
   };
@@ -166,7 +218,6 @@ lib.mkIf cfg.enable {
   systemd = {
     services = {
       "podman-slskd" = {
-        after = [ "podman-gluetun.service" ];
         bindsTo = [ "podman-gluetun.service" ];
         partOf = [ "podman-gluetun.service" ];
       };
@@ -198,7 +249,7 @@ lib.mkIf cfg.enable {
             "localhost"
             "${gluetun.network.ipv4.host}/32"
           ];
-          ExecStart = "${lib.getExe soularrEnv} -u ${soularrSrc}/soularr.py --no-lock-file --config-dir %d --var-dir /var/lib/soularr";
+          ExecStart = "${lib.getExe soularrEnv} -u ${sources.soularr.src}/soularr.py --no-lock-file --config-dir %d --var-dir /var/lib/soularr";
         };
       };
     };

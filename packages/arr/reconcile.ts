@@ -22,6 +22,7 @@ export interface AppTargets {
   category?: string;
   categoryField?: string;
   mediaManagement?: Record<string, unknown>;
+  naming?: Record<string, unknown>;
   rootFolder: string;
   url: string;
 }
@@ -114,11 +115,18 @@ const parseAppTarget = (name: string, value: unknown): AppTargets => {
     throw new Error(`invalid ${context}.mediaManagement: expected object`);
   }
 
+  const naming = value["naming"];
+
+  if (naming !== undefined && !isRecord(naming)) {
+    throw new Error(`invalid ${context}.naming: expected object`);
+  }
+
   return {
     apiVersion,
     ...(typeof category === "string" && { category }),
     ...(typeof categoryField === "string" && { categoryField }),
     ...(mediaManagement !== undefined && { mediaManagement }),
+    ...(naming !== undefined && { naming }),
     rootFolder,
     url,
   };

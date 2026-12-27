@@ -370,6 +370,34 @@ in
         assert fixed_mm["deleteEmptyFolders"] is True
         assert fixed_mm["autoUnmonitorPreviouslyDownloadedMovies"] is True
 
+        # Verify Lidarr album-folder naming converged and recovers from drift.
+        naming = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/config/naming", KEYS["lidarr"])
+        assert naming["renameTracks"] is True, f"Lidarr renameTracks not enabled: {naming}"
+        assert naming["replaceIllegalCharacters"] is True
+        assert "{Album Title} ({Release Year})/" in naming["standardTrackFormat"]
+        assert "{Album Title} ({Release Year})/{Medium Format} {medium:00}/" in naming["multiDiscTrackFormat"]
+        assert naming["artistFolderFormat"] == "{Artist Name}"
+
+        dirty_naming = dict(naming)
+        dirty_naming["renameTracks"] = False
+        dirty_naming["standardTrackFormat"] = "{track:00} - {Track Title}"
+        api(
+            f"http://127.0.0.1:${toString ports.lidarr}/api/v1/config/naming/{dirty_naming['id']}",
+            KEYS["lidarr"],
+            "PUT",
+            dirty_naming,
+        )
+        arr.succeed("systemctl restart arr-reconcile.service")
+        fixed_naming = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/config/naming", KEYS["lidarr"])
+        assert fixed_naming["renameTracks"] is True
+        assert "{Album Title} ({Release Year})/" in fixed_naming["standardTrackFormat"]
+
+    with subtest("slskd/soularr rendered templates and tmpfiles directories are provisioned"):
+        arr.succeed("test -d /persist/media/downloads/soulseek/.incomplete")
+        assert arr.succeed("stat -c '%a %G' /persist/media/downloads/soulseek/.incomplete").strip() == "2775 media"
+        assert arr.succeed("stat -c '%U' /run/secrets/rendered/slskd.yml").strip() == "slskd"
+        arr.succeed("test -f /run/secrets/rendered/soularr.ini")
+
     with subtest("Dirty stale state converges and second run is idempotent"):
         dirty_prowlarr = textwrap.dedent("""\
             import json, urllib.request

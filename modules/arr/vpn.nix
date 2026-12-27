@@ -75,6 +75,18 @@ let
   crudiniBin = lib.getExe' pkgs.crudini "crudini";
   awkBin = lib.getExe' pkgs.gawk "awk";
 
+  # Minimal read-only Gluetun control-server role for slskd VPN readiness
+  # polling (slskd Gluetun.cs calls GET /v1/publicip/ip when port_forwarding=false).
+  gluetunAuthConfig = (pkgs.formats.toml { }).generate "gluetun-auth.toml" {
+    roles = [
+      {
+        name = "slskd-readiness";
+        routes = [ "GET /v1/publicip/ip" ];
+        auth = "none";
+      }
+    ];
+  };
+
   # Gluetun substitutes {{PORT}}/{{VPN_INTERFACE}} (internal/portforward/
   # service/command.go) and execs argv without a shell (internal/command/
   # split.go does no expansion), so the JSON needs its own `sh -c`. Two parsers
@@ -162,9 +174,16 @@ lib.mkIf cfg.enable {
           current_network_interface = "lo";
         };
         HTTPPROXY = "on";
+        # Loopback-only inside gluetun's netns (never published to the host).
+        HTTP_CONTROL_SERVER_ADDRESS = "127.0.0.1:8000";
+        HTTP_CONTROL_SERVER_LOG = "off";
+        HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH = "/gluetun/auth/config.toml";
       };
       environmentFiles = [
         config.sops.templates."gluetun.env".path
+      ];
+      volumes = [
+        "${gluetunAuthConfig}:/gluetun/auth/config.toml:ro"
       ];
       ports = [
         "127.0.0.1:${toString qbittorrent.port}:8080"

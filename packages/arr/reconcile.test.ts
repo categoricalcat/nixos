@@ -220,7 +220,7 @@ test("reconcileProwlarr second run is idempotent", async () => {
   );
 });
 
-test("reconcileApp normalizes indexers, pins clients, converges media management, and is idempotent", async () => {
+test("reconcileApp normalizes indexers, pins clients, converges media management and naming, and is idempotent", async () => {
   const client = new FakeClient(lidarrStore(), {
     "config/mediamanagement": {
       autoUnmonitorPreviouslyDownloadedTracks: false,
@@ -228,6 +228,15 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       deleteEmptyFolders: false,
       id: 1,
       recycleBin: "/keep-me",
+    },
+    "config/naming": {
+      artistFolderFormat: "{Artist Name}",
+      colonReplacementFormat: 4,
+      id: 1,
+      multiDiscTrackFormat: "{track:00} {Track Title}",
+      renameTracks: false,
+      replaceIllegalCharacters: false,
+      standardTrackFormat: "{track:00} {Track Title}",
     },
   });
   const lidarr = testTargets.apps["lidarr"];
@@ -243,8 +252,8 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       2,
     ),
   );
-  // rootFolder + downloadclient + mediaManagement + normalized indexer + LimeTorrents
-  assert.equal(mutations, 5);
+  // rootFolder + downloadclient + mediaManagement + naming + normalized indexer + LimeTorrents
+  assert.equal(mutations, 6);
   assert.ok(lines.some((line) => line.includes("normalizing")));
   assert.ok(
     lines.some(
@@ -268,6 +277,17 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
     deleteEmptyFolders: true,
     id: 1,
     recycleBin: "/keep-me",
+  });
+  assert.deepEqual(client.singletons.get("config/naming"), {
+    artistFolderFormat: "{Artist Name}",
+    colonReplacementFormat: 4,
+    id: 1,
+    multiDiscTrackFormat:
+      "{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
+    renameTracks: true,
+    replaceIllegalCharacters: true,
+    standardTrackFormat:
+      "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
   });
   assert.ok(
     (client.store.get("indexer") ?? []).some((indexer) =>
@@ -297,8 +317,8 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
     ),
   );
   // Known Prowlarr indexers (id 5 and created LimeTorrents) still re-PUT with
-  // apiKey, while rootFolder, downloadclient, mediaManagement, and LimeTorrents
-  // upsert produce zero writes.
+  // apiKey, while rootFolder, downloadclient, mediaManagement, naming, and
+  // LimeTorrents upsert produce zero writes.
   assert.equal(secondMutations, 2);
   assert.ok(
     client.writes.every((write) => write.path.startsWith("indexer/")),
@@ -335,5 +355,18 @@ test("parseTargets accepts valid targets and fails closed on malformed fields", 
         },
       }),
     /category and categoryField/,
+  );
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        apps: {
+          lidarr: {
+            ...testTargets.apps.lidarr,
+            naming: "invalid",
+          },
+        },
+      }),
+    /apps\.lidarr\.naming: expected object/,
   );
 });
