@@ -90,11 +90,11 @@
             "arch": "amd64",
             "finalImageName": null,
             "finalImageTag": null,
-            "imageDigest": "sha256:5ea949a60c33ac44b646cb620c8a28ba8a24262b2afc86abce5c81cbe81bce1c",
+            "imageDigest": "sha256:053461b2b10601404a3079ac3cc9270ac10b53a7613c749ae6ba94347c6b57ea",
             "imageName": "ghcr.io/firecrawl/firecrawl",
             "imageTag": "latest",
             "os": null,
-            "sha256": "sha256-pSGjw3sthGkK8MJFY3i36PWr4e+hBdjP6O3y/AGPO4g=",
+            "sha256": "sha256-JWNkuNey4c1dOqXCOsSre0R5WmSieQu0dwzkK1TyIok=",
             "tlsVerify": null
         },
         "version": "latest"
@@ -188,11 +188,11 @@
         "pinned": false,
         "src": {
             "name": null,
-            "sha256": "sha256-VfaZ9Urv5z5HC4zkFD7vcu0D6Vc2jbFfbfhrYrh2YG0=",
+            "sha256": "sha256-dvAbPgu1D50DORgfcWpkOFf/jHZCi7fCb7gNefQSGpk=",
             "type": "url",
-            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1221.210856/appimage"
+            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.24436/appimage"
         },
-        "version": "2026.1221.210856"
+        "version": "2026.1228.24436"
     },
     "free-midi-chords": {
         "cargoLock": null,

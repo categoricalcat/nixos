@@ -54,8 +54,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:5ea949a60c33ac44b646cb620c8a28ba8a24262b2afc86abce5c81cbe81bce1c";
-      sha256 = "sha256-pSGjw3sthGkK8MJFY3i36PWr4e+hBdjP6O3y/AGPO4g=";
+      imageDigest = "sha256:053461b2b10601404a3079ac3cc9270ac10b53a7613c749ae6ba94347c6b57ea";
+      sha256 = "sha256-JWNkuNey4c1dOqXCOsSre0R5WmSieQu0dwzkK1TyIok=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -106,10 +106,10 @@
   };
   fluxer = {
     pname = "fluxer";
-    version = "2026.1221.210856";
+    version = "2026.1228.24436";
     src = fetchurl {
-      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1221.210856/appimage";
-      sha256 = "sha256-VfaZ9Urv5z5HC4zkFD7vcu0D6Vc2jbFfbfhrYrh2YG0=";
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.24436/appimage";
+      sha256 = "sha256-dvAbPgu1D50DORgfcWpkOFf/jHZCi7fCb7gNefQSGpk=";
     };
   };
   free-midi-chords = {
