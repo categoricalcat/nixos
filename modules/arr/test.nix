@@ -151,7 +151,9 @@ in
 
       virtualisation = {
         cores = 4;
-        memorySize = 3072;
+        # Seven Servarr .NET daemons plus Jellyfin and qBittorrent; 3072 MiB
+        # OOM-killed the guest under CI load after the nixpkgs .NET bump.
+        memorySize = 4096;
       };
       # Avoid python3.14-doc sphinx 9.2 failure (missing tools/static/search_scorer.js).
       documentation.doc.enable = false;
