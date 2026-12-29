@@ -168,6 +168,10 @@ in
         confine = false;
         confineWhy = "daily psql size-cap pruner over /run/bitmagnet-pg Unix socket with IPAddressDeny=any; outside Phase 3b scope";
       };
+      qbittorrent-trackers = {
+        confine = false;
+        confineWhy = "daily curl+jq tracker refresh fetching GitHub over HTTPS and posting to loopback qBittorrent; outside Phase 3b scope";
+      };
       digarr = nodeMinus // {
         why = "Bun JIT needs writable executable mappings, reads non-pid /proc, and its fs layer uses @chown (modules/arr/digarr.nix)";
         confineWhy = "Bun server reading /run/postgresql socket and loopback Lidarr/Jellyfin/llama-cpp/slskd; outside Phase 3b scope";

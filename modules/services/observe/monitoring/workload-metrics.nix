@@ -61,6 +61,10 @@ in
       };
 
       systemd.services.cadvisor = monitoringLib.mkWantsAfter [ "podman.socket" ] // {
+        # Drop nixpkgs' blocking `until curl /containers/` postStart loop:
+        # nothing orders after cadvisor (Prometheus scrapes asynchronously),
+        # and the loop held up multi-user.target for ~15s on cold boot.
+        postStart = lib.mkForce "";
         serviceConfig =
           # cAdvisor must see every PID (ProtectProc off) and may enter container
           # namespaces (RestrictNamespaces off); capabilities stay unset for

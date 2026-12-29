@@ -109,8 +109,14 @@ let
       bad=0
 
       while :; do
-        # One tick. Probing time counts towards it.
-        sleep 2 &
+        # One tick. Probing time counts towards it. Poll faster while no IPv4
+        # default route exists (cold boot / total outage) so RISE converges
+        # before network-online.target consumers fire.
+        tick_sec=2
+        if [ "$up" = 0 ] && [ -z "$(ip -4 route show default 2>/dev/null)" ]; then
+          tick_sec=0.5
+        fi
+        sleep "$tick_sec" &
         tick=$!
 
         status=0

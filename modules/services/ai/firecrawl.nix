@@ -312,6 +312,9 @@ in
         extraOptions = [
           "--network=firecrawl_internal"
           "--network=firecrawl_net"
+          # Stateless Node/NuQ workers hang on EAI_AGAIN firecrawl-redis during
+          # parallel container shutdown until SIGKILL; cap at 5s instead of 10s.
+          "--stop-timeout=5"
         ];
         # Loopback publish: podman's DNAT'd published ports bypass the
         # per-interface firewall allowlists (the host firewall accepts every

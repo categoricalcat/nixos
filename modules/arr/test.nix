@@ -232,6 +232,7 @@ in
         # OCI containers and Seerr/VPN/Soularr timers stay disabled in the offline VM.
         timers = {
           "restart-gluetun".enable = lib.mkForce false;
+          "qbittorrent-trackers".enable = lib.mkForce false;
           soularr.enable = lib.mkForce false;
           bitmagnet-prune.enable = lib.mkForce false;
         };
@@ -247,6 +248,7 @@ in
           bitmagnet-prune.enable = lib.mkForce false;
           soularr.enable = lib.mkForce false;
           "restart-gluetun".enable = lib.mkForce false;
+          "qbittorrent-trackers".enable = lib.mkForce false;
           seerr.enable = lib.mkForce false;
 
           arr-test-sops-seed = {
@@ -381,6 +383,19 @@ in
             "curl -sf http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/webapiVersion"
         ).strip()
         assert ver, "empty qBittorrent webapiVersion"
+
+        # Exercise the exact setPreferences payload used by qbittorrent-trackers.service.
+        arr.succeed(
+            "payload=$(jq -cn --arg t $'udp://tracker.example.invalid:6969/announce\\nhttp://tracker2.example.invalid:80/announce' "
+            "'{add_trackers_enabled: true, add_trackers: $t}') && "
+            "curl -fsS --data-urlencode \"json=$payload\" "
+            "http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/setPreferences >/dev/null"
+        )
+        prefs = json.loads(
+            arr.succeed("curl -fsS http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/preferences")
+        )
+        assert prefs["add_trackers_enabled"] is True, prefs
+        assert prefs["add_trackers"] == "udp://tracker.example.invalid:6969/announce\nhttp://tracker2.example.invalid:80/announce", prefs
 
     with subtest("Prowlarr has FlareSolverr + tag, custom/native indexers, and all 4 Applications"):
         tags = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/tag", KEYS["prowlarr"])

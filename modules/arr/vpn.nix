@@ -82,7 +82,26 @@ let
   podmanBin = lib.getExe' config.virtualisation.podman.package "podman";
   systemctlBin = lib.getExe' pkgs.systemd "systemctl";
   crudiniBin = lib.getExe' pkgs.crudini "crudini";
-  awkBin = lib.getExe' pkgs.gawk "awk";
+  findBin = lib.getExe' pkgs.findutils "find";
+
+  qbittorrentTrackersScript = pkgs.writeShellApplication {
+    name = "qbittorrent-trackers";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.gawk
+      pkgs.jq
+    ];
+    text = ''
+      trackers=$(curl -fsS --connect-timeout 5 --max-time 15 --retry 3 --retry-delay 5 \
+        https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt \
+        | awk 'NF { sub(/\r$/, ""); print }')
+      [ -n "$trackers" ] || exit 0
+      payload=$(jq -cn --arg t "$trackers" '{add_trackers_enabled: true, add_trackers: $t}')
+      curl -fsS --connect-timeout 5 --max-time 10 --retry 10 --retry-connrefused --retry-delay 2 \
+        --data-urlencode "json=$payload" \
+        http://127.0.0.1:${toString qbittorrent.port}/api/v2/app/setPreferences >/dev/null
+    '';
+  };
 
   # Minimal read-only Gluetun control-server role for slskd VPN readiness
   # polling (slskd Gluetun.cs reads the public IP, then the forwarded port).
@@ -312,15 +331,25 @@ lib.mkIf cfg.enable {
             ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPathEnabled' true
             ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPath'        ${lib.escapeShellArg "${mediaDir}/downloads/incomplete"}
 
-            # Fetch and inject ngosang's trackerslist (bounded so transient GitHub failures never stall boot)
-            trackers=$(${lib.getExe pkgs.curl} -fsS --connect-timeout 5 --max-time 10 https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt | ${awkBin} NF | ${awkBin} 'NR>1 {printf "\\n"} {printf "%s", $0}' || true)
-            if [ -n "$trackers" ]; then
-              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\AdditionalTrackersEnabled' true
-              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\AdditionalTrackers' "$trackers"
-            fi
-
-            chown -R qbittorrent:media ${lib.escapeShellArg qbtDir}
+            ${findBin} ${lib.escapeShellArg qbtDir} \( ! -user qbittorrent -o ! -group media \) -exec chown -h qbittorrent:media {} +
           '';
+      };
+
+      "qbittorrent-trackers" = {
+        description = "Refresh qBittorrent additional trackers list";
+        after = [
+          "network-online.target"
+          "podman-qbittorrent.service"
+        ];
+        wants = [
+          "network-online.target"
+          "podman-qbittorrent.service"
+        ];
+        serviceConfig = cfg.systemdHardening // {
+          Type = "oneshot";
+          DynamicUser = true;
+          ExecStart = lib.getExe qbittorrentTrackersScript;
+        };
       };
 
       "podman-flaresolverr" = {
@@ -340,11 +369,24 @@ lib.mkIf cfg.enable {
       };
     };
 
-    timers."restart-gluetun" = {
-      description = "Timer to restart Gluetun VPN";
-      wantedBy = [ "timers.target" ];
-      timerConfig = gluetun.rotateTimerConfig // {
-        OnCalendar = gluetun.rotateCalendar;
+    timers = {
+      "restart-gluetun" = {
+        description = "Timer to restart Gluetun VPN";
+        wantedBy = [ "timers.target" ];
+        timerConfig = gluetun.rotateTimerConfig // {
+          OnCalendar = gluetun.rotateCalendar;
+        };
+      };
+
+      "qbittorrent-trackers" = {
+        description = "Periodic qBittorrent additional trackers refresh";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "daily";
+          RandomizedDelaySec = "15m";
+          FixedRandomDelay = true;
+          Persistent = true;
+        };
       };
     };
   };

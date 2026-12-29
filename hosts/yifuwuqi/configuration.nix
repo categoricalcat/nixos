@@ -66,9 +66,18 @@ in
   # threads on this 8C/16T box so single derivations cannot saturate all cores.
   nix.settings.cores = 4;
 
-  systemd.services.nix-daemon.serviceConfig = {
-    CPUWeight = 50;
-    IOWeight = 50;
+  systemd = {
+    # Bound shutdown for units without explicit TimeoutStopSec (postgresql and
+    # podman-* keep their explicit 2min budgets).
+    settings.Manager.DefaultTimeoutStopSec = "15s";
+    user.settings.Manager.DefaultTimeoutStopSec = "10s";
+    services = {
+      "user@".serviceConfig.TimeoutStopSec = "15s";
+      nix-daemon.serviceConfig = {
+        CPUWeight = 50;
+        IOWeight = 50;
+      };
+    };
   };
 
 }

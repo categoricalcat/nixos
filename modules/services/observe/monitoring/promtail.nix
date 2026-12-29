@@ -24,6 +24,8 @@ in
   config = lib.mkIf config.services.vector.enable {
     services.vector = {
       journaldAccess = true;
+      # Cap shutdown flush retries when Loki is unreachable (nixpkgs defaults to 60s).
+      gracefulShutdownLimitSecs = 5;
 
       settings = {
         sources.journald.type = "journald";
@@ -65,6 +67,11 @@ in
     };
 
     systemd.services.vector = {
+      # Reverse-order shutdown on centralHost so vector flushes before local nginx/loki stop.
+      after = lib.optionals (hostName == allAddresses.monitoring.centralHost) [
+        "loki.service"
+        "nginx.service"
+      ];
       confinement.enable = true;
       # The journald source spawns `journalctl` from PATH; the chroot only
       # carries Exec* closures, so systemd's binary and PATH entry come along.

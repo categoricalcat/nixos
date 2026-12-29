@@ -6,7 +6,7 @@ let
   units = suffix: names: lib.concatMapStringsSep "|" (name: "${name}[.]${suffix}") names;
 
   nativeDaemons = lib.splitString " " "jellyfin radarr sonarr lidarr readarr bazarr prowlarr seerr digarr";
-  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile digarr-reconcile bitmagnet-prune recyclarr soularr restart-gluetun";
+  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile digarr-reconcile bitmagnet-prune qbittorrent-trackers recyclarr soularr restart-gluetun";
   containerNames = lib.splitString " " "gluetun qbittorrent slskd flaresolverr torrent-indexer torrent-indexer-valkey bitmagnet bitmagnet-db pinepods pinepods-db pinepods-valkey";
   containerServices = map (name: "podman-${name}") containerNames;
   allServices = nativeDaemons ++ containerServices ++ nativeOneshots;
@@ -18,6 +18,7 @@ let
     "recyclarr"
     "soularr"
     "bitmagnet-prune"
+    "qbittorrent-trackers"
     "restart-gluetun"
   ];
   host = "yifuwuqi";

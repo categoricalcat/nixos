@@ -95,6 +95,9 @@ stdenv.mkDerivation (finalAttrs: {
   # 3. Disable thinking on OpenAI-compatible (llama.cpp) recommendation requests:
   #    Digarr has no setting for it, and thinking spends the 4096-token cap and
   #    the timeout before any answer is produced.
+  # 4. Drop the hardcoded 12s Kubernetes kube-proxy drain sleep on SIGTERM:
+  #    single-node systemd has no LB probe cadence to wait out, and digarr
+  #    orders after postgresql/lidarr/llama-cpp (serializing their shutdown).
   postPatch = ''
     substituteInPlace src/core/providers/openai-compatible.ts \
       --replace-fail \
@@ -103,7 +106,10 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace src/index.ts \
       --replace-fail \
         'const server = serve({ fetch: app.fetch, port })' \
-        "const server = serve({ fetch: app.fetch, hostname: process.env.HOST || '127.0.0.1', port })"
+        "const server = serve({ fetch: app.fetch, hostname: process.env.HOST || '127.0.0.1', port })" \
+      --replace-fail \
+        '    await sleep(12_000)' \
+        ""
     substituteInPlace src/core/targets/jellyfin-family-playlist.ts \
       --replace-fail \
         "headers: { 'X-Emby-Token': apiKey }," \

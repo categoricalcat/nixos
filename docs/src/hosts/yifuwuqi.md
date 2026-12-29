@@ -6,16 +6,16 @@ ______________________________________________________________________
 
 ## 1. System & Hardware Specifications
 
-| Component               | Specification                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------- |
-| **Role**                | Central Application Server, DB, Monitoring, AI, Media                                     |
-| **Architecture**        | `x86_64-linux` (AMD APU Platform)                                                         |
-| **GPU / Acceleration**  | Radeon 680M: 4 GiB reserved, 9.65 GiB GTT shared with Linux                               |
-| **Kernel & Boot**       | Linux kernel with `sd_mod`, `amdgpu`, `nft_masq`; systemd-boot (limit 15)                 |
-| **Filesystems**         | Ext4 root (`f4da9378-1ca6-4261-94c9-05446f4a89b5`), VFAT `/boot` (`E9B8-1C69`)            |
-| **Memory / Swap**       | 24 GiB DDR5, 19.3 GiB Linux-visible; zram only (`swappiness=180`, `page-cluster=0`)       |
-| **Power Profile**       | 24/7 server mode (`performance` governor, power management sleep disabled, weekly fstrim) |
-| **Secrets Integration** | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)                           |
+| Component               | Specification                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Role**                | Central Application Server, DB, Monitoring, AI, Media                                                      |
+| **Architecture**        | `x86_64-linux` (AMD APU Platform)                                                                          |
+| **GPU / Acceleration**  | Radeon 680M: 4 GiB reserved, 9.65 GiB GTT shared with Linux                                                |
+| **Kernel & Boot**       | Linux kernel with `sd_mod`, `nft_masq` (`amdgpu` autoloaded via udev); systemd-boot (limit 15, timeout 1s) |
+| **Filesystems**         | Ext4 root (`f4da9378-1ca6-4261-94c9-05446f4a89b5`), VFAT `/boot` (`E9B8-1C69`)                             |
+| **Memory / Swap**       | 24 GiB DDR5, 19.3 GiB Linux-visible; zram only (`swappiness=180`, `page-cluster=0`)                        |
+| **Power Profile**       | 24/7 server mode (`performance` governor, power management sleep disabled, weekly fstrim)                  |
+| **Secrets Integration** | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)                                            |
 
 ### 1.1 Power and Clocking Behavior (measured 2026-11-17)
 
