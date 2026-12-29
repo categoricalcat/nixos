@@ -154,6 +154,33 @@ let
           hasCompactionOverride = false;
         };
       };
+      # A direct-listed MCP server inlines every tool schema into every
+      # request; Railway alone measured ~65k tokens and left the 96k Qwen4
+      # window ~3k of headroom after compaction. Only Firecrawl stays direct
+      # (four small tools, and `research` allows them by name).
+      testOpencodeMcpCodemode = {
+        expr = builtins.mapAttrs (_: s: s.codemode or true) opencode.mcp.servers;
+        expected = {
+          firecrawl = false;
+          railway = true;
+          figma = true;
+          jira = true;
+        };
+      };
+      # `keep.tokens` must fit inside the smallest window's compaction trigger
+      # (starry-ocean: 32k - 16k floor = 16,768) or compaction cannot fit a
+      # summary plus the kept tail.
+      testOpencodeCompactionKeep = {
+        expr = {
+          inherit (opencode.compaction) auto background;
+          keep = opencode.compaction.keep.tokens;
+        };
+        expected = {
+          auto = true;
+          background = true;
+          keep = 8000;
+        };
+      };
       testOciRefCanonicalization =
         let
           digest = "sha256:test-digest";

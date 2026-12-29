@@ -33,7 +33,6 @@ let
   remoteMcp = url: {
     type = "remote";
     inherit url;
-    codemode = false;
   };
 in
 {
@@ -56,6 +55,20 @@ in
         # Built-in websearch ships Exa (mcp.exa.ai); disable it and serve local
         # SearXNG via firecrawl_search instead.
         websearch = false;
+
+        # OpenCode sizes every request from `limit.context` (capped by
+        # `limit.input`), keeps `buffer` of it free, and starts auto-compaction
+        # at the rest. `buffer` is left at its default — the larger of 15% and
+        # 16k, so 82,304 on the 96k Qwen4 window and 49,536 on 64k. Only
+        # `keep.tokens` needs pinning: its default of 15000 is a fixed count,
+        # so on starry-ocean's 32k window the summary plus the kept tail alone
+        # exceed the 16,768-token trigger and compaction cannot fit. 8000 keeps
+        # recent turns verbatim and fits every registered window.
+        compaction = {
+          auto = true;
+          background = true;
+          keep.tokens = 8000;
+        };
 
         # Ordered policies: `tool.use` runs as a post-evaluation hook in
         # Permission.evaluate across every agent and after saved approvals, so
@@ -137,8 +150,9 @@ in
         # agents (`title`, `summary`, `explore`) pin `localModel` so heavy
         # sessions never queue titles, short summaries, or codebase searches on
         # yitaishi's `--parallel 1` slot (`title` and `summary` disable thinking
-        # via `#fast`; `compaction` stays unpinned so a 96k heavy transcript
-        # compacts on the session model rather than overflowing 64k local).
+        # via `#fast`; the `compaction` agent stays unpinned so a heavy
+        # transcript compacts on the session model, while the settings-level
+        # `compaction` block above fixes the trigger and kept-tail budget).
         agents = {
           build = localAgent;
           plan = localAgent;
@@ -223,8 +237,15 @@ in
       }
       # Shared servers from programs.mcp in the v2
       # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still
-      # emits the deprecated v1 `mcp.<name>` form. Code Mode stays off so
-      # tools remain native for llama.cpp's grammar and research's allow-list.
+      # emits the deprecated v1 `mcp.<name>` form. Firecrawl keeps
+      # `codemode = false`: its four tools cost ~1.9k tokens, llama.cpp's
+      # grammar handles them natively, and `research` allows them by name.
+      # Every other MCP server stays in Code Mode (the OpenCode default),
+      # because a direct-listed server inlines its whole schema into every
+      # request — Railway alone is 150 tools / ~65k tokens, which left a 96k
+      # Qwen4 session only ~3k of headroom after compaction and re-triggered
+      # it 31 times in one session. In Code Mode the same server costs one
+      # namespace line and the agent resolves signatures with `search`.
       # Railway/Figma/Jira stay OpenCode-only remotes; shared mcp.json is
       # still Firecrawl for the other clients.
       // {
