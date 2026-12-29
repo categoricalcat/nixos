@@ -16,7 +16,7 @@ in
       { };
   amplitube = pkgs.callPackage ../modules/audio/ik-product-manager.nix { };
   digarr = pkgs.callPackage ../packages/digarr { };
-  eslint-env = pkgs.callPackage ../packages/eslint { };
+  eslint-env = pkgs.callPackage ../packages/ts-lib/eslint { };
   sdcpp-webui = pkgs.callPackage ../modules/services/ai/sd-cpp-webui.nix { };
   torrent-indexer = pkgs.callPackage ../packages/arr/torrent-indexer.nix { };
   tpm-fido2 = pkgs.callPackage ../packages/tpm-fido2 { };

@@ -23,7 +23,7 @@ stdenv.mkDerivation {
       ./tsconfig.json
       ./tsconfig.client.json
       ./tsconfig.plugin.json
-      ../eslint/tsconfig
+      ../ts-lib/tsconfig
     ];
   };
   sourceRoot = "source/sillytavern";

@@ -1,5 +1,5 @@
 {
-  "extends": "../eslint/tsconfig/node.json",
+  "extends": "../ts-lib/tsconfig/node.json",
   "exclude": [
     "logit-bias-client.ts",
     "managed-logit-bias.ts"

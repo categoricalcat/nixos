@@ -1,5 +1,5 @@
 {
-  "extends": "../eslint/tsconfig/strictest.json",
+  "extends": "../ts-lib/tsconfig/strictest.json",
   "compilerOptions": {
     "verbatimModuleSyntax": true,
     "module": "ES2022",

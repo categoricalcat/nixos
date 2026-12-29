@@ -7,7 +7,7 @@ ignores:
   - modules/services/observe/monitoring/adguard-exporter/package.nix
   - modules/audio/ik-product-manager.nix
   - packages/digarr/default.nix
-  - packages/eslint/default.nix
+  - packages/ts-lib/eslint/default.nix
   - modules/services/ai/sd-cpp-webui.nix
   - packages/arr/torrent-indexer.nix
   - packages/tpm-fido2/default.nix

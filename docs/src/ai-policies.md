@@ -10,7 +10,7 @@ Canonical policy sources, user-scope delivery, headless handoff, verification, a
   - Role prompts: [`prompts/research.md`](../../packages/ai-policies/prompts/research.md) and [`prompts/auto-maintenance.md`](../../packages/ai-policies/prompts/auto-maintenance.md).
   - Delivery and lifecycle: [`default.nix`](../../packages/ai-policies/default.nix), [`home.nix`](../../packages/ai-policies/home.nix) (imported via [`users/home/common.nix`](../../users/home/common.nix)), [`activate.sh`](../../packages/ai-policies/activate.sh), and [`handoff.ts`](../../packages/ai-policies/handoff.ts).
   - Verification: [`check.nix`](../../packages/ai-policies/check.nix) (the `ai-policies` check), [`delivery.test.ts`](../../packages/ai-policies/delivery.test.ts), [`handoff.test.ts`](../../packages/ai-policies/handoff.test.ts), [`scenarios.json`](../../packages/ai-policies/scenarios.json), [`scenarios.test.ts`](../../packages/ai-policies/scenarios.test.ts), and [`activation-test.sh`](../../packages/ai-policies/activation-test.sh).
-  - Shared TypeScript preset: [`packages/eslint/tsconfig/node.json`](../../packages/eslint/tsconfig/node.json) extending [`packages/eslint/tsconfig/strictest.json`](../../packages/eslint/tsconfig/strictest.json) (`@tsconfig/strictest` 2.0.9).
+  - Shared TypeScript preset: [`packages/ts-lib/tsconfig/node.json`](../../packages/ts-lib/tsconfig/node.json) extending [`packages/ts-lib/tsconfig/strictest.json`](../../packages/ts-lib/tsconfig/strictest.json) (`@tsconfig/strictest` 2.0.9).
 
 ## Delivery Model (User Scope Only)
 

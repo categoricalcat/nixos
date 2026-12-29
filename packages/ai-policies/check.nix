@@ -122,7 +122,7 @@ in
               lib.fileset.toSource {
                 root = ../../.;
                 fileset = lib.fileset.unions [
-                  ../eslint/tsconfig
+                  ../ts-lib/tsconfig
                   (lib.fileset.fileFilter (f: f.hasExt "md" || f.hasExt "json" || f.hasExt "ts") ./.)
                 ];
               }

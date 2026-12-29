@@ -1,6 +1,6 @@
 # Soulseek error fixes
 
-Status: In progress. Deployed 2026-12-27 19:07 -03 and ports verified; awaiting commit and the 24h comparison (due 2026-12-28 19:07 -03).
+Status: Deployed and ports verified. Only the 24-hour journal comparison remains. The window has closed. This session on yitaishi lacks `ai-ssh`.
 
 ## Objective
 
@@ -8,7 +8,11 @@ Remove the locally caused `slskd` failures on `yifuwuqi` using the existing `glu
 
 Not fixable here: peer quota rejections (`Too many megabytes`) and peers that are offline or overloaded.
 
-## Current state (verified 2026-12-27)
+## Current state
+
+Commit `333b32c` is in `a1514ec`, which the user reports deployed on all hosts. The configuration now requests two ports, enables slskd forwarding and rotates daily at 05:00. Follow-up `45ecb3c` shortened unsuccessful download retention to 60 minutes. Compare journal events, since the retained transfer list cannot represent the full day.
+
+### Prior configuration (2026-12-27)
 
 - `modules/arr/vpn.nix` requests one Proton port, used by qBittorrent. `slskd` has `port_forwarding: false`.
 - `modules/maintenance.nix` rotates `gluetun` at `00/6:00:00`, which restarts `slskd` and cancels active transfers.
@@ -33,9 +37,15 @@ Not fixable here: peer quota rejections (`Too many megabytes`) and peers that ar
 
 ### 2. Rollout
 
-- [ ] (User) Review, commit and deploy to `yifuwuqi`.
+- [x] (User) Review, commit and deploy to `yifuwuqi`.
 - [x] (AI) Verify through `ai-ssh`: gluetun logs two forwarded ports; `slskd` logs `Forwarded port: N`, different from qBittorrent's port; qBittorrent's port is still reachable. Observed 38056 (`slskd`) and 43152, both open from outside.
 - [ ] (AI) After 24h, compare `TimedOut`, `Cancelled` and `Succeeded` counts with the baseline.
+
+Use the half-open interval from 2026-12-27 19:07 to 2026-12-28 19:07 at UTC−03. Verify journal coverage before interpreting missing states as zero. From a session with the read-only wrapper, collect only aggregated outcomes.
+
+```sh
+ai-ssh yifuwuqi "journalctl -u podman-slskd --since '2026-12-27 22:07:00 UTC' --until '2026-12-28 22:06:59.999999 UTC' --no-pager -o cat | grep -oE '\[DOWNLOAD\].* => Completed, [A-Za-z]+' | grep -oE '[A-Za-z]+$' | sort | uniq -c"
+```
 
 Baseline, `[DOWNLOAD] … => Completed, <state>` lines in the `podman-slskd` journal, 2026-12-26 19:07 to 2026-12-27 19:07 -03: `Succeeded` 1184, `TimedOut` 284, `Rejected` 51, `Cancelled` 26, `Errored` 17, `Aborted` 5.
 
@@ -52,4 +62,4 @@ Risks:
 
 ## Open questions
 
-- How much does the forwarded port reduce timeouts? Unproven; the 24h comparison answers it.
+- How did counts and shares of completed events change? The baseline has 1,567 events. Two days with different peers, traffic and rotation schedules cannot isolate the effect of forwarding.

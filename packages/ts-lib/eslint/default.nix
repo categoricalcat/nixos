@@ -19,15 +19,16 @@ buildNpmPackage {
   # each package's build; this derivation typechecks only its own config.
 
   src = lib.fileset.toSource {
-    root = ./.;
+    root = ../.;
     fileset = lib.fileset.unions [
       ./package.json
       ./package-lock.json
       ./eslint.config.ts
-      ./tsconfig
+      ../tsconfig
       ./tsconfig.json
     ];
   };
+  sourceRoot = "source/eslint";
 
   # npmDeps sees only the manifest and the lockfile, so editing the config
   # never invalidates the dependency hash.
@@ -67,7 +68,7 @@ buildNpmPackage {
     # TypeScript config through jiti (eslint's peer).
     install -Dm644 eslint.config.ts $out/lib/eslint-env/eslint.config.ts
     install -Dm644 tsconfig.json $out/lib/eslint-env/tsconfig.json
-    cp -r tsconfig $out/lib/eslint-env/
+    cp -r ../tsconfig $out/lib/
     makeWrapper ${lib.getExe nodejs_26} $out/bin/eslint \
       --add-flags "$out/lib/eslint-env/node_modules/eslint/bin/eslint.js" \
       --add-flags "--config $out/lib/eslint-env/eslint.config.ts"

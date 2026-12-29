@@ -24,7 +24,7 @@ stdenv.mkDerivation {
       (lib.fileset.fileFilter (file: file.hasExt "ts") ./.)
       ./package.json
       ./tsconfig.json
-      ../eslint/tsconfig
+      ../ts-lib/tsconfig
     ];
   };
   sourceRoot = "source/ci-bridge";

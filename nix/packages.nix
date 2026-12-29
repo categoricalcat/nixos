@@ -27,7 +27,7 @@
         firecrawl-mcp = pkgs.callPackage ../packages/firecrawl-mcp { };
         sillytavern = pkgs.callPackage ../packages/sillytavern { };
         ts-lib = pkgs.callPackage ../packages/ts-lib { };
-        eslint-env = pkgs.callPackage ../packages/eslint { };
+        eslint-env = pkgs.callPackage ../packages/ts-lib/eslint { };
         secrets = pkgs.callPackage ../secrets { };
         update-hashes = pkgs.callPackage ../packages/update-hashes { };
       };

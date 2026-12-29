@@ -11,7 +11,6 @@
 }:
 let
   tsModules = callPackage ./ts-modules.nix { };
-  tsconfigDir = ../packages/eslint/tsconfig;
   tsLibDir = ../packages/ts-lib;
   tsLibRuntimeFilter = file: file.hasExt "ts" && !(lib.hasSuffix ".test.ts" file.name);
 in
@@ -75,19 +74,19 @@ stdenv.mkDerivation {
   # Filter source files to exclude .nix edits and *.test.ts noise from consumers.
   src = lib.fileset.toSource {
     root = ../packages;
-    fileset = lib.fileset.unions (
+    fileset = lib.fileset.difference (lib.fileset.unions (
       [
         (lib.fileset.fileFilter (file: file.hasExt "ts") pkgDir)
         (pkgDir + "/package.json")
         (pkgDir + "/tsconfig.json")
-        tsconfigDir
+        (tsLibDir + "/tsconfig")
       ]
       ++ lib.optionals includeTsLib [
         (lib.fileset.fileFilter tsLibRuntimeFilter tsLibDir)
         (tsLibDir + "/package.json")
       ]
       ++ extraSrcFiles
-    );
+    )) (tsLibDir + "/eslint");
   };
   sourceRoot = "source/${srcDir}";
 
