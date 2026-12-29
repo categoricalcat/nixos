@@ -366,3 +366,40 @@ test("tools/list refreshes /config after TTL and keeps last-good listing on refr
     },
   );
 });
+
+test("FIRECRAWL_DISABLE_ASYNC hides async and job from tools/list and rejects them on tools/call", async () => {
+  const original = process.env["FIRECRAWL_DISABLE_ASYNC"];
+
+  await withCleanup(
+    async () => {
+      process.env["FIRECRAWL_DISABLE_ASYNC"] = "1";
+      const tools = await listTools();
+      assert.deepEqual(
+        tools.map((tool) => tool.name),
+        ["map", "scrape", "search"],
+      );
+
+      for (const tool of tools) {
+        assert.equal(
+          Object.hasOwn(schemaProperties(tool.inputSchema), "async"),
+          false,
+        );
+      }
+
+      await expectToolError(
+        "job",
+        { action: "status", jobId: "00000000-0000-0000-0000-000000000000" },
+        /async_requires_isolated_session/,
+      );
+      await expectToolError(
+        "scrape",
+        { async: true, url: "https://example.org" },
+        /async_requires_isolated_session/,
+      );
+    },
+    () => {
+      if (original === undefined) delete process.env["FIRECRAWL_DISABLE_ASYNC"];
+      else process.env["FIRECRAWL_DISABLE_ASYNC"] = original;
+    },
+  );
+});

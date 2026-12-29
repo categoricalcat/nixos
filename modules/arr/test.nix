@@ -584,6 +584,7 @@ in
             # Seed one removed definition (eztv) and one UI-managed indexer (limetorrents)
             # to prove pruning removes only declared removals and preserves user indexers.
             schemas = call(f"{pbase}/indexer/schema", pkey)
+            seeded = []
             for def_name, label in (("eztv", "EZTV-stale"), ("limetorrents", "LimeTorrents-UI")):
                 schema = next((s for s in schemas if (s.get("definitionName") or "").lower() == def_name), None)
                 if schema is not None:
@@ -591,21 +592,24 @@ in
                     schema["enable"] = False
                     schema["appProfileId"] = ti["appProfileId"]
                     call(f"{pbase}/indexer?forceSave=true", pkey, "POST", schema)
+                    seeded.append(def_name)
+            print(json.dumps(seeded))
         """)
-        arr.succeed(f"python3 -c {shlex.quote(dirty_prowlarr)}")
+        seeded = json.loads(arr.succeed(f"python3 -c {shlex.quote(dirty_prowlarr)}"))
 
         arr.succeed("systemctl restart arr-reconcile.service")
         indexers2 = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer", KEYS["prowlarr"])
         assert not any((i.get("definitionName") or "").lower() == "eztv" for i in indexers2), indexers2
-        if any((s.get("definitionName") or "").lower() == "limetorrents" for s in api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/schema", KEYS["prowlarr"])):
+        if "limetorrents" in seeded:
             assert any(i["name"] == "LimeTorrents-UI" for i in indexers2), indexers2
         ti2 = next(i for i in indexers2 if i["name"] == "Torrent-Indexer BR")
         assert ti2["implementation"] == "Cardigann" and ti2["enable"] is True
         expected_base = f"http://127.0.0.1:${toString ports.prowlarr}/{ti2['id']}/"
 
-        # Wait for Prowlarr's async ApplicationIndexerSync to push the new
-        # indexer ID into Radarr before mutating Radarr, so background cleanup
-        # of the deleted ID cannot race our stale-URL normalization check.
+        # Wait for Prowlarr's async ApplicationIndexerSync command queue to
+        # finish and push the new indexer ID into Radarr before mutating Radarr,
+        # so background cleanup or a second queued sync cannot race our
+        # stale-URL normalization check.
         def find_radarr_prowlarr_indexer():
             for idx in api("http://127.0.0.1:${toString ports.radarr}/api/v3/indexer", KEYS["radarr"]):
                 base = next((f.get("value") for f in idx["fields"] if f["name"] == "baseUrl"), "")
@@ -614,7 +618,9 @@ in
             return None
 
         arr.wait_until_succeeds(
-            f"curl -sf -H 'X-Api-Key: {KEYS['radarr']}' http://127.0.0.1:${toString ports.radarr}/api/v3/indexer"
+            f"curl -sf -H 'X-Api-Key: {KEYS['prowlarr']}' http://127.0.0.1:${toString ports.prowlarr}/api/v1/command"
+            " | jq -e 'all(.[]; ((.commandName // .name // \"\") != \"ApplicationIndexerSync\") or (.status != \"queued\" and .status != \"started\"))'"
+            f" && curl -sf -H 'X-Api-Key: {KEYS['radarr']}' http://127.0.0.1:${toString ports.radarr}/api/v3/indexer"
             f" | jq -e --arg u {shlex.quote(expected_base)} 'any(.[]; any(.fields[]; .name == \"baseUrl\" and .value == $u))'",
             timeout=dt.timedelta(seconds=60),
         )

@@ -5,10 +5,12 @@
 // scope, cleared between tests (test-support.ts).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 
 import { isRecord } from "../ts-lib/guards.ts";
 import { withCleanup } from "../ts-lib/outcome.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 import { mulberry32, shuffle } from "../ts-lib/test-support.ts";
 import {
   callTool,
@@ -21,8 +23,21 @@ import {
   toolText,
 } from "./test-support.ts";
 
-const { cacheKey, cacheRead, cacheWrite } = await import("./cache.ts");
+const { cacheClear, cacheKey, cacheRead, cacheWrite } =
+  await import("./cache.ts");
+
+const { transaction } = await import("./postgres.ts");
 const HOUR_MS = 3_600_000;
+
+async function readPayload(key: string) {
+  const { hit } = await cacheRead(key, 60_000);
+  return hit?.payload ?? null;
+}
+
+function setEnvironment(name: string, value: string | undefined) {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}
 
 const markdownResponse = (markdown: string) =>
   jsonResponse(JSON.stringify({ data: { markdown }, success: true }));
@@ -275,4 +290,149 @@ test("a stale refresh cannot overwrite a later generation", async () => {
   await cacheWrite(first, "old");
   const latest = await cacheRead("race", 60_000);
   assert.equal(latest.hit?.payload, "new");
+});
+
+test("byte-cap eviction removes the oldest entries first and skips entries over 8 MiB", async () => {
+  const forty = "a".repeat(40);
+  const first = await cacheRead("evict-1", 0);
+  await cacheWrite(first, forty);
+  const second = await cacheRead("evict-2", 0);
+  await cacheWrite(second, forty);
+  const third = await cacheRead("evict-3", 0);
+  await cacheWrite(third, forty, 85);
+
+  assert.equal(await readPayload("evict-1"), null);
+  assert.equal(await readPayload("evict-2"), forty);
+  assert.equal(await readPayload("evict-3"), forty);
+
+  const oversized = await cacheRead("too-large", 0);
+  await cacheWrite(oversized, "x".repeat(8 * 1024 * 1024 + 1));
+  assert.equal(await readPayload("too-large"), null);
+});
+
+test("cache isolates scope tags, session users, and v1 key prefixes", async () => {
+  const originalScope = process.env["FIRECRAWL_CACHE_SCOPE"];
+  const originalUser = process.env["FIRECRAWL_QUEUE_USER"];
+  const scopedKey = cacheKey("scrape", { url: "https://example.org/isolated" });
+  assert.match(scopedKey, /^v1:scrape:[0-9a-f]{64}$/);
+
+  await withCleanup(
+    async () => {
+      process.env["FIRECRAWL_CACHE_SCOPE"] = "scope-a";
+      await cacheWrite(await cacheRead(scopedKey, 0), "from-scope-a");
+      process.env["FIRECRAWL_CACHE_SCOPE"] = "scope-b";
+      assert.equal(await readPayload(scopedKey), null);
+
+      process.env["FIRECRAWL_CACHE_SCOPE"] = "scope-a";
+      process.env["FIRECRAWL_QUEUE_USER"] = "yi";
+      assert.equal(await readPayload(scopedKey), null);
+      await cacheWrite(await cacheRead(scopedKey, 0), "from-yi");
+      assert.equal(await readPayload(scopedKey), "from-yi");
+      await cacheClear();
+    },
+    async () => {
+      setEnvironment("FIRECRAWL_QUEUE_USER", originalUser);
+      setEnvironment("FIRECRAWL_CACHE_SCOPE", "scope-a");
+      await cacheClear();
+      setEnvironment("FIRECRAWL_CACHE_SCOPE", originalScope);
+    },
+  );
+});
+
+test("concurrent cache writers converge deterministically on the highest generation", async () => {
+  const next = mulberry32(42);
+
+  const readers = await Promise.all(
+    Array.from(
+      { length: 8 },
+      async () => await cacheRead("concurrent-race", 0),
+    ),
+  );
+
+  let highest = readers[0]!;
+
+  for (const entry of readers) {
+    if (BigInt(entry.generation ?? "0") > BigInt(highest.generation ?? "0")) {
+      highest = entry;
+    }
+  }
+
+  const ordered = shuffle(readers, next);
+
+  await Promise.all(
+    ordered.map(async (entry, index) => {
+      await Promise.resolve(index);
+      await cacheWrite(entry, `payload-${entry.generation}`);
+    }),
+  );
+
+  const final = await cacheRead("concurrent-race", 60_000);
+  assert.equal(final.hit?.payload, `payload-${highest.generation}`);
+});
+
+test("cache outages fall back gracefully and clock rewind never produces negative age", async () => {
+  const originalSocket = process.env["FIRECRAWL_QUEUE_SOCKET"];
+
+  await withCleanup(
+    async () => {
+      process.env["FIRECRAWL_QUEUE_SOCKET"] =
+        `${process.env["TMPDIR"]}/missing-pg-socket`;
+
+      const degraded = await cacheRead("outage-key", 60_000);
+      assert.deepEqual(degraded, {
+        generation: null,
+        hit: null,
+        key: "outage-key",
+      });
+      await cacheWrite(
+        { generation: "999", hit: null, key: "outage-key" },
+        "x",
+      );
+    },
+    () => {
+      setEnvironment("FIRECRAWL_QUEUE_SOCKET", originalSocket);
+    },
+  );
+
+  await withCleanup(
+    async () => {
+      mock.timers.enable({ apis: ["Date"] });
+      mock.timers.setTime(2_000_000);
+      await cacheWrite(await cacheRead("rewind-key", 0), "rewound");
+      mock.timers.setTime(1_000_000);
+      const { hit } = await cacheRead("rewind-key", 60_000);
+      assert.deepEqual(hit, { ageMs: 0, payload: "rewound" });
+    },
+    () => {
+      mock.timers.reset();
+    },
+  );
+});
+
+test("empty payloads are misses and SQLite is absent from runtime dependencies", async () => {
+  const scope = process.env["FIRECRAWL_CACHE_SCOPE"] ?? "";
+
+  await transaction(async (tx) => {
+    await tx.query(
+      `INSERT INTO mcp_v1.results (scope, key, payload, created, generation)
+       VALUES (session_user::text || ':' || $1, $2, $3, $4, 1)`,
+      [scope, "empty-bytes", Buffer.alloc(0), Date.now()],
+    );
+  });
+
+  assert.equal(await readPayload("empty-bytes"), null);
+
+  const packageJson = JSON.parse(
+    readFileSync(new URL("package.json", import.meta.url), "utf8"),
+  ) as { dependencies?: Record<string, string> };
+
+  assert.deepEqual(
+    Object.keys(packageJson.dependencies ?? {}).toSorted(compareCodeUnit),
+    ["fflate", "pg", "saxes"],
+  );
+
+  for (const file of ["./cache.ts", "./execution.ts", "./postgres.ts"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.equal(/sqlite/i.test(source), false, file);
+  }
 });

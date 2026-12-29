@@ -70,6 +70,12 @@
           }
         );
 
+        firecrawl-mcp-vm = pkgs.testers.runNixOSTest (
+          import ./firecrawl-mcp-test.nix {
+            firecrawlMcpPackage = config.packages.firecrawl-mcp;
+          }
+        );
+
         # Runs the yirukou DNS recovery module against systemd-resolved
         # configured as on yirukou, with a stub standing in for AdGuard (:53) and
         # Unbound (its loopback listener).

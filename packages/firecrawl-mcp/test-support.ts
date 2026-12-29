@@ -39,6 +39,7 @@ if (
 process.env["FIRECRAWL_CACHE_SCOPE"] = randomUUID();
 const { handleLine, respond } = await import("./firecrawl-mcp.ts");
 const { cacheClear } = await import("./cache.ts");
+const { closePool } = await import("./postgres.ts");
 export { handleLine };
 
 // --- mock HTTP ------------------------------------------------------------
@@ -96,9 +97,10 @@ before(() => {
     return dnsState.lookup(host);
   });
 });
-after(() => {
+after(async () => {
   installFetch(realFetch);
   mock.restoreAll();
+  await closePool();
 });
 afterEach(async () => {
   await cacheClear();

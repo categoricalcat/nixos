@@ -72,6 +72,11 @@ export const scrapeDefinition = {
           "Requires an approved local resource service. document, page:N (1-based, up to 10 PDF pages), or seconds:START-END (exclusive end, max 900s, audio only). Omit for Firecrawl.",
         type: "string",
       },
+      sourceVersion: {
+        description:
+          "Optional version token (e.g. sha256:... from an earlier segment) to ensure continuation stays on the same resource revision.",
+        type: "string",
+      },
       timeout: {
         description: `Per-scrape budget in ms, integer ${SCRAPE_TIMEOUT_MIN_MS}-${API_TIMEOUT_MS}.`,
         maximum: API_TIMEOUT_MS,
@@ -157,15 +162,9 @@ export async function scrape(
     optionalInt("scrape", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
     DEFAULT_MAX_AGE_MS;
 
-  const segment = selection(arguments_["segment"]);
+  const segmented = segmentExtract(arguments_, request);
 
-  if (segment) {
-    if (Object.keys(request).some((name) => name !== "url")) {
-      throw new Error("segment accepts only url and maxAge");
-    }
-
-    return extract(request.url, segment);
-  }
+  if (segmented !== null) return segmented;
 
   const key = cacheKey("scrape", { request, routing: 2 });
   const entry = await cacheRead(key, maxAge);
@@ -351,6 +350,30 @@ function scrapeRequest(arguments_: Record<string, unknown>) {
     ...(waitFor !== undefined && { waitFor }),
     ...(timeout !== undefined && { timeout }),
   };
+}
+
+function segmentExtract(
+  arguments_: Record<string, unknown>,
+  request: ReturnType<typeof scrapeRequest>,
+): null | Promise<string> {
+  const segment = selection(arguments_["segment"]);
+  const sourceVersion = arguments_["sourceVersion"];
+
+  if (sourceVersion !== undefined) {
+    if (!isNonEmptyString(sourceVersion) || sourceVersion.trim() === "") {
+      throw new TypeError("scrape: sourceVersion must be a non-empty string");
+    }
+
+    if (!segment) throw new Error("scrape: sourceVersion requires segment");
+  }
+
+  if (!segment) return null;
+
+  if (Object.keys(request).some((name) => name !== "url")) {
+    throw new Error("segment accepts only url, maxAge and sourceVersion");
+  }
+
+  return extract(request.url, segment, sourceVersion);
 }
 
 // includeTags/excludeTags only; the tool name in the message is fixed

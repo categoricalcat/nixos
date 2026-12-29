@@ -1,15 +1,29 @@
+import { createHash } from "node:crypto";
 import { request } from "node:http";
 
 import { execFileWithStdin } from "../ts-lib/cli.ts";
 import { readStreamBytes } from "../ts-lib/fs.ts";
-import { isRecord } from "../ts-lib/guards.ts";
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
 import { parseJson, Result, withCleanup } from "../ts-lib/outcome.ts";
 import { attemptSignal, scheduled } from "./execution.ts";
 import { inputLimit, OUTPUT_LIMIT } from "./limits.ts";
 import { declaredType, isHtml, isStructuredText } from "./mime.ts";
 
-const socketPath = process.env["FIRECRAWL_RESOURCE_SOCKET"];
-const speechModel = process.env["FIRECRAWL_SPEECH_MODEL"];
+export type ParseSegment =
+  | Segment
+  | { readonly kind: "text"; readonly page: 1 }
+  | { readonly kind: "text"; readonly page: number; readonly pdfOnly: true };
+
+export type Segment = NonNullable<ReturnType<typeof selection>>;
+
+interface RetrievedResource {
+  readonly body: Buffer;
+  readonly declared: null | string;
+  readonly etag: null | string;
+  readonly finalUrl: string;
+  readonly lastModified: null | string;
+  readonly sourceVersion: string;
+}
 
 interface Sandbox {
   limits: string;
@@ -18,31 +32,55 @@ interface Sandbox {
   worker: string;
 }
 
-type Segment = NonNullable<ReturnType<typeof selection>>;
-
-export function extract(url: string, segment: Segment) {
+export function extract(
+  url: string,
+  segment: Segment,
+  expectedVersion?: string,
+) {
   const isMedia = segment.kind === "media";
-  if (isMedia && !speechModel) throw new Error("speech_model_unavailable");
+
+  if (isMedia && !process.env["FIRECRAWL_SPEECH_MODEL"]) {
+    throw new Error("speech_model_unavailable");
+  }
+
   return scheduled(isMedia ? "media" : "document", url, async () => {
-    const { body, declared, finalUrl } = await retrieve(url, isMedia);
+    const resource = await retrieve(url, isMedia);
+
+    if (
+      expectedVersion !== undefined &&
+      ![resource.etag, resource.sourceVersion].includes(expectedVersion)
+    ) {
+      throw new Error("source_version_mismatch");
+    }
 
     const isText =
-      declared !== null &&
-      (isStructuredText(declared) || declared === "image/svg+xml");
+      resource.declared !== null &&
+      (isStructuredText(resource.declared) ||
+        resource.declared === "image/svg+xml");
 
     const result = await parse(
-      body,
-      isText && !isMedia ? { ...segment, kind: "text" } : segment,
+      resource.body,
+      isText && segment.kind === "document"
+        ? { ...segment, kind: "text" }
+        : segment,
     );
 
+    const range = describeRange(segment, result);
+
     const envelope = JSON.stringify({
-      declared,
-      finalUrl,
+      completeness: "unknown",
+      declared: resource.declared,
+      ...(resource.etag !== null && { etag: resource.etag }),
+      finalUrl: resource.finalUrl,
+      ...(resource.lastModified !== null && {
+        lastModified: resource.lastModified,
+      }),
+      ...(range !== null && { range }),
       requestedUrl: url,
       segment,
+      sourceVersion: resource.sourceVersion,
       version: 1,
       ...result,
-      completeness: "unknown",
       warnings: [
         isMedia
           ? "Audio only. Automatic transcription may contain errors."
@@ -56,7 +94,7 @@ export function extract(url: string, segment: Segment) {
 }
 
 export function sandboxArguments(
-  segment: Segment,
+  segment: ParseSegment,
   { limits, model, processors, worker }: Sandbox,
 ) {
   return [
@@ -105,9 +143,17 @@ export function sandboxArguments(
 export function selection(value: unknown) {
   if (value === undefined) return null;
   if (typeof value !== "string") throw new TypeError("invalid segment");
-  if (value === "document") return { kind: "document", page: 1 };
+  if (value === "document") return { kind: "document", page: 1 } as const;
   const pages = /^page:([1-9]\d{0,5})$/.exec(value);
-  if (pages) return { kind: "document", page: Number(pages[1]), pdfOnly: true };
+
+  if (pages) {
+    return {
+      kind: "document",
+      page: Number(pages[1]),
+      pdfOnly: true,
+    } as const;
+  }
+
   const time = /^seconds:(\d{1,7})-(\d{1,7})$/.exec(value);
 
   if (time) {
@@ -115,7 +161,7 @@ export function selection(value: unknown) {
     const duration = Number(time[2]) - start;
 
     if (duration > 0 && duration <= 900) {
-      return { duration, kind: "media", start };
+      return { duration, kind: "media", start } as const;
     }
   }
 
@@ -124,7 +170,37 @@ export function selection(value: unknown) {
   );
 }
 
-async function parse(body: Buffer, segment: Segment) {
+function describeRange(segment: Segment, result: Record<string, unknown>) {
+  if (segment.kind === "media") {
+    return {
+      end: segment.start + segment.duration,
+      start: segment.start,
+      unit: "seconds",
+    };
+  }
+
+  if (result["processor"] === "pdf" && isRecord(result["content"])) {
+    const pages = result["content"]["pages"];
+    const total = result["content"]["total"];
+
+    if (typeof total === "number" && Array.isArray(pages)) {
+      return {
+        end: Math.min(total, segment.page + pages.length - 1),
+        start: segment.page,
+        total,
+        unit: "pages",
+      };
+    }
+  }
+
+  return null;
+}
+
+function headerValue(value: string | string[] | undefined): null | string {
+  return isNonEmptyString(value) ? value.trim() : null;
+}
+
+async function parse(body: Buffer, segment: ParseSegment) {
   const binary = process.env["FIRECRAWL_SANDBOX"];
   const worker = process.env["FIRECRAWL_EXTRACT"];
   const limits = process.env["FIRECRAWL_PRLIMIT"];
@@ -132,7 +208,7 @@ async function parse(body: Buffer, segment: Segment) {
 
   const arguments_ = sandboxArguments(segment, {
     limits,
-    model: speechModel,
+    model: process.env["FIRECRAWL_SPEECH_MODEL"],
     processors: process.env["FIRECRAWL_PROCESSORS"] ?? "",
     worker,
   });
@@ -159,7 +235,12 @@ async function parse(body: Buffer, segment: Segment) {
 }
 
 // Only an operator-provisioned policy service may resolve URLs. No direct fallback.
-async function retrieve(url: string, isMedia: boolean) {
+async function retrieve(
+  url: string,
+  isMedia: boolean,
+): Promise<RetrievedResource> {
+  const socketPath = process.env["FIRECRAWL_RESOURCE_SOCKET"];
+
   if (!socketPath?.startsWith("/")) {
     throw new Error("resource_service_unavailable");
   }
@@ -223,7 +304,15 @@ async function retrieve(url: string, isMedia: boolean) {
       }
 
       const body = await readStreamBytes(response, inputLimit(isMedia));
-      return { body, declared, finalUrl };
+
+      return {
+        body,
+        declared,
+        etag: headerValue(response.headers["etag"]),
+        finalUrl,
+        lastModified: headerValue(response.headers["last-modified"]),
+        sourceVersion: `sha256:${createHash("sha256").update(body).digest("hex")}`,
+      };
     },
     () => {
       response.destroy();

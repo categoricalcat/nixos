@@ -70,11 +70,52 @@ in
     ];
 
     systemd.services = {
+      firecrawl-mcp-migrate = lib.mkIf config.yi.services.firecrawl.mcp.enable (
+        let
+          server = config.home-manager.users.yi.programs.mcp.servers.firecrawl;
+          firecrawlDb = hostAddresses.services.postgresql.databases.firecrawl-mcp;
+          ownerRole = "${firecrawlDb}-owner";
+          socketDir = hostAddresses.services.postgresql.socketDir;
+        in
+        {
+          description = "Migrate Firecrawl MCP PostgreSQL schema";
+          wantedBy = [ "multi-user.target" ];
+          requires = [ "postgresql.target" ];
+          after = [ "postgresql.target" ];
+          before = [ "firecrawl-mcp.service" ];
+          confinement.enable = true;
+          serviceConfig =
+            removeAttrs systemdHardening [
+              "MemoryDenyWriteExecute"
+              "ProcSubset"
+              "SystemCallFilter"
+            ]
+            // {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              BindReadOnlyPaths = [ socketDir ];
+              ExecStart = lib.escapeShellArgs [
+                server.command
+                "--migrate"
+              ];
+              Environment = [
+                "FIRECRAWL_QUEUE_DB=${firecrawlDb}"
+                "FIRECRAWL_QUEUE_SOCKET=${socketDir}"
+                "FIRECRAWL_QUEUE_USER=${ownerRole}"
+                "FIRECRAWL_QUEUE_RUNTIME_ROLE=${firecrawlDb}"
+              ];
+              DynamicUser = true;
+              User = ownerRole;
+            };
+        }
+      );
+
       firecrawl-mcp = lib.mkIf config.yi.services.firecrawl.mcp.enable (
         let
           server = config.home-manager.users.yi.programs.mcp.servers.firecrawl;
           dependencies = [
-            "postgresql.service"
+            "firecrawl-mcp-migrate.service"
+            "postgresql.target"
             "podman-firecrawl.service"
             "searx.service"
             "tailscaled.service"
@@ -84,7 +125,11 @@ in
           description = "Firecrawl MCP for yitaishi";
           wantedBy = [ "multi-user.target" ];
           wants = dependencies;
-          requires = [ "nftables.service" ];
+          requires = [
+            "firecrawl-mcp-migrate.service"
+            "nftables.service"
+            "postgresql.target"
+          ];
           after = [ "nftables.service" ] ++ dependencies;
           confinement.enable = true;
           serviceConfig =
@@ -110,6 +155,9 @@ in
                   "--env"
                   "FIRECRAWL_QUEUE_USER"
                   hostAddresses.services.postgresql.databases.firecrawl-mcp
+                  "--env"
+                  "FIRECRAWL_DISABLE_ASYNC"
+                  "1"
                 ]
                 ++ lib.concatLists (
                   lib.mapAttrsToList (name: value: [

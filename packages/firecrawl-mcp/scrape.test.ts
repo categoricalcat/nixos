@@ -325,3 +325,42 @@ test("scrape preserves HTTP status when Firecrawl returns a JSON null error body
     /firecrawl HTTP 502/,
   );
 });
+
+test("scrape validates sourceVersion, segment conflicts, and missing speech model", async () => {
+  await expectToolErrors("scrape", [
+    [
+      { sourceVersion: " ".repeat(3) },
+      /sourceVersion must be a non-empty string/,
+    ],
+    [{ sourceVersion: "sha256:abc" }, /sourceVersion requires segment/],
+    [
+      { formats: ["html"], segment: "document" },
+      /segment accepts only url, maxAge and sourceVersion/,
+    ],
+    [
+      { onlyMainContent: true, segment: "document" },
+      /segment accepts only url, maxAge and sourceVersion/,
+    ],
+    [{ segment: "seconds:0-10" }, /speech_model_unavailable/],
+  ]);
+
+  const originalModel = process.env["FIRECRAWL_SPEECH_MODEL"];
+  delete process.env["FIRECRAWL_SPEECH_MODEL"];
+
+  await withCleanup(
+    async () => {
+      await expectToolError(
+        "scrape",
+        { segment: "seconds:0-1", url: "https://example.com" },
+        /speech_model_unavailable/,
+      );
+    },
+    () => {
+      if (originalModel === undefined) {
+        delete process.env["FIRECRAWL_SPEECH_MODEL"];
+      } else {
+        process.env["FIRECRAWL_SPEECH_MODEL"] = originalModel;
+      }
+    },
+  );
+});

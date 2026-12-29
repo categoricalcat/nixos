@@ -8,13 +8,21 @@ import {
   HttpError,
   parseRetryAfterMs,
 } from "../ts-lib/http.ts";
-import { fromAsync, fromPromise, Result } from "../ts-lib/outcome.ts";
-import { locks, transaction } from "./postgres.ts";
+import {
+  fromAsync,
+  fromPromise,
+  Result,
+  withCleanup,
+} from "../ts-lib/outcome.ts";
+import { locks, transaction, type TxClient } from "./postgres.ts";
 
 export const work = new AsyncLocalStorage<{
   running: () => void;
   signal: AbortSignal;
 }>();
+
+export const QUEUE_WAIT_MS = 30_000;
+export const ACTIVE_LEASE_MS = 150_000;
 
 export function attemptSignal(ms: number) {
   return combineTimeoutSignal(ms, work.getStore()?.signal);
@@ -42,14 +50,9 @@ const backendMax = {
   web: limit("WEB", 5),
 };
 
-type Backend = keyof typeof backendMax;
+export type Backend = keyof typeof backendMax;
 const interval = limit("INTERVAL_MS", 100);
 const now = () => Number(process.hrtime.bigint() / 1_000_000n);
-
-const lock = `
-  ${locks.permits}
-  DELETE FROM permits WHERE expires <= clock_timestamp();
-`;
 
 export function httpError(response: Response, message: string, method = "GET") {
   return new HttpError(
@@ -77,8 +80,9 @@ export async function scheduled<T>(
   backend: Backend,
   url: string,
   action: () => Promise<T>,
-) {
-  const signal = work.getStore()?.signal;
+): Promise<T> {
+  const store = work.getStore();
+  const signal = store?.signal;
   signal?.throwIfAborted();
 
   const origin = url
@@ -87,40 +91,55 @@ export async function scheduled<T>(
 
   const id = randomUUID();
   const submitted = now();
-  const deadline = submitted + 30_000;
+  const deadline = submitted + QUEUE_WAIT_MS;
 
   const inserted = await fromPromise(
-    transaction(
-      `${lock}
-    INSERT INTO permits(id,backend,origin,expires)
-    SELECT '${id}','${backend}','${origin}',clock_timestamp()+interval '30 seconds'
-    WHERE (SELECT count(*) FROM permits)<${capacity} RETURNING 1;
-  `,
-      signal,
-    ),
+    transaction(async (tx) => {
+      await lockPermits(tx);
+
+      const { rowCount } = await tx.query(
+        `
+          INSERT INTO mcp_v1.permits (id, backend, origin, expires)
+          SELECT $1::uuid, $2::text, $3::text, clock_timestamp() + interval '30 seconds'
+          WHERE (SELECT count(*) FROM mcp_v1.permits) < $4
+        `,
+        [id, backend, origin, capacity],
+      );
+
+      return rowCount === 1;
+    }, signal),
   );
 
   if (Result.isFailure(inserted)) {
-    // If psql committed before abort/timeout, clean up so an orphaned lowest
+    // If the commit landed before abort/timeout, clean up so an orphaned lowest
     // ticket cannot head-of-line block the backend for its 30s lease.
-    await fromPromise(transaction(`DELETE FROM permits WHERE id='${id}';`));
+    await fromPromise(
+      transaction((tx) =>
+        tx.query("DELETE FROM mcp_v1.permits WHERE id = $1::uuid", [id]),
+      ),
+    );
     throw inserted.failure;
   }
 
-  if (inserted.success !== "1") throw new Error("queue_full: retry after 1s");
+  if (!inserted.success) throw new Error("queue_full: retry after 1s");
   let started = 0;
   let outcome = "success";
 
   const result = await fromAsync(async () => {
     started = await waitForPermit(id, backend, deadline);
-    work.getStore()?.running();
-    return await action();
+    store?.running();
+    const leaseSignal = combineTimeoutSignal(ACTIVE_LEASE_MS, signal);
+
+    return await work.run(
+      { running: store?.running ?? (() => {}), signal: leaseSignal },
+      async () => await runWithAbort(action, leaseSignal),
+    );
   });
 
   if (Result.isFailure(result)) {
     outcome = signal?.aborted ? "aborted" : "failed";
 
-    if (await coolDown(backend, result.failure)) outcome = "limited";
+    if (await didCoolDown(backend, result.failure)) outcome = "limited";
   }
 
   if (process.env["FIRECRAWL_METRICS"] === "1") {
@@ -138,7 +157,9 @@ export async function scheduled<T>(
   // Let the lease expire if cleanup fails. Replacing a completed POST's
   // result with a database error could prompt an unsafe replay.
   const released = await fromPromise(
-    transaction(`DELETE FROM permits WHERE id='${id}';`),
+    transaction((tx) =>
+      tx.query("DELETE FROM mcp_v1.permits WHERE id = $1::uuid", [id]),
+    ),
   );
 
   if (Result.isFailure(released)) {
@@ -150,35 +171,62 @@ export async function scheduled<T>(
   return result.success;
 }
 
-async function acquire(
+async function didAcquire(
   id: string,
   backend: Backend,
   signal: AbortSignal | undefined,
-) {
-  return (
-    (await transaction(
-      `${lock}
-    WITH candidate AS (
-      SELECT p.id FROM permits p
-      WHERE NOT active AND backend='${backend}'
-        AND NOT EXISTS (SELECT FROM pacing WHERE backend=p.backend AND ready>clock_timestamp())
-        AND (SELECT count(*) FROM permits WHERE active) < ${globalMax}
-        AND (SELECT count(*) FROM permits WHERE active AND backend=p.backend) < ${backendMax[backend]}
-        AND (origin='' OR (SELECT count(*) FROM permits WHERE active AND origin=p.origin) < ${originMax})
-      ORDER BY ticket LIMIT 1
-    ), granted AS (
-      UPDATE permits SET active=true, expires=clock_timestamp()+interval '150 seconds'
-      WHERE id='${id}' AND id IN (SELECT id FROM candidate) RETURNING backend
-    )
-    INSERT INTO pacing SELECT backend,clock_timestamp()+interval '${interval} milliseconds' FROM granted
-    ON CONFLICT(backend) DO UPDATE SET ready=excluded.ready RETURNING 1;
-  `,
-      signal,
-    )) === "1"
-  );
+): Promise<boolean> {
+  return await transaction(async (tx) => {
+    await lockPermits(tx);
+
+    const { rowCount } = await tx.query(
+      `
+        WITH candidate AS (
+          SELECT p.id
+          FROM mcp_v1.permits p
+          WHERE NOT p.active
+            AND p.backend = $2
+            AND NOT EXISTS (
+              SELECT 1 FROM mcp_v1.pacing pc
+              WHERE pc.backend = p.backend AND pc.ready > clock_timestamp()
+            )
+            AND (SELECT count(*) FROM mcp_v1.permits WHERE active) < $3
+            AND (
+              SELECT count(*) FROM mcp_v1.permits
+              WHERE active AND backend = p.backend
+            ) < $4
+            AND (
+              p.origin = '' OR (
+                SELECT count(*) FROM mcp_v1.permits
+                WHERE active AND origin = p.origin
+              ) < $5
+            )
+          ORDER BY p.ticket
+          LIMIT 1
+        ),
+        granted AS (
+          UPDATE mcp_v1.permits
+          SET active = true,
+              expires = clock_timestamp() + interval '150 seconds'
+          WHERE id = $1::uuid
+            AND id IN (SELECT id FROM candidate)
+          RETURNING backend
+        )
+        INSERT INTO mcp_v1.pacing (backend, ready)
+        SELECT backend, clock_timestamp() + ($6::double precision * interval '1 millisecond')
+        FROM granted
+        ON CONFLICT (backend) DO UPDATE
+          SET ready = greatest(mcp_v1.pacing.ready, excluded.ready)
+        RETURNING 1
+      `,
+      [id, backend, globalMax, backendMax[backend], originMax, interval],
+    );
+
+    return rowCount === 1;
+  }, signal);
 }
 
-async function coolDown(backend: Backend, error: unknown) {
+async function didCoolDown(backend: Backend, error: unknown): Promise<boolean> {
   if (!(error instanceof HttpError)) return false;
   if (error.status !== 429 && error.status !== 503) return false;
   const retryMs = error.retryAfterMs;
@@ -189,20 +237,72 @@ async function coolDown(backend: Backend, error: unknown) {
   );
 
   const updated = await fromPromise(
-    transaction(`${lock} UPDATE pacing SET ready=greatest(ready,
-      clock_timestamp()+interval '${ms} milliseconds') WHERE backend='${backend}';`),
+    transaction(async (tx) => {
+      await lockPermits(tx);
+      await tx.query(
+        `
+          INSERT INTO mcp_v1.pacing (backend, ready)
+          VALUES ($1, clock_timestamp() + ($2::double precision * interval '1 millisecond'))
+          ON CONFLICT (backend) DO UPDATE
+            SET ready = greatest(mcp_v1.pacing.ready, excluded.ready)
+        `,
+        [backend, ms],
+      );
+    }),
   );
 
   return Result.isSuccess(updated);
 }
 
-async function waitForPermit(id: string, backend: Backend, deadline: number) {
+async function lockPermits(tx: TxClient): Promise<void> {
+  await tx.query("SELECT pg_advisory_xact_lock($1)", [locks.permits]);
+  await tx.query(
+    "DELETE FROM mcp_v1.permits WHERE expires <= clock_timestamp()",
+  );
+}
+
+async function runWithAbort<T>(
+  action: () => Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  signal.throwIfAborted();
+  let onAbort: (() => void) | undefined;
+
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const fail = () => {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error(String(signal.reason)),
+      );
+    };
+
+    onAbort = fail;
+    signal.addEventListener("abort", fail, { once: true });
+    if (signal.aborted) fail();
+  });
+
+  return await withCleanup(
+    async () => await Promise.race([action(), aborted]),
+    () => {
+      if (onAbort !== undefined) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    },
+  );
+}
+
+async function waitForPermit(
+  id: string,
+  backend: Backend,
+  deadline: number,
+): Promise<number> {
   const signal = work.getStore()?.signal;
 
   while (now() < deadline) {
     signal?.throwIfAborted();
 
-    if (await acquire(id, backend, signal)) {
+    if (await didAcquire(id, backend, signal)) {
       signal?.throwIfAborted();
       const started = now();
       if (started < deadline) return started;

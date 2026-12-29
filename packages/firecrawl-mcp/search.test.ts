@@ -326,8 +326,10 @@ test(
           now: Date.now() + LISTING_TTL_MS + 1,
         });
         // One active config permit fills the config backend (limit 1), so a refresh would wait 30s.
-        await transaction(
-          "INSERT INTO permits(id,backend,origin,active,expires) VALUES (gen_random_uuid(),'config','',true,clock_timestamp()+interval '1 minute');",
+        await transaction((tx) =>
+          tx.query(
+            "INSERT INTO mcp_v1.permits(id,backend,origin,active,expires) VALUES (gen_random_uuid(),'config','',true,clock_timestamp()+interval '1 minute')",
+          ),
         );
 
         mockState.handler = () => {
@@ -343,7 +345,9 @@ test(
       },
       async () => {
         mock.timers.reset();
-        await transaction("DELETE FROM permits WHERE backend='config';");
+        await transaction((tx) =>
+          tx.query("DELETE FROM mcp_v1.permits WHERE backend = 'config'"),
+        );
       },
     );
   },
@@ -390,4 +394,110 @@ test("an expired listing reloads /config on a miss so newly added categories wor
       mock.timers.reset();
     },
   );
+});
+
+test("search mimeTypes forwards pageno, reranks mixed engines, leaves unfiltered untouched, and never caches partial envelopes", async () => {
+  const seenUrls: string[] = [];
+
+  const mixedEnvelope = searxBody({
+    results: [
+      {
+        content: "html page",
+        engine: "duckduckgo",
+        title: "HTML Doc",
+        url: "https://example.org/page",
+      },
+      {
+        content: "pdf report",
+        engine: "duckduckgo",
+        mime_type: "application/pdf",
+        title: "PDF Report",
+        url: "https://example.org/report",
+      },
+      {
+        content: "csv sheet",
+        engine: "brave",
+        mime_type: "text/csv",
+        title: "CSV Sheet",
+        url: "https://example.org/data",
+      },
+    ],
+  });
+
+  mockState.handler = (url) => {
+    seenUrls.push(url);
+    return jsonResponse(mixedEnvelope);
+  };
+
+  resetFetchCount();
+
+  const unfiltered = await callTool("search", {
+    pageno: 2,
+    query: "reports",
+  });
+
+  const unfilteredParsed = JSON.parse(toolText(unfiltered)) as Record<
+    string,
+    unknown
+  >;
+
+  assert.equal(Array.isArray(unfilteredParsed["results"]), true);
+  assert.equal(Object.hasOwn(unfilteredParsed, "evidence"), false);
+
+  const filtered = await callTool("search", {
+    mimeTypes: ["application/pdf", "text/csv"],
+    pageno: 2,
+    query: "reports",
+  });
+
+  const filteredParsed = JSON.parse(toolText(filtered)) as {
+    answer: { results: { title: string }[] };
+    evidence: { matches: boolean; verified: boolean }[];
+    omitted: number;
+  };
+
+  assert.equal(new URL(seenUrls[1] ?? "").searchParams.get("pageno"), "2");
+  assert.deepEqual(
+    filteredParsed.answer.results.map((item) => item.title),
+    ["PDF Report", "CSV Sheet", "HTML Doc"],
+  );
+  assert.deepEqual(
+    filteredParsed.evidence.map((item) => [item.matches, item.verified]),
+    [
+      [true, false],
+      [true, false],
+      [false, false],
+    ],
+  );
+  assert.equal(filteredParsed.omitted, 0);
+
+  const partial = searxBody({
+    results: [
+      {
+        engine: "brave",
+        mime_type: "application/pdf",
+        title: "Partial PDF",
+        url: "https://example.org/part.pdf",
+      },
+    ],
+    unresponsive_engines: [["duckduckgo", "timeout"]],
+  });
+
+  resetFetchCount();
+  mockState.handler = () => jsonResponse(partial);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const partialResult = JSON.parse(
+      toolText(
+        await callTool("search", {
+          mimeTypes: ["application/pdf"],
+          query: "partial mime",
+        }),
+      ),
+    ) as { answer: { unresponsive_engines: unknown[] } };
+
+    assert.equal(partialResult.answer.unresponsive_engines.length, 1);
+  }
+
+  assert.equal(mockState.fetchCount, 2);
 });

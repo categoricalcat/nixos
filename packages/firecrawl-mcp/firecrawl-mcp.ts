@@ -13,7 +13,7 @@
 //
 // Strictest TypeScript, type-checked at build (tsc --noEmit) and tested at
 // check (node --test, examples + seeded properties). The isolated parser loads its
-// ZIP and XML dependencies from the Nix package.
+// ZIP, XML, and PostgreSQL dependencies from the Nix package.
 
 import * as readline from "node:readline";
 
@@ -26,6 +26,7 @@ import {
 } from "../ts-lib/outcome.ts";
 import { control, disconnect, jobDefinition, submit } from "./jobs.ts";
 import { map, mapDefinition } from "./map.ts";
+import { closePool, migrateSchema } from "./postgres.ts";
 import { scrape, scrapeDefinition } from "./scrape.ts";
 import { instanceListing, search, searchDefinition } from "./search.ts";
 
@@ -51,6 +52,8 @@ interface ToolCall {
   arguments: Record<string, unknown>;
   name: string;
 }
+
+const isAsyncDisabled = () => process.env["FIRECRAWL_DISABLE_ASYNC"] === "1";
 
 // Own keys only: a plain index also resolves Object.prototype members
 // ("constructor", "toString", "__proto__") as tools or methods.
@@ -127,6 +130,10 @@ const handlers: Record<
       if (call === null) throw new Error("tools/call: missing tool name");
 
       if (call.name === "job") {
+        if (isAsyncDisabled()) {
+          throw new Error("async_requires_isolated_session");
+        }
+
         if (
           Object.keys(call.arguments).some(
             (key) => !Object.hasOwn(jobDefinition.inputSchema.properties, key),
@@ -146,6 +153,10 @@ const handlers: Record<
 
       if (typeof detached !== "boolean") {
         throw new TypeError("async must be boolean");
+      }
+
+      if (detached && isAsyncDisabled()) {
+        throw new Error("async_requires_isolated_session");
       }
 
       const unlisted = Object.keys(arguments_).filter(
@@ -176,31 +187,36 @@ const handlers: Record<
     };
   },
 
-  "tools/list": async () => ({
-    tools: [
-      ...(await Promise.all(
-        Object.entries(tools).map(async ([name, tool]) => {
-          const definition = await tool.definition();
-          return {
-            ...definition,
-            inputSchema: {
-              ...definition.inputSchema,
-              properties: {
-                ...definition.inputSchema.properties,
+  "tools/list": async () => {
+    const isAsyncOff = isAsyncDisabled();
+
+    const baseTools = await Promise.all(
+      Object.entries(tools).map(async ([name, tool]) => {
+        const definition = await tool.definition();
+        return {
+          ...definition,
+          inputSchema: {
+            ...definition.inputSchema,
+            properties: {
+              ...definition.inputSchema.properties,
+              ...(!isAsyncOff && {
                 async: {
                   description:
                     "Return a job ID immediately. Use job on this connection to poll, retrieve or cancel.",
                   type: "boolean",
                 },
-              },
+              }),
             },
-            name,
-          };
-        }),
-      )),
-      jobDefinition,
-    ],
-  }),
+          },
+          name,
+        };
+      }),
+    );
+
+    return {
+      tools: isAsyncOff ? baseTools : [...baseTools, jobDefinition],
+    };
+  },
 };
 
 export async function handleLine(line: string): Promise<null | string> {
@@ -291,11 +307,28 @@ export async function respond(
 // through symlinked entries, unlike comparing import.meta.url with
 // pathToFileURL(process.argv[1]).
 if (import.meta.main) {
-  readline
-    .createInterface({ input: process.stdin })
-    .on("close", disconnect)
-    .on("line", async (line: string) => {
-      const reply = await handleLine(line);
-      if (reply !== null) process.stdout.write(`${reply}\n`);
+  if (process.argv.includes("--migrate")) {
+    const outcome = await fromAsync(async () => {
+      const migrated = await migrateSchema();
+      process.stdout.write(`${JSON.stringify(migrated)}\n`);
     });
+
+    await closePool();
+
+    if (Result.isFailure(outcome)) {
+      console.error(errorMessage(outcome.failure));
+      process.exitCode = 1;
+    }
+  } else {
+    readline
+      .createInterface({ input: process.stdin })
+      .on("close", () => {
+        disconnect();
+        void closePool();
+      })
+      .on("line", async (line: string) => {
+        const reply = await handleLine(line);
+        if (reply !== null) process.stdout.write(`${reply}\n`);
+      });
+  }
 }

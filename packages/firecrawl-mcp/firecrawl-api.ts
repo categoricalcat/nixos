@@ -5,7 +5,7 @@ import dns from "node:dns/promises";
 
 import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
 import { fromPromise, Result } from "../ts-lib/outcome.ts";
-import { decodeJsonResult, Schema } from "../ts-lib/schema.ts";
+import { decodeJsonResult, RecordUnknown } from "../ts-lib/schema.ts";
 import { attemptSignal, httpError, readBody, scheduled } from "./execution.ts";
 
 const API = (
@@ -19,18 +19,15 @@ export const API_TIMEOUT_MS = 120_000;
 
 // Shapes read from Firecrawl API responses. Non-object bodies (including JSON
 // `null`) fall back to {} in callApi so error handling always preserves the
-// HTTP status code.
-const optionalField = Schema.optionalKey(Schema.Unknown);
-
-const ApiEnvelope = Schema.Struct({
-  data: optionalField,
-  error: optionalField,
-  links: optionalField,
-  success: optionalField,
-  warning: optionalField,
-});
-
-type ApiResponse = typeof ApiEnvelope.Type;
+// HTTP status code; extra response fields and key order are preserved.
+interface ApiResponse {
+  readonly data?: unknown;
+  readonly error?: unknown;
+  readonly links?: unknown;
+  readonly [key: string]: unknown;
+  readonly success?: unknown;
+  readonly warning?: unknown;
+}
 
 // Firecrawl misreports a host that does not resolve: scrape's SSRF guard
 // calls it a private/internal address, and map answers success with no
@@ -111,7 +108,7 @@ async function post(path: string, body: unknown): Promise<ApiResponse> {
 
   const raw = await readBody(response);
   // An empty/invalid body stays {}; property access stays safe below.
-  const parsed = decodeJsonResult(ApiEnvelope, raw);
+  const parsed = decodeJsonResult(RecordUnknown, raw);
 
   const json: ApiResponse = Result.isSuccess(parsed) ? parsed.success : {};
 
