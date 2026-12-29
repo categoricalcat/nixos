@@ -62,8 +62,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:053461b2b10601404a3079ac3cc9270ac10b53a7613c749ae6ba94347c6b57ea";
-      sha256 = "sha256-JWNkuNey4c1dOqXCOsSre0R5WmSieQu0dwzkK1TyIok=";
+      imageDigest = "sha256:80921372e00d7cf191d669be47c0f4f1e414b10a62bcc1d7b6243a60ba91aaad";
+      sha256 = "sha256-ctR2lCYwI1UJJEUBpQAIqZcw2UokDEJkxXS135FpiZI=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -141,8 +141,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:8ea349fb19289cb48f47b2a29d780117bfeef6f8885e6c9d4115cd36d5353d29";
-      sha256 = "sha256-ZMO4GHrmtWuvJVrAhCK6VHkVFhiePIx5/SB17xX6zFA=";
+      imageDigest = "sha256:c82194893755302d2c4207e8a1a78a465eda14ca905e840b67b52bd248e82c44";
+      sha256 = "sha256-m+xNK71kzFS0cURTnNtbLWwfc1GLqQ7haZrWFrErufA=";
       finalImageTag = "latest";
       arch = "amd64";
     };
