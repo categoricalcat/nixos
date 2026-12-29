@@ -64,10 +64,12 @@ const generateTrialSnapshot = (trial: number, random: () => number) => {
   let nextIno = 1;
   const itemCount = 2 + Math.floor(random() * 5);
   const torrentCount = 1 + Math.floor(random() * 5);
+
   const itemPaths = Array.from(
     { length: itemCount },
     (_, index) => `/persist/media/movies/Item_${String(index)}`,
   );
+
   const torrentInodes = new Map<string, Set<string>>();
 
   for (let tIndex = 0; tIndex < torrentCount; tIndex += 1) {
@@ -130,6 +132,7 @@ const generateTrialSnapshot = (trial: number, random: () => number) => {
     libraries: LIBRARIES,
     torrents,
   };
+
   return {
     snapshot,
     targetPath: itemPaths[0] ?? "/persist/media/movies/Item_0",
@@ -328,6 +331,7 @@ const assertTrialInvariants = (
       .filter((file) => file.path.startsWith(`${targetPath}/`))
       .map((file) => inodeKey(file.dev, file.ino)),
   );
+
   const keptLibraryInodes = new Set(
     snapshot.files
       .filter(
@@ -337,7 +341,9 @@ const assertTrialInvariants = (
       )
       .map((file) => inodeKey(file.dev, file.ino)),
   );
+
   const deletedHashes = new Set(plan.deleteTorrents.map((item) => item.hash));
+
   const sharedHashes = new Set(
     plan.keptSharedTorrents.map((item) => item.torrent.hash),
   );
@@ -345,9 +351,11 @@ const assertTrialInvariants = (
   for (const torrent of snapshot.torrents) {
     const tInodes = torrentInodes.get(torrent.hash) ?? new Set<string>();
     const isTouchesTarget = [...tInodes].some((key) => targetInodes.has(key));
+
     const isTouchesKept = [...tInodes].some((key) =>
       keptLibraryInodes.has(key),
     );
+
     assert.equal(
       deletedHashes.has(torrent.hash),
       isTouchesTarget && !isTouchesKept,
@@ -363,9 +371,11 @@ const assertTrialInvariants = (
   }
 
   const beforeUnique = classifyMediaGraph(snapshot).totalUniqueBytes;
+
   const deletedDirectories = new Set(
     plan.deleteTorrents.map((item) => item.contentPath),
   );
+
   const remainingFiles = snapshot.files.filter(
     (file) =>
       !file.path.startsWith(`${targetPath}/`) &&
@@ -374,11 +384,13 @@ const assertTrialInvariants = (
           !(file.path === directory || file.path.startsWith(`${directory}/`)),
       ),
   );
+
   const afterUnique = classifyMediaGraph({
     ...snapshot,
     files: remainingFiles,
     torrents: snapshot.torrents.filter((item) => !deletedHashes.has(item.hash)),
   }).totalUniqueBytes;
+
   assert.equal(plan.reclaimedBytes, beforeUnique - afterUnique);
 };
 
@@ -390,6 +402,7 @@ test("property: planPathRemoval satisfies zero-collateral, shared-protection, an
       trial,
       random,
     );
+
     assertTrialInvariants(snapshot, targetPath, torrentInodes);
   }
 });

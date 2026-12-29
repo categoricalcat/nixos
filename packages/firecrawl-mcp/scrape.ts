@@ -1,7 +1,15 @@
 // The `scrape` tool: one URL through the self-hosted Firecrawl API, exposing
 // only the options this deployment serves.
 
-import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
+import { extract, selection } from "./binary.ts";
+import {
+  CACHE_MAX_AGE_MS,
+  cacheHitNote,
+  cacheKey,
+  cacheRead,
+  cacheWrite,
+  type Entry,
+} from "./cache.ts";
 import {
   API_TIMEOUT_MS,
   assertResolves,
@@ -11,6 +19,7 @@ import {
   requireUrl,
 } from "./firecrawl-api.ts";
 import { isNonEmptyString, isRecord } from "./guards.ts";
+import { resource } from "./mime.ts";
 
 // Formats this deployment serves, in schema-enum order. `summary` needs an
 // LLM and `audio`/`video`/`redactPII` need fire services this instance does
@@ -24,7 +33,7 @@ const DEFAULT_MAX_AGE_MS = 86_400_000;
 export const scrapeDefinition = {
   description:
     "Scrape a single URL and return its markdown (default), or the whole " +
-    "document as JSON when formats beyond markdown are requested.",
+    "document as JSON when formats beyond markdown are requested. Declared PDF and text/data conversions return JSON with provenance.",
   inputSchema: {
     additionalProperties: false,
     properties: {
@@ -57,6 +66,11 @@ export const scrapeDefinition = {
       onlyMainContent: {
         description: "Drop boilerplate (default true).",
         type: "boolean",
+      },
+      segment: {
+        description:
+          "Requires an approved local resource service. document, page:N (1-based, up to 10 PDF pages), or seconds:START-END (exclusive end, max 900s, audio only). Omit for Firecrawl.",
+        type: "string",
       },
       timeout: {
         description: `Per-scrape budget in ms, integer ${SCRAPE_TIMEOUT_MIN_MS}-${API_TIMEOUT_MS}.`,
@@ -104,8 +118,10 @@ function scrapeFacts(
   const statusCode = isRecord(metadata) ? metadata["statusCode"] : undefined;
   const warning = data["warning"];
   const requestedFormats = formats ?? ["markdown"];
+
   const errorStatus =
     typeof statusCode === "number" && statusCode >= 400 ? statusCode : null;
+
   const hasError = isNonEmptyString(metaError) || errorStatus !== null;
 
   return {
@@ -121,12 +137,13 @@ function scrapeFacts(
   };
 }
 
-const storeIfClean = (
-  key: string,
+const storeIfClean = async (
+  key: Entry,
   payload: string,
   isClean: boolean,
-): string => {
-  if (isClean) cacheWrite(key, "scrape", payload);
+  kind: "J" | "M" = "M",
+): Promise<string> => {
+  if (isClean) await cacheWrite(key, kind + payload);
 
   return payload;
 };
@@ -135,28 +152,75 @@ export async function scrape(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   const request = scrapeRequest(arguments_);
+
   const maxAge =
     optionalInt("scrape", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
     DEFAULT_MAX_AGE_MS;
-  const key = cacheKey("scrape", request);
-  const cached = cacheRead(key, maxAge);
 
-  if (cached !== null) return cached;
+  const segment = selection(arguments_["segment"]);
+
+  if (segment) {
+    if (Object.keys(request).some((name) => name !== "url")) {
+      throw new Error("segment accepts only url and maxAge");
+    }
+
+    return extract(request.url, segment);
+  }
+
+  const key = cacheKey("scrape", { request, routing: 2 });
+  const entry = await cacheRead(key, maxAge);
+  const cached = entry.hit;
+
+  if (cached !== null) return cachedScrape(cached);
 
   const json = await callApi("/v2/scrape", request);
   const data = json.data;
 
-  if (!isRecord(data))
+  if (!isRecord(data)) {
     throw new Error(`scrape: ${request.url} returned no data`);
+  }
 
   const facts = scrapeFacts(data, request.formats);
-  const document = documentPayload(data, key, facts);
+
+  if (isNonEmptyString(json.warning)) {
+    facts.warning = json.warning;
+    facts.isClean = false;
+  }
+
+  if (!facts.hasError) {
+    const converted = resource(
+      data,
+      request.url,
+      facts.requestedFormats.some((format) => format !== "markdown") ||
+        ["includeTags", "excludeTags", "onlyMainContent", "waitFor"].some(
+          (name) => Object.hasOwn(request, name),
+        ),
+    );
+
+    if (converted !== null) {
+      if (!facts.isClean) {
+        throw new Error(
+          `scrape: degraded conversion (${String(facts.warning)})`,
+        );
+      }
+
+      return storeIfClean(entry, converted, true, "J");
+    }
+  }
+
+  const document = await documentPayload(data, entry, facts);
 
   if (document !== null) return document;
 
-  const markdown = markdownPayload(data, key, facts);
+  const markdown = await markdownPayload(data, entry, facts);
 
   return markdown === null ? emptyScrapeError(request.url, facts) : markdown;
+}
+
+function cachedScrape({ ageMs, payload }: NonNullable<Entry["hit"]>) {
+  return (
+    payload.slice(1) + (payload.startsWith("J") ? "" : cacheHitNote(ageMs))
+  );
 }
 
 // A returned format requested beyond markdown sends the whole document, so
@@ -164,16 +228,19 @@ export async function scrape(
 // synthesized an empty shell/list alongside metadata.error or HTTP >= 400.
 function documentPayload(
   data: Record<string, unknown>,
-  key: string,
+  key: Entry,
   facts: ScrapeFacts,
-): null | string {
+): null | Promise<string> {
   const hasContent = facts.requestedFormats.some((format) =>
     hasFormatContent(format, data),
   );
+
   const skip = !facts.hasNonMarkdown || (!hasContent && facts.hasError);
 
   // Degraded/error documents re-scrape next time rather than stick.
-  return skip ? null : storeIfClean(key, JSON.stringify(data), facts.isClean);
+  return skip
+    ? null
+    : storeIfClean(key, JSON.stringify(data), facts.isClean, "J");
 }
 
 // Firecrawl answers 200/success:true with empty content when an engine fails
@@ -184,6 +251,7 @@ async function emptyScrapeError(
   facts: ScrapeFacts,
 ): Promise<string> {
   await assertResolves("scrape", url);
+
   const reasons = [facts.warning, facts.metaError].filter((reason) =>
     isNonEmptyString(reason),
   );
@@ -217,9 +285,9 @@ function hasFormatContent(
 
 function markdownPayload(
   data: Record<string, unknown>,
-  key: string,
+  key: Entry,
   facts: ScrapeFacts,
-): null | string {
+): null | Promise<string> {
   const markdown = data["markdown"];
 
   if (!isNonEmptyString(markdown)) return null;
@@ -247,11 +315,13 @@ function scrapeRequest(arguments_: Record<string, unknown>) {
   const formats = arguments_["formats"];
   const includeTags = stringArray(arguments_, "includeTags");
   const excludeTags = stringArray(arguments_, "excludeTags");
+
   const onlyMainContent = optionalBoolean(
     "scrape",
     arguments_,
     "onlyMainContent",
   );
+
   const waitFor = optionalInt(
     "scrape",
     arguments_,
@@ -259,6 +329,7 @@ function scrapeRequest(arguments_: Record<string, unknown>) {
     0,
     WAIT_FOR_MAX_MS,
   );
+
   const timeout = optionalInt(
     "scrape",
     arguments_,

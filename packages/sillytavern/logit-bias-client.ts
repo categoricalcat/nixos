@@ -25,6 +25,32 @@ type SillyTavernGlobal = {
   };
 };
 
+const fetchBias = async (
+  endpoint: string,
+  entries: BiasEntry[],
+  model: string,
+  getRequestHeaders: () => Record<string, string>,
+): Promise<Record<string, unknown>> => {
+  const reply = await fetch("/api/plugins/nix-llama-bias/bias", {
+    body: JSON.stringify({ endpoint, entries, model }),
+    headers: getRequestHeaders(),
+    method: "POST",
+    redirect: "error",
+  });
+
+  if (!reply.ok) {
+    throw new Error(`llama.cpp logit bias returned HTTP ${reply.status}`);
+  }
+
+  const bias: unknown = await reply.json();
+
+  if (!bias || typeof bias !== "object" || Array.isArray(bias)) {
+    throw new Error("Invalid llama.cpp logit bias response");
+  }
+
+  return bias as Record<string, unknown>;
+};
+
 const sillyTavern = (): SillyTavernGlobal => {
   const value = (globalThis as { SillyTavern?: SillyTavernGlobal }).SillyTavern;
 
@@ -50,8 +76,10 @@ export function init() {
     logit_bias?: unknown;
     model: string;
   };
+
   const { chatCompletionSettings, eventSource, eventTypes, getRequestHeaders } =
     sillyTavern().getContext();
+
   let cache: undefined | { bias: Record<string, unknown>; key: string };
   eventSource.on(
     eventTypes.OAI_PRESET_CHANGED_BEFORE,
@@ -131,35 +159,21 @@ export function init() {
 
       const key = JSON.stringify([endpoint, model, entries]);
 
-      try {
-        if (cache?.key !== key) {
-          const reply = await fetch("/api/plugins/nix-llama-bias/bias", {
-            body: JSON.stringify({ endpoint, entries, model }),
-            headers: getRequestHeaders(),
-            method: "POST",
-            redirect: "error",
-          });
+      if (cache?.key !== key) {
+        const [settled] = await Promise.allSettled([
+          fetchBias(endpoint, entries, model, getRequestHeaders),
+        ] as const);
 
-          if (!reply.ok) {
-            throw new Error(
-              `llama.cpp logit bias returned HTTP ${reply.status}`,
-            );
-          }
-
-          const bias: unknown = await reply.json();
-
-          if (!bias || typeof bias !== "object" || Array.isArray(bias)) {
-            throw new Error("Invalid llama.cpp logit bias response");
-          }
-
-          cache = { bias: bias as Record<string, unknown>, key };
+        if (settled.status === "rejected") {
+          console.error("SillyTavern Nix logit bias:", settled.reason);
+          return;
         }
 
-        if (Object.keys(cache.bias).length > 0) {
-          payload.logit_bias = cache.bias;
-        }
-      } catch (error) {
-        console.error("SillyTavern Nix logit bias:", error);
+        cache = { bias: settled.value, key };
+      }
+
+      if (Object.keys(cache.bias).length > 0) {
+        payload.logit_bias = cache.bias;
       }
     },
   );

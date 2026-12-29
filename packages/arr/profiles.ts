@@ -77,6 +77,7 @@ const patchToggleEntries = (
 
   const desired = new Set(allowedNames.map((entry) => entry.toLowerCase()));
   const matched = new Set<string>();
+
   const updated = list.map((entry) => {
     const nested = entry[nestedKey];
 
@@ -243,6 +244,7 @@ export const applyQualityProfileTarget = (
   appName: string,
 ): Record<string, unknown> => {
   const context = `${appName} qualityProfile ${target.name}`;
+
   const items = asRecords(base["items"]).map((entry) =>
     parseQualityItem(entry, context),
   );
@@ -260,8 +262,10 @@ export const applyQualityProfileTarget = (
   }
 
   const allowed = new Set(target.allowed.map((name) => name.toLowerCase()));
+
   const isAllowed = ({ names }: QualityItem): boolean =>
     names.some((name) => allowed.has(name));
+
   const cutoff = items.find(({ names }) =>
     names.includes(target.cutoff.toLowerCase()),
   );

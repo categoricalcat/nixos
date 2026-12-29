@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 export const name = "auto-continue-max-tokens";
+
 export const continuationText =
   "Continue exactly where the previous response was cut off. " +
   "Do not restart, repeat, or summarize completed work. Finish the pending task, " +
@@ -11,6 +12,7 @@ export function apply(context) {
 
   context.on("agent/turn-stopping", async ({ agent, signal, turn }) => {
     if (signal.aborted || agent.inbox.nextStep.length > 0) return;
+
     const event = agent.session
       .snapshotEvents()
       .findLast(
@@ -18,10 +20,12 @@ export function apply(context) {
           candidate.type === "assistant/message" &&
           candidate.data.turn === turn,
       );
+
     if (
       event?.data.message.source.replayState?.response?.stopReason !== "length"
-    )
+    ) {
       return;
+    }
 
     const previous = continuations.get(agent);
     const count = previous?.turn === turn ? previous.count : 0;
@@ -29,14 +33,19 @@ export function apply(context) {
 
     continuations.set(agent, { count: count + 1, turn });
 
-    try {
-      await agent.ctx
-        .get("compaction")
-        ?.compactIfNeeded(agent, "context-overflow", signal);
-    } catch (error) {
+    const [compacted] = await Promise.allSettled([
+      (async () =>
+        await agent.ctx
+          .get("compaction")
+          ?.compactIfNeeded(agent, "context-overflow", signal))(),
+    ]);
+
+    if (compacted.status === "rejected") {
       context.logger.warn(
         "forced compaction before output-limit continuation failed: %s",
-        error instanceof Error ? error.message : String(error),
+        compacted.reason instanceof Error
+          ? compacted.reason.message
+          : String(compacted.reason),
       );
     }
 
@@ -48,6 +57,7 @@ export function apply(context) {
         type: "text",
       }),
     ]);
+
     const source = Object.freeze({ kind: "max-token-continuation" });
     agent.steer(
       Object.freeze({

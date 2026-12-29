@@ -45,6 +45,7 @@ export function handoff(role: string, requests: readonly string[]): string {
     if (!text) throw new Error(`Missing guidance: ${file}`);
     return text;
   });
+
   return [...sections, role.trim()].join("\n\n");
 }
 

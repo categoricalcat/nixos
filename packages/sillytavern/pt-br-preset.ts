@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { fail, usage } from "./cli.ts";
 import { isRecord } from "./guards.ts";
 import { readObjectFile, stringifyJson } from "./json.ts";
+import { fromThrowable } from "./outcome.ts";
 
 export const PT_BR_PRESET_SUFFIX = " (pt-BR)";
 export const PT_BR_LANG_ID = "nix-pt-br-language";
@@ -32,8 +33,9 @@ const identifierOf = (value: unknown): unknown =>
   isRecord(value) ? value["identifier"] : undefined;
 
 const insertLang = (order: unknown[], finalId: unknown): unknown[] => {
-  if (order.some((entry) => identifierOf(entry) === PT_BR_LANG_ID))
+  if (order.some((entry) => identifierOf(entry) === PT_BR_LANG_ID)) {
     return order;
+  }
 
   const ids = order.map((entry) => identifierOf(entry));
   const final = finalId == null ? -1 : ids.indexOf(finalId);
@@ -59,18 +61,23 @@ export const injectPtBr = (
   preset: Record<string, unknown>,
 ): Record<string, unknown> => {
   const prompts = Array.isArray(preset["prompts"]) ? preset["prompts"] : [];
+
   const finalPrompt = prompts.find(
     (prompt) => isRecord(prompt) && prompt["name"] === "| Final Instructions",
   );
+
   const finalId = isRecord(finalPrompt)
     ? (finalPrompt["identifier"] ?? null)
     : null;
+
   const nextPrompts = prompts.some(
     (prompt) => identifierOf(prompt) === PT_BR_LANG_ID,
   )
     ? prompts
     : [...prompts, langPrompt];
+
   const promptOrder = preset["prompt_order"];
+
   const nextOrder =
     Array.isArray(promptOrder) && promptOrder.length > 0
       ? promptOrder.map((entry) => {
@@ -92,11 +99,13 @@ if (import.meta.main) {
   const [file] = process.argv.slice(2);
 
   if (file !== undefined && process.argv.length === 3) {
-    try {
+    const outcome = fromThrowable(() => {
       const next = injectPtBr(readObjectFile(file, "preset"));
       writeFileSync(1, stringifyJson(next));
-    } catch (error) {
-      fail("sillytavern-pt-br-preset", error);
+    });
+
+    if (!outcome.ok) {
+      fail("sillytavern-pt-br-preset", outcome.error);
     }
   } else {
     usage(

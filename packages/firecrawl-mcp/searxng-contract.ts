@@ -15,6 +15,7 @@
 // silently, cap silently, or run with no time budget.
 
 import { isNonEmptyString, isRecord } from "./guards.ts";
+import { parseJson } from "./outcome.ts";
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -106,6 +107,7 @@ export function encodeSearchQuery(
     q: query,
     safesearch: "0",
   });
+
   encodeNames("categories", arguments_["categories"], listing, parameters);
   encodeNames("engines", arguments_["engines"], listing, parameters);
 
@@ -142,6 +144,7 @@ function assertSomeEngineRuns(
 ): void {
   if (listing === null || hasSpecificBang(query, listing)) return;
   const pageno = arguments_["pageno"];
+
   const filters = [
     ...(arguments_["time_range"] === undefined
       ? []
@@ -155,15 +158,18 @@ function assertSomeEngineRuns(
       ? [{ parameter: "pageno", runs: (engine: EngineInfo) => engine.paging }]
       : []),
   ];
+
   if (filters.length === 0) return;
   const explicit = nameSet(arguments_["engines"]);
   const categories = nameSet(arguments_["categories"]);
+
   const enabledSelected = [...listing.engines].filter(
     ([name, engine]) =>
       explicit.has(name) ||
       (engine.enabled &&
         engine.categories.some((category) => categories.has(category))),
   );
+
   // Non-tab categories omit disabled_engines in SearXNG's Preferences, so
   // disabled engines in them still run; when no enabled engine matched an
   // explicit category list, reject only if even disabled engines in those
@@ -196,9 +202,11 @@ function assertSomeEngineRuns(
 // engine selection.
 function hasSpecificBang(query: string, listing: SearxngListing): boolean {
   if (!query.includes("!")) return false;
+
   const shortcuts = new Set(
     Array.from(listing.engines.values(), (engine) => engine.shortcut),
   );
+
   return query
     .trim()
     .split(/\s+/)
@@ -256,13 +264,13 @@ export function normalizeLanguage(value: unknown): string {
 // itself is returned to the agent verbatim, so validation covers only
 // results/answers/infoboxes/unresponsive_engines.
 export function parseSearxEnvelopeBody(body: string): SearxEnvelope {
-  let json: unknown;
+  const parsed = parseJson(body);
 
-  try {
-    json = JSON.parse(body);
-  } catch {
+  if (!parsed.ok) {
     throw new Error("search: malformed searxng response (invalid JSON)");
   }
+
+  const json = parsed.value;
 
   if (!isRecord(json)) {
     throw new Error("search: malformed searxng response (not an object)");

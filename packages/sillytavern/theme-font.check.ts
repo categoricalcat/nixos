@@ -34,6 +34,7 @@ const main = (): void => {
 
     const custom =
       "/* Put custom styles here. */\nbody { color: red; }\n\np { margin: 0; }\n";
+
     const lines = block.trimEnd().split("\n");
     const oldBlock = `${lines[0]}\n@font-face { font-family: "Old"; }\n${lines.at(-1)}\n`;
     writeFileSync(css, `${oldBlock}${custom}${block}${oldBlock}`);

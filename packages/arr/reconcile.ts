@@ -25,12 +25,15 @@ const findStaleApps = async (
 
   for (const { client, name } of appEntries) {
     const indexers = asRecords(await client.req("GET", "indexer"));
+
     const hasEnabled = indexers.some((indexer) =>
       ENABLE_FLAGS.some((flag) => indexer[flag]),
     );
+
     const isReferencingDomain = indexers.some((indexer) =>
       String(getField(indexer, "baseUrl") ?? "").includes(prowlarrDomain),
     );
+
     if (!hasEnabled || isReferencingDomain) staleApps.push(name);
   }
 
@@ -54,12 +57,15 @@ export const main = async (): Promise<void> => {
 
   const parsed: unknown = JSON.parse(readFileSync(targetsPath, "utf8"));
   const targets = parseTargets(parsed);
+
   const keys = loadCredentials(credentialsDirectory, [
     "prowlarr",
     ...Object.keys(targets.apps),
   ]);
+
   const prowlarrKey = mustKey(keys, "prowlarr");
   const prowlarr = new ServarrClient(targets.prowlarrUrl, "v1", prowlarrKey);
+
   const appEntries = Object.entries(targets.apps).map(([name, config]) => ({
     client: new ServarrClient(
       config.url,
@@ -80,12 +86,14 @@ export const main = async (): Promise<void> => {
       .toLowerCase()
       .includes("limetorrents"),
   );
+
   const ltId =
     lt !== undefined &&
     typeof lt["id"] === "number" &&
     Number.isSafeInteger(lt["id"])
       ? lt["id"]
       : null;
+
   const knownHosts = prowlarrHosts(targets.prowlarrUrl, targets.prowlarrDomain);
   let total = 0;
 

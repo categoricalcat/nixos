@@ -52,8 +52,8 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/lib/jellyfin \
-      client.ts guards.ts merge.ts package.json reconcile.ts resources.ts \
-      seed-apikey.ts
+      client.ts guards.ts merge.ts outcome.ts package.json reconcile.ts \
+      resources.ts seed-apikey.ts
     makeWrapper ${lib.getExe nodejs_26} $out/bin/jellyfin-reconcile \
       --add-flags "$out/lib/jellyfin/reconcile.ts"
     makeWrapper ${lib.getExe nodejs_26} $out/bin/jellyfin-seed-apikey \

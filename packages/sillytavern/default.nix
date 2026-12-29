@@ -60,9 +60,9 @@ stdenv.mkDerivation {
     runHook preInstall
     install -Dm644 -t $out/lib/sillytavern \
       cli.ts community-preset.ts community-preset.check.ts guards.ts json.ts \
-      logit-bias.check.ts package.json preset-build.ts pt-br-preset.ts \
-      settings-overlay.ts settings-overlay.check.ts test-support.ts \
-      theme-font.ts theme-font.check.ts
+      logit-bias.check.ts outcome.ts package.json preset-build.ts \
+      pt-br-preset.ts settings-overlay.ts settings-overlay.check.ts \
+      test-support.ts theme-font.ts theme-font.check.ts
     install -Dm644 dist/client/logit-bias-client.js \
       $out/share/sillytavern/logit-bias-client.js
     install -Dm644 dist/plugin/managed-logit-bias.js \

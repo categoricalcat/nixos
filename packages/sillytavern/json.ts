@@ -16,13 +16,16 @@ import {
 import path from "node:path";
 
 import { isRecord } from "./guards.ts";
+import { fromThrowable } from "./outcome.ts";
 
 export const parseJson = (text: string, label: string): unknown => {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
+  const parsed = fromThrowable(() => JSON.parse(text) as unknown);
+
+  if (!parsed.ok) {
     throw new Error(`${label} must contain exactly one JSON value`);
   }
+
+  return parsed.value;
 };
 
 export const readJsonFile = (file: string, label: string): unknown =>
@@ -92,12 +95,18 @@ export const writeFileAtomic = (target: string, content: string): void => {
     `.${path.basename(target)}.${randomBytes(6).toString("hex")}`,
   );
 
-  try {
+  const outcome = fromThrowable(() => {
     writeFileSync(temporary, content, { flag: "wx", mode: 0o600 });
     chmodSync(temporary, 0o600);
     renameSync(temporary, target);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
+  });
+
+  if (outcome.ok) {
+    return;
   }
+
+  fromThrowable(() => {
+    rmSync(temporary, { force: true });
+  });
+  throw outcome.error;
 };

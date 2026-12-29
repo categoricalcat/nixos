@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { readSecretFile } from "./guards.ts";
+import { fromThrowable, withSyncCleanup } from "./outcome.ts";
 
 export type SeedResult =
   "created" | "missing-db" | "missing-table" | "unchanged" | "updated";
@@ -21,42 +22,50 @@ export const seedApiKey = (
   if (!existsSync(databasePath)) return "missing-db";
   const database = new DatabaseSync(databasePath);
 
-  try {
-    const table = database
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ApiKeys'",
-      )
-      .get();
-    if (table === undefined) return "missing-table";
-
-    const existing = database
-      .prepare("SELECT AccessToken FROM ApiKeys WHERE Name = ?")
-      .all(appName);
-
-    if (existing.length === 1 && existing[0]?.["AccessToken"] === token) {
-      return "unchanged";
-    }
-
-    const now = utcSqlTimestamp();
-    database.exec("BEGIN IMMEDIATE");
-
-    try {
-      database.prepare("DELETE FROM ApiKeys WHERE Name = ?").run(appName);
-      database
+  return withSyncCleanup(
+    (): SeedResult => {
+      const table = database
         .prepare(
-          "INSERT INTO ApiKeys (AccessToken, Name, DateCreated, DateLastActivity) VALUES (?, ?, ?, ?)",
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ApiKeys'",
         )
-        .run(token, appName, now, now);
-      database.exec("COMMIT");
-    } catch (error) {
-      database.exec("ROLLBACK");
-      throw error;
-    }
+        .get();
 
-    return existing.length === 0 ? "created" : "updated";
-  } finally {
-    database.close();
-  }
+      if (table === undefined) return "missing-table";
+
+      const existing = database
+        .prepare("SELECT AccessToken FROM ApiKeys WHERE Name = ?")
+        .all(appName);
+
+      if (existing.length === 1 && existing[0]?.["AccessToken"] === token) {
+        return "unchanged";
+      }
+
+      const now = utcSqlTimestamp();
+      database.exec("BEGIN IMMEDIATE");
+
+      const transaction = fromThrowable(() => {
+        database.prepare("DELETE FROM ApiKeys WHERE Name = ?").run(appName);
+        database
+          .prepare(
+            "INSERT INTO ApiKeys (AccessToken, Name, DateCreated, DateLastActivity) VALUES (?, ?, ?, ?)",
+          )
+          .run(token, appName, now, now);
+        database.exec("COMMIT");
+      });
+
+      if (!transaction.ok) {
+        fromThrowable(() => {
+          database.exec("ROLLBACK");
+        });
+        throw transaction.error;
+      }
+
+      return existing.length === 0 ? "created" : "updated";
+    },
+    () => {
+      database.close();
+    },
+  );
 };
 
 export const main = (): void => {

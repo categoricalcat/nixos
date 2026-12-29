@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
+import { fromThrowable } from "./outcome.ts";
 import {
   encodePageno,
   encodeSearchQuery,
@@ -19,6 +20,7 @@ import {
   fixtureConfig,
   fixtureEngines,
   fixtureEngineTable,
+  mulberry32,
   searxBody,
 } from "./test-support.ts";
 
@@ -112,12 +114,15 @@ test("envelope guards classify payload and transient failures", () => {
       unresponsive_engines: [["brave", "timeout"]],
     }),
   );
+
   const transient = parseSearxEnvelopeBody(
     searxBody({ unresponsive_engines: [["brave", "timeout"]] }),
   );
+
   const nonTransient = parseSearxEnvelopeBody(
     searxBody({ unresponsive_engines: [["brave", "HTTP error 500"]] }),
   );
+
   const withResults = parseSearxEnvelopeBody(searxBody({ results: [{}] }));
   assert.equal(pluginOnly.hasPayload, true);
   assert.equal(shouldRetryEnvelope(pluginOnly), false);
@@ -168,6 +173,7 @@ test("the retry verdict covers every SearXNG engine error text", () => {
         unresponsiveEngines: [["brave", reason]],
       }) !== transient,
   );
+
   assert.deepEqual(wrong, []);
 });
 
@@ -245,21 +251,6 @@ test("the engine-drop guard rejects exactly the requests SearXNG would answer em
 
 // --- seeded properties ------------------------------------------------------
 
-// mulberry32-style dependency-free PRNG (fixed seed below). The accumulator
-// keeps growing between calls (Math.trunc, no int32 wrap), but every mixing
-// step coerces bitwise, so the sequence stays fully deterministic.
-const mulberry32 = (seed: number) => {
-  let state = seed;
-
-  return () => {
-    state = Math.trunc(state + 0x6d_2b_79_f5);
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-};
-
 const SEED = 0x20_26_11_20;
 const CASES = 200;
 
@@ -297,6 +288,7 @@ const randomSubset = (names: string[], random: () => number): string[] => {
 
 test("property: accepted pagenos encode as plain digits; out-of-domain ones always throw", () => {
   const random = mulberry32(SEED);
+
   const pagenos: number[] = [
     0,
     1,
@@ -322,17 +314,19 @@ test("property: accepted pagenos encode as plain digits; out-of-domain ones alwa
 
   for (const pageno of pagenos) {
     const isInDomain = Number.isSafeInteger(pageno) && pageno >= 1;
+    const encoded = fromThrowable(() => encodePageno(pageno));
 
-    try {
-      const encoded = encodePageno(pageno);
-
-      if (!isInDomain)
+    if (encoded.ok) {
+      if (!isInDomain) {
         failures.push(`accepted out-of-domain pageno: ${pageno}`);
-      else if (!/^[1-9]\d*$/.test(encoded) || Number(encoded) !== pageno) {
-        failures.push(`bad encoding of ${pageno}: ${encoded}`);
+      } else if (
+        !/^[1-9]\d*$/.test(encoded.value) ||
+        Number(encoded.value) !== pageno
+      ) {
+        failures.push(`bad encoding of ${pageno}: ${encoded.value}`);
       }
-    } catch {
-      if (isInDomain) failures.push(`rejected in-domain pageno: ${pageno}`);
+    } else if (isInDomain) {
+      failures.push(`rejected in-domain pageno: ${pageno}`);
     }
   }
 
@@ -342,18 +336,18 @@ test("property: accepted pagenos encode as plain digits; out-of-domain ones alwa
 const REJECTED = "<rejected>";
 
 const normalizeOrRejected = (value: string) => {
-  try {
-    return normalizeLanguage(value);
-  } catch {
-    return REJECTED;
-  }
+  const normalized = fromThrowable(() => normalizeLanguage(value));
+  return normalized.ok ? normalized.value : REJECTED;
 };
 
 test("property: language normalization is exactly the separator map; malformed codes are rejected", () => {
   const random = mulberry32(SEED + 1);
   const accepted = ["auto"];
-  for (let index = 0; index < CASES; index += 1)
+
+  for (let index = 0; index < CASES; index += 1) {
     accepted.push(randomLocale(random));
+  }
+
   const malformed = [
     "english",
     "zh-Hant",
@@ -367,6 +361,7 @@ test("property: language normalization is exactly the separator map; malformed c
     "en--US",
     "AUTO",
   ];
+
   const failures: string[] = [];
 
   // The canonical form is a fixed point, so idempotence follows.
@@ -381,8 +376,9 @@ test("property: language normalization is exactly the separator map; malformed c
   }
 
   for (const value of malformed) {
-    if (normalizeOrRejected(value) !== REJECTED)
+    if (normalizeOrRejected(value) !== REJECTED) {
       failures.push(`accepted malformed locale: ${value}`);
+    }
   }
 
   assertNoFailures(failures);
@@ -392,6 +388,7 @@ test("property: language normalization is exactly the separator map; malformed c
 // pageno and safesearch through isdigit() + int(), timeout_limit through
 // float(), everything else verbatim.
 const parseDigits = (raw: string) => (/^\d+$/.test(raw) ? Number(raw) : NaN);
+
 const SEARX_PARSERS: Record<string, (raw: string) => unknown> = {
   categories: (raw) => raw.split(","),
   engines: (raw) => raw.split(","),
@@ -432,6 +429,7 @@ test("property: decoding the wire query through SearXNG's parsers recovers every
         TIME_RANGES[Math.floor(random() * TIME_RANGES.length)] ?? "day",
       timeout_limit: 0.1 + random() * 14.9,
     };
+
     // Each optional argument is present with probability 1/2.
     const arguments_: Record<string, unknown> = {
       ...Object.fromEntries(
@@ -439,7 +437,9 @@ test("property: decoding the wire query through SearXNG's parsers recovers every
       ),
       query: `round trip #${index} & symbols=✓ +%20`,
     };
+
     const { language, query, ...rest } = arguments_;
+
     const expected = {
       ...rest,
       format: "json",
@@ -449,18 +449,20 @@ test("property: decoding the wire query through SearXNG's parsers recovers every
         language: language.replaceAll("_", "-"),
       }),
     };
-    let wire: string;
 
-    try {
-      wire = encodeSearchQuery(arguments_, capableListing).toString();
-    } catch (error) {
+    const encoded = fromThrowable(() =>
+      encodeSearchQuery(arguments_, capableListing).toString(),
+    );
+
+    if (!encoded.ok) {
       failures.push(
-        `rejected ${JSON.stringify(arguments_)} (${String(error)})`,
+        `rejected ${JSON.stringify(arguments_)} (${String(encoded.error)})`,
       );
       continue;
     }
 
-    const pairs = [...new URLSearchParams(wire)];
+    const pairs = [...new URLSearchParams(encoded.value)];
+
     const decoded = Object.fromEntries(
       pairs.map(([key, raw]) => [key, SEARX_PARSERS[key]?.(raw) ?? raw]),
     );
@@ -485,6 +487,7 @@ test("property: categories and engines are both present when supplied", () => {
   for (let index = 0; index < CASES; index += 1) {
     const categories = randomSubset(fixtureCategories, random);
     const engines = randomSubset(fixtureEngines, random);
+
     const parameters = encodeSearchQuery(
       { categories, engines, query: "q" },
       fixtureListing,
@@ -548,17 +551,18 @@ test("property: out-of-domain values always throw, naming the parameter", () => 
   const failures: string[] = [];
 
   for (const [parameter, value] of cases) {
-    try {
-      encodeSearchQuery({ [parameter]: value, query: "q" }, fixtureListing);
+    const encoded = fromThrowable(() =>
+      encodeSearchQuery({ [parameter]: value, query: "q" }, fixtureListing),
+    );
+
+    if (encoded.ok) {
       failures.push(
         `accepted out-of-domain ${parameter}: ${JSON.stringify(value)}`,
       );
-    } catch (error) {
-      if (!String(error).includes(parameter)) {
-        failures.push(
-          `rejected ${parameter} for another reason: ${String(error)}`,
-        );
-      }
+    } else if (!String(encoded.error).includes(parameter)) {
+      failures.push(
+        `rejected ${parameter} for another reason: ${String(encoded.error)}`,
+      );
     }
   }
 
@@ -573,6 +577,7 @@ type BangKind =
   "category" | "engine" | "external" | "none" | "shortcut" | "unknown";
 
 const SPECIFIC_BANGS = new Set<BangKind>(["category", "engine", "shortcut"]);
+
 const BANG_CHOICES: BangKind[] = [
   "shortcut",
   "engine",
@@ -598,6 +603,7 @@ const randomGuardCase = (random: () => number): GuardCase => {
     { length: 1 + Math.floor(random() * 5) },
     (_, index) => `e${index}`,
   );
+
   const engines = new Map(
     names.map((name, index): [string, EngineInfo] => [
       name,
@@ -610,6 +616,7 @@ const randomGuardCase = (random: () => number): GuardCase => {
       },
     ]),
   );
+
   const bang: BangKind =
     random() < 0.55
       ? "none"
@@ -645,13 +652,20 @@ const guardArguments = (guardCase: GuardCase) => ({
 // In-domain arguments only, so the guard is the sole possible rejection:
 // any other error escapes and fails the property (totality).
 const isGuardRejecting = (guardCase: GuardCase): boolean => {
-  try {
-    encodeSearchQuery(guardArguments(guardCase), guardCase.listing);
-    return false;
-  } catch (error) {
-    if (error instanceof Error && GUARD_ERROR.test(error.message)) return true;
-    throw error;
+  const encoded = fromThrowable(() =>
+    encodeSearchQuery(guardArguments(guardCase), guardCase.listing),
+  );
+
+  if (encoded.ok) return false;
+
+  if (
+    encoded.error instanceof Error &&
+    GUARD_ERROR.test(encoded.error.message)
+  ) {
+    return true;
   }
+
+  throw encoded.error;
 };
 
 // Reference model, from the specification rather than the implementation:
@@ -661,6 +675,7 @@ const isGuardRejecting = (guardCase: GuardCase): boolean => {
 const isModelRejecting = (guardCase: GuardCase): boolean => {
   if (SPECIFIC_BANGS.has(guardCase.bang)) return false;
   const engines = [...guardCase.listing.engines];
+
   const enabledSelected = engines.filter(
     ([name, engine]) =>
       guardCase.engines.includes(name) ||
@@ -669,6 +684,7 @@ const isModelRejecting = (guardCase: GuardCase): boolean => {
           guardCase.categories.includes(category),
         )),
   );
+
   const selected =
     enabledSelected.length > 0 || guardCase.categories.length === 0
       ? enabledSelected
@@ -677,6 +693,7 @@ const isModelRejecting = (guardCase: GuardCase): boolean => {
             guardCase.categories.includes(category),
           ),
         );
+
   return (
     selected.length > 0 &&
     selected.every(
@@ -705,6 +722,7 @@ test("property: the guard agrees with the reference model and only ever throws i
 
   for (let index = 0; index < CASES; index += 1) {
     const guardCase = randomGuardCase(random);
+
     const label = JSON.stringify({
       ...guardCase,
       listing: [...guardCase.listing.engines],
@@ -726,13 +744,17 @@ test("property: the guard agrees with the reference model and only ever throws i
       disabledFallbackCases += 1;
     }
 
-    try {
-      const isRejected = isGuardRejecting(guardCase);
-      if (isRejected) rejections += 1;
-      if (isRejected !== isModelRejecting(guardCase))
-        failures.push(`guard ${String(isRejected)} vs model: ${label}`);
-    } catch (error) {
-      failures.push(`unexpected ${String(error)}: ${label}`);
+    const outcome = fromThrowable(() => isGuardRejecting(guardCase));
+
+    if (!outcome.ok) {
+      failures.push(`unexpected ${String(outcome.error)}: ${label}`);
+      continue;
+    }
+
+    if (outcome.value) rejections += 1;
+
+    if (outcome.value !== isModelRejecting(guardCase)) {
+      failures.push(`guard ${String(outcome.value)} vs model: ${label}`);
     }
   }
 
@@ -754,15 +776,21 @@ test("property: removing a filter never adds a rejection; a capable engine clear
     const label = JSON.stringify(guardArguments(guardCase));
 
     if (!isRejected) {
-      if (isGuardRejecting({ ...guardCase, timeRange: false }))
+      if (isGuardRejecting({ ...guardCase, timeRange: false })) {
         failures.push(`dropping time_range added a rejection: ${label}`);
-      if (isGuardRejecting({ ...guardCase, pageno: 1 }))
+      }
+
+      if (isGuardRejecting({ ...guardCase, pageno: 1 })) {
         failures.push(`pageno 1 added a rejection: ${label}`);
+      }
+
       continue;
     }
 
-    if (isGuardRejecting({ ...guardCase, pageno: 1, timeRange: false }))
+    if (isGuardRejecting({ ...guardCase, pageno: 1, timeRange: false })) {
       failures.push(`still rejected without filters: ${label}`);
+    }
+
     const engines = new Map(guardCase.listing.engines).set(
       "capable",
       capableEngine,

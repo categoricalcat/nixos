@@ -82,6 +82,7 @@ const main = (): void => {
   const presets = readObjectFile(presetsFile, "presets");
   const nixPresets = readObjectFile(nixPresetsFile, "nix presets");
   const settings = overlay["oai_settings"] as Record<string, unknown>;
+
   const ptBr = overlay["ptBrOaiSettings"] as {
     prompt_order: { order: { identifier: string }[] }[];
     prompts: {
@@ -134,6 +135,7 @@ const main = (): void => {
     `Nix - ${model}`,
     `Nix - ${model}${PT_BR_PRESET_SUFFIX}`,
   ]).toSorted(compareKeys);
+
   assert.deepEqual(
     Object.keys(presets).toSorted(compareKeys),
     expectedPresetNames,
@@ -154,6 +156,7 @@ const main = (): void => {
       String(presets[`Nix - muse-glimmer-1.5${suffix}`]),
       `muse${suffix}`,
     );
+
     assert.equal(muse["openai_max_context"], 65_536);
     assert.equal(muse["openai_max_tokens"], 16_384);
     assert.equal(muse["temperature"], 1);
@@ -180,11 +183,13 @@ const main = (): void => {
     };
 
     const overlayPath = write("overlay.json", {});
+
     const presetPath = write("preset.json", {
       bias_preset_selected: "Community",
       prompt_order: [],
       prompts: [],
     });
+
     const entries = [{ id: "one", text: "example", value: -100 }];
 
     for (const invalid of [
@@ -196,6 +201,7 @@ const main = (): void => {
       `${JSON.stringify(entries)}\n[]`,
     ]) {
       const biasPath = write("bad-bias.json", invalid);
+
       const result = spawnSync(
         process.execPath,
         [
@@ -206,6 +212,7 @@ const main = (): void => {
         ],
         { encoding: "utf8" },
       );
+
       assert.notEqual(result.status, 0);
     }
   });

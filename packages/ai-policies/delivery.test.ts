@@ -8,23 +8,30 @@ import catalog from "./catalog.json" with { type: "json" };
 
 const read = (file: string) => readFileSync(file, "utf8");
 const root = "packages/ai-policies";
+
 const rules = [
   "etiquette",
   ...Object.keys(catalog.mandatory).filter((name) => name !== "etiquette"),
 ];
+
 const tasks = Object.keys(catalog.tasks);
 const skills = [...rules, ...tasks];
+
 const descriptions: Record<string, string> = {
   ...catalog.mandatory,
   ...catalog.tasks,
 };
+
 const skillNamePattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
 const runnerNamePattern =
   /\b(?:opencode|dsh|deepseek-harness|claude code|codex|cursor|grok|antigravity|gemini cli|zed)\b/i;
+
 const body = (name: string) => read(`${root}/${name}/body.md`);
 const references = globSync("*/references/*", { cwd: root });
 const manifest = process.env["profilesPath"];
 if (!manifest) throw new Error("Expected a Home Manager policy manifest");
+
 const profiles: Record<string, Record<string, string>> = JSON.parse(
   read(manifest),
 );
@@ -77,15 +84,19 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
   for (const name of skills) {
     const text = get(`.agents/skills/${name}/SKILL.md`);
     checkSkill(name, text, files);
-    for (const copy of copies)
+
+    for (const copy of copies) {
       assert.equal(get(`${copy}/skills/${name}/SKILL.md`), text);
+    }
   }
 
   for (const reference of references) {
     const text = get(`.agents/skills/${reference}`);
     assert.equal(text, read(`${root}/${reference}`));
-    for (const copy of copies)
+
+    for (const copy of copies) {
       assert.equal(get(`${copy}/skills/${reference}`), text);
+    }
   }
 
   assert.deepEqual(
@@ -96,10 +107,13 @@ function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
 }
 
 function checkRules(text: string) {
-  for (const name of rules)
+  for (const name of rules) {
     assert.equal(text.split(body(name)).length, 2, name);
-  for (const name of tasks)
+  }
+
+  for (const name of tasks) {
     assert.ok(!text.includes(body(name)), `task body leak: ${name}`);
+  }
 }
 
 function checkSkill(name: string, text: string, files: Map<string, string>) {
@@ -148,6 +162,7 @@ function checkSkill(name: string, text: string, files: Map<string, string>) {
 function parseSkill(name: string, text: string) {
   const match = /^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/.exec(text);
   assert.ok(match?.[1] && match[2], `invalid frontmatter in ${name}`);
+
   const fields = new Map(
     match[1].split("\n").map((line) => {
       const index = line.indexOf(":");
@@ -155,6 +170,7 @@ function parseSkill(name: string, text: string) {
       return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
     }),
   );
+
   const skillName = fields.get("name") ?? "";
   assert.equal(skillName, name, `skill name mismatch: ${skillName}`);
   assert.ok(
@@ -190,9 +206,11 @@ test("the full managed gang, including standalone", () => {
       "yijia",
     ]),
   );
+
   const bodies = globSync("*/body.md", { cwd: root }).map(
     (p) => p.split("/", 1)[0],
   );
+
   assert.deepEqual(new Set(bodies), new Set(skills));
 });
 
@@ -328,6 +346,7 @@ test("the package previews the standalone user home", () => {
 
 test("one mandatory copy per user-scope runner", (t) => {
   const files = rendered("yi@yifuwuqi");
+
   const sources = {
     claude: rules.map((name) => `.claude/rules/${name}.md`),
     codex: [".codex/AGENTS.md"],

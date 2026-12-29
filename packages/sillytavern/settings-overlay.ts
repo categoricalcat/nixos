@@ -23,6 +23,7 @@ import {
   stringifyJson,
   writeFileAtomic,
 } from "./json.ts";
+import { fromThrowable } from "./outcome.ts";
 import { injectPtBr, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -50,6 +51,7 @@ const findProfile = (
   const match = profiles.find(
     (profile) => isRecord(profile) && profile["id"] === selected,
   );
+
   return isRecord(match) ? match : null;
 };
 
@@ -97,6 +99,7 @@ const resolveActiveNixOai = (
     openai_max_context:
       activeNix["contextLength"] ?? baseOai["openai_max_context"],
   };
+
   const preset =
     typeof activeNix["preset"] === "string" ? activeNix["preset"] : "";
 
@@ -139,10 +142,12 @@ const maybeInjectPtBr = (
   }
 
   const manager = asRecord(merged["extension_settings"]["connectionManager"]);
+
   const selected = findProfile(
     asArray(manager["profiles"]),
     manager["selectedProfile"],
   );
+
   const preset =
     selected !== null && typeof selected["preset"] === "string"
       ? selected["preset"]
@@ -159,25 +164,32 @@ export const overlaySettings = (
   isInitial: boolean,
 ): Record<string, unknown> => {
   const settings = structuredClone(base);
+
   const connectionOverlay = asRecord(
     asRecord(overlay["extension_settings"])["connectionManager"],
   );
+
   const rawNixProfiles = asArray(connectionOverlay["profiles"]);
   const nixProfiles = rawNixProfiles.map((profile) => stripNixProfile(profile));
   const defaultSelected = connectionOverlay["selectedProfile"] ?? null;
+
   const connectionManager = asRecord(
     asRecord(settings["extension_settings"])["connectionManager"],
   );
+
   const userProfiles = asArray(connectionManager["profiles"]).filter(
     (profile) => !profileId(profile).startsWith("nix:"),
   );
+
   const nextProfiles = [...nixProfiles, ...userProfiles];
+
   const nextSelected = resolveSelectedProfile(
     isInitial,
     connectionManager,
     defaultSelected,
     nextProfiles,
   );
+
   const activeNix = findProfile(rawNixProfiles, nextSelected);
   const scalarOverlay = structuredClone(overlay);
 
@@ -240,9 +252,11 @@ const run = (
 ): void => {
   const overlay = readObjectFile(overlayFile, "overlay");
   const exists = existsSync(target);
+
   const base = exists
     ? parseSettingsObject(target)
     : readObjectFile(defaultFile, defaultFile);
+
   const next = overlaySettings(base, overlay, !exists);
   writeFileAtomic(target, stringifyJson(next));
 };
@@ -256,10 +270,12 @@ if (import.meta.main) {
     overlayFile !== undefined &&
     process.argv.length === 5
   ) {
-    try {
+    const outcome = fromThrowable(() => {
       run(target, defaultFile, overlayFile);
-    } catch (error) {
-      fail("sillytavern-settings-overlay", error);
+    });
+
+    if (!outcome.ok) {
+      fail("sillytavern-settings-overlay", outcome.error);
     }
   } else {
     usage(

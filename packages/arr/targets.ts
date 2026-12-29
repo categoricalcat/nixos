@@ -181,16 +181,20 @@ const parseReadarrMetadataProfile = (
     record["allowedLanguages"] === undefined
       ? undefined
       : requireString(record, "allowedLanguages", context, true);
+
   const ignored =
     record["ignored"] === undefined
       ? undefined
       : requireStringArray(record, "ignored", context, true);
+
   const minPages = optionalNumber(record, "minPages", context);
   const minPopularity = optionalNumber(record, "minPopularity", context);
+
   const readBool = (key: string): boolean | undefined =>
     record[key] === undefined
       ? undefined
       : requiresBoolean(record, key, context);
+
   const skipMissingDate = readBool("skipMissingDate");
   const skipMissingIsbn = readBool("skipMissingIsbn");
   const skipPartsAndSets = readBool("skipPartsAndSets");
@@ -349,11 +353,14 @@ const parseAppTarget = (name: string, value: unknown): AppTargets => {
   }
 
   const mediaManagement = optionalRecord(value, "mediaManagement", context);
+
   const metadataProfiles = parseMetadataProfiles(
     value["metadataProfiles"],
     context,
   );
+
   const naming = optionalRecord(value, "naming", context);
+
   const qualityProfiles = parseQualityProfiles(
     value["qualityProfiles"],
     context,
@@ -385,16 +392,20 @@ const parseProwlarrIndexerTarget = (
   const implementation = requireString(value, "implementation", context);
   const isFlaresolverr = requiresBoolean(value, "flaresolverr", context);
   const isRequired = requiresBoolean(value, "required", context);
+
   const isNeedsDefinition =
     implementation.toLowerCase() === "cardigann" ||
     value["definitionName"] !== undefined;
+
   const definitionName = isNeedsDefinition
     ? requireString(value, "definitionName", context)
     : undefined;
+
   const schemaName =
     value["schemaName"] === undefined
       ? undefined
       : requireString(value, "schemaName", context);
+
   const fields = optionalRecord(value, "fields", context);
 
   return {
@@ -424,6 +435,7 @@ const parseProwlarrIndexers = (
     record["removedProwlarrIndexers"] === undefined
       ? undefined
       : requireStringArray(record, "removedProwlarrIndexers", "targets", true);
+
   const removedList = removedProwlarrIndexers ?? [];
   const removedSet = new Set<string>();
 
@@ -441,6 +453,7 @@ const parseProwlarrIndexers = (
 
   const seenNames = new Set<string>();
   const seenKeys = new Set<string>();
+
   const prowlarrIndexers = rawIndexers.map((entry, index) => {
     const target = parseProwlarrIndexerTarget(entry, index);
     const normalizedName = target.name.toLowerCase();

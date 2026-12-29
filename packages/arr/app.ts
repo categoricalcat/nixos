@@ -35,6 +35,7 @@ const ensureRootFolder = async (
 ): Promise<number> => {
   const folderEndpoint =
     config.apiVersion === "v3" ? "rootfolder" : "rootFolder";
+
   const existing = asRecords(await client.req("GET", folderEndpoint));
   if (hasRootFolder(existing, config.rootFolder)) return 0;
 
@@ -42,10 +43,12 @@ const ensureRootFolder = async (
     config.apiVersion === "v1"
       ? asRecords(await client.req("GET", "qualityprofile"))
       : [];
+
   const metadataProfiles =
     config.apiVersion === "v1"
       ? asRecords(await client.req("GET", "metadataprofile"))
       : [];
+
   const payload = rootFolderPayload(
     existing,
     config.rootFolder,
@@ -54,6 +57,7 @@ const ensureRootFolder = async (
     qualityProfiles,
     metadataProfiles,
   );
+
   if (payload === null) return 0;
 
   await client.req("POST", folderEndpoint, payload);
@@ -115,6 +119,7 @@ const reconcileAppIndexers = async (
   for (const indexer of indexers) {
     warnIndexerDomainFields(name, indexer, targets.prowlarrDomain);
     const rawUrl = String(getField(indexer, "baseUrl") ?? "");
+
     const normalized = normalizeProwlarrUrl(
       rawUrl,
       targets.prowlarrUrl,
@@ -178,6 +183,7 @@ const reconcileLidarrLimeTorrents = async (
         ...item,
         name: "LimeTorrents (Prowlarr)",
       };
+
       for (const flag of ENABLE_FLAGS) withFlags[flag] = true;
       const categories = getField(item, "categories");
       return setFields(
@@ -215,12 +221,14 @@ export const reconcileApp = async (
     name,
     config.metadataProfiles,
   );
+
   mutations += await reconcileQualityProfiles(
     client,
     name,
     config.qualityProfiles,
   );
   mutations += await ensureRootFolder(client, name, config);
+
   const qbUpdates: Record<string, unknown> = {
     host: targets.qbittorrent.host,
     port: targets.qbittorrent.port,

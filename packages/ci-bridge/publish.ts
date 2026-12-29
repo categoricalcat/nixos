@@ -106,9 +106,11 @@ export const retainLedgerRuns = (
   byKey[`${incomingRun.branch}\0${incomingRun.runId}`] = incomingRun;
 
   const allRuns = Object.values(byKey);
+
   const branches = [...new Set(allRuns.map((run) => run.branch))].toSorted(
     compareCodeUnit,
   );
+
   const retained: LedgerRunRecord[] = [];
   const cap = Math.max(0, keepPerBranch);
 
@@ -116,6 +118,7 @@ export const retainLedgerRuns = (
     const ordered = allRuns
       .filter((run) => run.branch === branch)
       .toSorted(compareRunsNewestFirst);
+
     const kept = ordered.slice(0, cap);
     const keptIds = new Set(kept.map((run) => run.runId));
     const latestGreen = ordered.find((run) => run.allChecksGreen);
@@ -246,6 +249,7 @@ const collectCandidateJobs = (
       "results",
       `${safeJobToken(jobName)}.json`,
     );
+
     const result = loadBuildResult(resultPath);
 
     if (result === null) {
@@ -274,10 +278,12 @@ const resolveJobStatus = (
   }
 
   const outputPaths = Object.values(outputs);
+
   const isValid =
     validPaths.has(drvPath) &&
     outputPaths.length > 0 &&
     outputPaths.every((outputPath) => validPaths.has(outputPath));
+
   return isValid ? "ok" : "missing";
 };
 
@@ -293,10 +299,12 @@ const classifyRunJobs = (
 } => {
   const { candidateOkJobs, candidateStorePaths, rawStatus } =
     collectCandidateJobs(manifest, runDirectory);
+
   const validPaths = queryValidStorePaths(
     hostDatabasePath,
     candidateStorePaths,
   );
+
   const jobs: Record<string, LedgerJobRecord> = {};
   let okJobs = 0;
   let failedJobs = 0;
@@ -314,6 +322,7 @@ const classifyRunJobs = (
       rawStatus,
       validPaths,
     );
+
     jobs[jobName] = { drvPath: spec.drvPath, outputs: spec.outputs, status };
 
     if (status === "ok") okJobs += 1;
@@ -353,7 +362,9 @@ export const runPublish = async (
       runDirectory,
       options.hostDatabasePath,
     );
+
     const isAllChecksGreen = areAllChecksGreen(jobs);
+
     const incomingRun: LedgerRunRecord = {
       allChecksGreen: isAllChecksGreen,
       branch: manifest.branch,
@@ -370,11 +381,13 @@ export const runPublish = async (
           options.ledgerPath,
         )
       : { runs: [], version: 1 };
+
     const retainedRuns = retainLedgerRuns(
       existingLedger.runs,
       incomingRun,
       options.keepPerBranch,
     );
+
     const rootPaths = collectRetainedRootPaths(retainedRuns);
 
     // Crash-safe order (I2):

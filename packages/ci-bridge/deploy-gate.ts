@@ -25,6 +25,7 @@ import {
   STORE_PREFIX,
   writeFileAtomic,
 } from "./common.ts";
+import { fromPromise } from "./outcome.ts";
 import { parseLedger } from "./publish.ts";
 
 const execFileAsync = promisify(execFile);
@@ -99,6 +100,7 @@ const matchedStorePath = (stderr: string, marker: string): null | string => {
   const pattern = new RegExp(
     String.raw`path '(\/nix\/store\/[^']+)' is ${marker}`,
   );
+
   return pattern.exec(stderr)?.[1] ?? null;
 };
 
@@ -121,6 +123,7 @@ export const cacheFailureReason = (stderr: string, status: number): string => {
     .split("\n")
     .map((line) => line.trim())
     .find((line) => line.startsWith("error:"));
+
   return errorLine ?? `cache verification failed (exit ${status})`;
 };
 
@@ -162,6 +165,7 @@ export const verifyCacheClosure = async (
   trustedPublicKeys: readonly string[],
 ): Promise<CacheVerifyResult> => {
   assertHttpUrl(cacheUrl);
+
   const keys = trustedPublicKeys
     .map((key) => key.trim())
     .filter((key) => key !== "");
@@ -170,8 +174,8 @@ export const verifyCacheClosure = async (
     return { ok: false, reason: "no valid trusted public keys configured" };
   }
 
-  try {
-    await execFileAsync(
+  const outcome = await fromPromise(
+    execFileAsync(
       "nix",
       [
         "--extra-experimental-features",
@@ -216,18 +220,19 @@ export const verifyCacheClosure = async (
         maxBuffer: VERIFY_MAX_BUFFER,
         timeout: VERIFY_TIMEOUT_MS,
       },
-    );
-    return { ok: true, reason: null };
-  } catch (error: unknown) {
-    const failed = commandFailure(error);
-    return {
-      ok: false,
-      reason:
-        failed.reason === ""
-          ? cacheFailureReason(failed.stderr, failed.status)
-          : failed.reason,
-    };
-  }
+    ),
+  );
+
+  if (outcome.ok) return { ok: true, reason: null };
+
+  const failed = commandFailure(outcome.error);
+  return {
+    ok: false,
+    reason:
+      failed.reason === ""
+        ? cacheFailureReason(failed.stderr, failed.status)
+        : failed.reason,
+  };
 };
 
 const areJobsEquivalent = (
@@ -463,6 +468,7 @@ const evaluateHost = (
     expected.systemDrvPath,
     expected.systemOutPath,
   );
+
   if (systemIssue !== null) return failHost(systemIssue, resolved.runId);
 
   const wrapperIssue = checkJobParity(
@@ -471,6 +477,7 @@ const evaluateHost = (
     expected.wrapperDrvPath,
     expected.wrapperOutPath,
   );
+
   if (wrapperIssue !== null) return failHost(wrapperIssue, resolved.runId);
 
   const closure = cacheResultFor(host, input.cacheByHost);
@@ -568,14 +575,17 @@ export const resolveDeploy = async (
   options: ResolveDeployOptions,
 ): Promise<DeployRunResult> => {
   const expectedByHost = loadExpectedHosts(options.expectedHostsPath);
+
   const expectedChecks =
     options.expectedChecksPath === undefined
       ? undefined
       : loadExpectedChecks(options.expectedChecksPath);
+
   const ledger = parseLedger(
     readFileSync(options.ledgerPath, "utf8"),
     options.ledgerPath,
   );
+
   const cacheByHost: Record<string, CacheVerifyResult> = {};
 
   for (const host of options.hosts) {

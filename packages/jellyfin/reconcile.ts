@@ -15,6 +15,7 @@ import {
   waitRestartComplete,
 } from "./client.ts";
 import { isRecord, readCredential } from "./guards.ts";
+import { errorMessage, fromPromise } from "./outcome.ts";
 import {
   canAuthenticateAdminFallback,
   completeStartupWizard,
@@ -37,24 +38,28 @@ const ensureAuthenticated = async (
   credentialsDirectory: string,
   wasWizardJustCompleted: boolean,
 ): Promise<void> => {
-  try {
-    await waitAuthenticatedReady(
+  const initialReadiness = await fromPromise(
+    waitAuthenticatedReady(
       client,
       wasWizardJustCompleted ? 10 : 120,
       wasWizardJustCompleted ? 3 : 20,
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!/HTTP 40[13]/.test(message)) throw error;
+    ),
+  );
 
-    const didAuthenticate = await canAuthenticateAdminFallback(
-      client,
-      targets,
-      credentialsDirectory,
-    );
-    if (!didAuthenticate) throw error;
-    await waitAuthenticatedReady(client, 30, 5);
+  if (initialReadiness.ok) return;
+
+  if (!/HTTP 40[13]/.test(errorMessage(initialReadiness.error))) {
+    throw initialReadiness.error;
   }
+
+  const didAuthenticate = await canAuthenticateAdminFallback(
+    client,
+    targets,
+    credentialsDirectory,
+  );
+
+  if (!didAuthenticate) throw initialReadiness.error;
+  await waitAuthenticatedReady(client, 30, 5);
 };
 
 export const reconcile = async (

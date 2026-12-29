@@ -168,11 +168,26 @@
             excludes = [ ".envrc" ];
             priority = 1;
           };
-          # After Prettier (priority 0). `nix fmt` applies every auto-fix;
-          # a remaining eslint error fails the format, same as the check.
+          # After Prettier (priority 0). ESLint's `curly` autofix inserts braces
+          # without Prettier's indentation, so run Prettier once after fixing
+          # and re-check with ESLint to converge in a single `nix fmt` pass.
           eslint = {
-            command = lib.getExe config.packages.eslint-env;
-            options = [ "--fix" ];
+            command = lib.getExe (
+              pkgs.writeShellApplication {
+                name = "eslint-fix";
+                runtimeInputs = [
+                  config.packages.eslint-env
+                  pkgs.prettier
+                ];
+                text = ''
+                  rc=0
+                  eslint --fix "$@" || rc=$?
+                  [ "$rc" -le 1 ] || exit "$rc"
+                  prettier --write "$@"
+                  eslint --fix "$@"
+                '';
+              }
+            );
             includes = [
               "*.js"
               "*.mjs"

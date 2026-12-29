@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withCleanup } from "./outcome.ts";
 import {
   callTool,
   dnsError,
@@ -22,6 +23,7 @@ test("map without search forwards its options and returns the answer verbatim", 
     warning:
       "Only 2 result(s) found. For broader coverage, try mapping the base domain: nixos.org",
   });
+
   let captured: unknown;
 
   mockState.handler = (url, init) => {
@@ -35,6 +37,7 @@ test("map without search forwards its options and returns the answer verbatim", 
     limit: 10,
     url: "https://nixos.org",
   });
+
   assert.deepEqual(captured, {
     includeSubdomains: false,
     limit: 10,
@@ -56,6 +59,7 @@ test("map search filters on every token, widens the fetch window, and cuts to li
     ],
     success: true,
   });
+
   let captured: unknown;
 
   mockState.handler = (_url, init) => {
@@ -68,6 +72,7 @@ test("map search filters on every token, widens the fetch window, and cuts to li
     search: "manual install",
     url: "https://nixos.org",
   });
+
   assert.deepEqual(captured, {
     limit: 20,
     search: "manual install",
@@ -89,6 +94,7 @@ test("map search without a limit returns every match and forwards no limit", asy
     ],
     success: true,
   });
+
   let captured: unknown;
 
   mockState.handler = (_url, init) => {
@@ -100,6 +106,7 @@ test("map search without a limit returns every match and forwards no limit", asy
     search: "manual",
     url: "https://nixos.org",
   });
+
   assert.deepEqual(captured, {
     search: "manual",
     url: "https://nixos.org",
@@ -121,6 +128,7 @@ test("map search with zero matches returns empty links without a DNS lookup", as
     search: "zzz-no-match",
     url: "https://example.com",
   });
+
   assert.deepEqual(JSON.parse(toolText(result)).links, []);
   assert.deepEqual(dnsState.lookups, []);
 });
@@ -153,15 +161,18 @@ test("map: empty links from an unresolvable host name the DNS failure", async ()
   mockState.handler = () => jsonResponse(empty);
   dnsState.lookup = () => Promise.reject(dnsError("ENOTFOUND"));
 
-  try {
-    await expectToolError(
-      "map",
-      { url: "https://nope.invalid" },
-      /^map: nope\.invalid does not resolve \(ENOTFOUND\)$/,
-    );
-  } finally {
-    dnsState.lookup = resolvesEveryHost;
-  }
+  await withCleanup(
+    async () => {
+      await expectToolError(
+        "map",
+        { url: "https://nope.invalid" },
+        /^map: nope\.invalid does not resolve \(ENOTFOUND\)$/,
+      );
+    },
+    () => {
+      dnsState.lookup = resolvesEveryHost;
+    },
+  );
 
   // A resolvable host with no links is a valid, verbatim answer.
   const result = await callTool("map", { url: "https://example.com" });

@@ -30,6 +30,7 @@ test("Nix bias selection and presets override community values", () => {
     preset,
     entries,
   );
+
   assert.deepEqual(merged.preset, {
     bias_preset_selected: "Local",
     names_behavior: 1,

@@ -17,6 +17,8 @@ type PluginRouter = {
   ) => void;
 };
 
+type Result<T> = { error: unknown; ok: false } | { ok: true; value: T };
+
 type Route = { endpoint: string; model: string };
 
 const routes = JSON.parse(
@@ -33,18 +35,22 @@ export const info = {
 export function init(router: PluginRouter) {
   router.post("/bias", async (request, response) => {
     const body = request.body;
+
     const endpoint =
       body !== null && typeof body === "object" && "endpoint" in body
         ? (body as { endpoint?: unknown }).endpoint
         : undefined;
+
     const entries =
       body !== null && typeof body === "object" && "entries" in body
         ? (body as { entries?: unknown }).entries
         : undefined;
+
     const model =
       body !== null && typeof body === "object" && "model" in body
         ? (body as { model?: unknown }).model
         : undefined;
+
     const route = routes.find(
       (candidate) =>
         candidate.endpoint === endpoint && candidate.model === model,
@@ -58,15 +64,21 @@ export function init(router: PluginRouter) {
       return response.sendStatus(400);
     }
 
-    try {
-      return response.json(await tokenizeBias(route, entries as BiasEntry[]));
-    } catch (error) {
-      console.error(
-        "SillyTavern Nix logit bias:",
-        error instanceof Error ? error.message : String(error),
-      );
-      return response.sendStatus(502);
+    const [settled] = await Promise.allSettled([
+      tokenizeBias(route, entries as BiasEntry[]),
+    ] as const);
+
+    if (settled.status === "fulfilled") {
+      return response.json(settled.value);
     }
+
+    console.error(
+      "SillyTavern Nix logit bias:",
+      settled.reason instanceof Error
+        ? settled.reason.message
+        : String(settled.reason),
+    );
+    return response.sendStatus(502);
   });
 }
 
@@ -74,18 +86,28 @@ function explicitBiasTokens(text: string) {
   const trimmed = text.trim();
 
   if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    try {
-      const ids: unknown = JSON.parse(trimmed);
+    // A bracketed string that is not a JSON token list falls through as text.
+    const parsed = fromThrowable(() => JSON.parse(trimmed) as unknown);
 
-      if (Array.isArray(ids) && ids.every((id) => typeof id === "number")) {
-        return new Uint32Array(ids);
-      }
-    } catch {
-      // A bracketed string that is not a token list is text.
+    if (
+      parsed.ok &&
+      Array.isArray(parsed.value) &&
+      parsed.value.every((id) => typeof id === "number")
+    ) {
+      return new Uint32Array(parsed.value);
     }
   }
 
   return null;
+}
+
+function fromThrowable<T>(run: () => T): Result<T> {
+  // eslint-disable-next-line no-restricted-syntax -- synchronous JS FFI boundary in standalone plugin
+  try {
+    return { ok: true, value: run() };
+  } catch (error) {
+    return { error, ok: false };
+  }
 }
 
 async function tokenizeBias(route: Route, entries: BiasEntry[]) {
@@ -106,10 +128,12 @@ async function tokenizeBias(route: Route, entries: BiasEntry[]) {
 
   const url = new URL("/tokenize", route.endpoint);
   const controller = new AbortController();
+
   const signal = AbortSignal.any([
     controller.signal,
     AbortSignal.timeout(90_000),
   ]);
+
   const tokenizations = new Map<string, Promise<number[]>>();
 
   async function tokenize(text: string) {
@@ -131,6 +155,7 @@ async function tokenizeBias(route: Route, entries: BiasEntry[]) {
     }
 
     const parsed: unknown = await reply.json();
+
     const tokens =
       parsed !== null && typeof parsed === "object" && "tokens" in parsed
         ? (parsed as { tokens: unknown }).tokens
@@ -148,7 +173,7 @@ async function tokenizeBias(route: Route, entries: BiasEntry[]) {
 
   const result: Record<string, unknown> = {};
 
-  try {
+  const runBatches = async () => {
     for (let offset = 0; offset < active.length; offset += 4) {
       const batch = await Promise.all(
         active.slice(offset, offset + 4).map(async ({ text, value }) => {
@@ -180,7 +205,10 @@ async function tokenizeBias(route: Route, entries: BiasEntry[]) {
     }
 
     return result;
-  } finally {
-    controller.abort();
-  }
+  };
+
+  const [settled] = await Promise.allSettled([runBatches()] as const);
+  controller.abort();
+  if (settled.status === "rejected") throw settled.reason;
+  return settled.value;
 }

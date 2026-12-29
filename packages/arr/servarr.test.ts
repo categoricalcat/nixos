@@ -44,6 +44,7 @@ test("waitReady reports sorted pending client names on deadline expiry", async (
     ["zeta", new DownClient()],
     ["alpha", new DownClient()],
   ]);
+
   await assert.rejects(
     waitReady(clients, 0.05, 5),
     /timed out waiting for alpha, zeta: alpha: connect ECONNREFUSED/,

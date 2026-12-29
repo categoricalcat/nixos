@@ -66,6 +66,7 @@ const fetchJson = async (
     method,
     signal: AbortSignal.timeout(timeoutSec * 1000),
   });
+
   onResponse?.(response);
   const raw = await response.text();
 
@@ -115,6 +116,7 @@ export class DigarrHttpClient implements DigarrTransport {
 
     const userId =
       typeof raw["userId"] === "number" ? raw["userId"] : undefined;
+
     return {
       authenticated: true,
       isAdmin: raw["isAdmin"] === true,
@@ -155,8 +157,10 @@ export class DigarrHttpClient implements DigarrTransport {
 
     if (isAuthed) {
       headers["X-Forwarded-User"] = this.proxyUser;
-      if (this.sessionCookie !== undefined)
+
+      if (this.sessionCookie !== undefined) {
         headers["Cookie"] = this.sessionCookie;
+      }
 
       if (!SAFE_METHODS.has(method.toUpperCase())) {
         headers["Origin"] = this.allowedOrigin;
@@ -266,12 +270,18 @@ export const waitUntil = async <T>(
   let lastError = "";
 
   while (performance.now() < deadline) {
-    try {
-      return await probe();
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
-      await new Promise((resolve) => setTimeout(resolve, intervalMs));
-    }
+    const [settled] = await Promise.allSettled([
+      (async () => await probe())(),
+    ] as const);
+
+    if (settled.status === "fulfilled") return settled.value;
+
+    lastError =
+      settled.reason instanceof Error
+        ? settled.reason.message
+        : String(settled.reason);
+
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 
   throw new Error(`timed out waiting for ${label}: ${lastError}`);

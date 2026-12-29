@@ -199,6 +199,7 @@ export const selectUncachedMatrix = (
   const ordered = jobs.toSorted((left, right) =>
     compareCodeUnit(left.attr, right.attr),
   );
+
   const uncached = new Map<string, EvalJobEntry>();
 
   for (const job of ordered) {
@@ -250,6 +251,7 @@ const runCommandCaptureStdout = (
     const child = spawn(command, arguments_, {
       stdio: ["ignore", "pipe", "inherit"],
     });
+
     const chunks: Buffer[] = [];
 
     child.stdout.on("data", (chunk: Buffer) => {
@@ -272,6 +274,7 @@ const runCommandInherit = (
     const child = spawn(command, arguments_, {
       stdio: ["ignore", "inherit", "inherit"],
     });
+
     child.once("error", reject);
     child.once("close", (code, signal) => {
       resolve(code ?? (signal === null ? 1 : 128));
@@ -302,6 +305,7 @@ const bestEffortPresubstitute = async (
   console.error(
     `ci-bridge eval: pre-substituting ${installables.length} upstream-cached derivation(s)`,
   );
+
   const exitCode = await runCommandInherit("nix", [
     "--extra-experimental-features",
     "nix-command flakes",
@@ -382,11 +386,14 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
     // Pin currently valid .drvs and reused outputs into runGcRootsDirectory
     // BEFORE confirming validity so concurrent GC cannot evict inputs mid-run.
     const candidatePaths = collectCandidateStorePaths(jobs);
+
     const initialValid = queryValidStorePaths(
       options.hostDatabasePath,
       candidatePaths,
     );
+
     ensureGcRoots(runGcRootsDirectory, initialValid);
+
     const confirmedValid = queryValidStorePaths(
       options.hostDatabasePath,
       candidatePaths,
@@ -396,6 +403,7 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
       jobs,
       confirmedValid,
     );
+
     const manifest: RunManifest = {
       branch: options.branch,
       evaluatedAt: new Date().toISOString(),
@@ -406,6 +414,7 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
       runKey,
       version: 1,
     };
+
     const manifestPath = path.join(runDirectory, "manifest.json");
     writeFileAtomic(
       manifestPath,

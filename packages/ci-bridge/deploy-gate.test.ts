@@ -119,12 +119,14 @@ test("cacheFailureReason maps nix store verify failures", () => {
 
 test("wrong SHA with identical outputs and wrong repository both fail closed", () => {
   const expected = makeExpected("yifuwuqi", "a");
+
   const runs = [
     makeRun("run-10", SHA1, {
       ...makeHostJobs("yifuwuqi", expected),
       ...makeCheckJob("contracts"),
     }),
   ];
+
   const cacheByHost = verified(["yifuwuqi"]);
 
   const wrongSha = decideDeploy({
@@ -135,6 +137,7 @@ test("wrong SHA with identical outputs and wrong repository both fail closed", (
     revision: SHA2,
     runs,
   });
+
   assert.equal(wrongSha.hosts["yifuwuqi"]?.ok, false);
   assert.equal(wrongSha.hosts["yifuwuqi"]?.runId, null);
 
@@ -146,6 +149,7 @@ test("wrong SHA with identical outputs and wrong repository both fail closed", (
     revision: SHA1,
     runs,
   });
+
   assert.equal(wrongRepository.hosts["yifuwuqi"]?.ok, false);
 });
 
@@ -211,6 +215,7 @@ test("mixed host success isolates failed, missing-wrapper, and partial-cache hos
 
 test("check gate enforces non-empty, failed, missing, and multi-run check parity", () => {
   const expected = makeExpected("yifuwuqi", "a");
+
   const runDecision = (
     runs: readonly LedgerRunRecord[],
     expectedChecks?: string[],
@@ -229,6 +234,7 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
   const noChecks = runDecision([
     makeRun("r1", SHA1, makeHostJobs("yifuwuqi", expected)),
   ]);
+
   assert.equal(noChecks?.ok, false);
   assert.match(noChecks?.reason ?? "", /no CI check jobs present/);
 
@@ -242,6 +248,7 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
     ],
     ["contracts", "treefmt"],
   );
+
   assert.equal(missingExpected?.ok, false);
   assert.match(
     missingExpected?.reason ?? "",
@@ -255,6 +262,7 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
       ...makeCheckJob("contracts", "failed"),
     }),
   ]);
+
   assert.equal(failed?.ok, false);
   assert.equal(failed?.runId, "r1");
   assert.match(failed?.reason ?? "", /CI check contracts failed/);
@@ -266,6 +274,7 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
       ...makeCheckJob("treefmt", "missing"),
     }),
   ]);
+
   assert.equal(missing?.ok, false);
   assert.match(missing?.reason ?? "", /missing CI check treefmt in run r1/);
 
@@ -292,6 +301,7 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
       "2026-12-26T13:00:00.000Z",
     ),
   ]);
+
   assert.equal(disagreed?.ok, false);
   assert.match(disagreed?.reason ?? "", /ambiguous CI check contracts/);
 
@@ -305,11 +315,13 @@ test("check gate enforces non-empty, failed, missing, and multi-run check parity
     ],
     ["contracts"],
   );
+
   assert.equal(ok?.ok, true);
 });
 
 test("ambiguous runs disagreeing on a host block that host", () => {
   const expected = makeExpected("yifuwuqi", "a");
+
   const decision = decideDeploy({
     cacheByHost: verified(["yifuwuqi"]),
     expectedByHost: { yifuwuqi: expected },
@@ -339,6 +351,7 @@ test("ambiguous runs disagreeing on a host block that host", () => {
       ),
     ],
   });
+
   assert.equal(decision.hosts["yifuwuqi"]?.ok, false);
   assert.match(decision.hosts["yifuwuqi"]?.reason ?? "", /ambiguous/);
 });
@@ -347,12 +360,14 @@ test("property: replaying ledger runs in any order with duplicates yields identi
   const random = mulberry32(0x20_26_12_18);
   const expA = makeExpected("yitaishi", "a");
   const expB = makeExpected("yifuwuqi", "b");
+
   const combinedJobs: Record<string, LedgerJobRecord> = {
     ...makeHostJobs("yitaishi", expA, "ok"),
     ...makeHostJobs("yifuwuqi", expB, "failed"),
     ...makeCheckJob("contracts", "ok", "c"),
     ...makeCheckJob("treefmt", "ok", "d"),
   };
+
   const run1 = makeRun(
     "r10",
     SHA1,
@@ -360,6 +375,7 @@ test("property: replaying ledger runs in any order with duplicates yields identi
     "develop",
     "2026-12-26T12:00:00.000Z",
   );
+
   const run2 = makeRun(
     "r12",
     SHA1,
@@ -367,6 +383,7 @@ test("property: replaying ledger runs in any order with duplicates yields identi
     "main",
     "2026-12-26T13:00:00.000Z",
   );
+
   const runOther = makeRun(
     "r13",
     SHA2,
@@ -374,6 +391,7 @@ test("property: replaying ledger runs in any order with duplicates yields identi
     "develop",
     "2026-12-26T14:00:00.000Z",
   );
+
   const baseInput = {
     cacheByHost: verified(["yitaishi", "yifuwuqi"]),
     expectedByHost: { yifuwuqi: expB, yitaishi: expA },
@@ -383,6 +401,7 @@ test("property: replaying ledger runs in any order with duplicates yields identi
     revision: SHA1,
     runs: [run1, run2, runOther],
   };
+
   const baseline = decideDeploy(baseInput);
   assert.equal(baseline.hosts["yitaishi"]?.ok, true);
   assert.equal(baseline.hosts["yifuwuqi"]?.ok, false);
@@ -392,6 +411,7 @@ test("property: replaying ledger runs in any order with duplicates yields identi
       ...baseInput,
       runs: shuffle([run1, run2, runOther, run1, run2], random),
     });
+
     assert.deepEqual(replayed, baseline);
   }
 });

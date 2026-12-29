@@ -9,6 +9,7 @@ import {
   formatBytes,
   loadMediaCliConfig,
 } from "./media-io.ts";
+import { fromAsync } from "./outcome.ts";
 
 const printReport = (report: MediaAuditReport): void => {
   console.log(`Total unique bytes: ${formatBytes(report.totalUniqueBytes)}`);
@@ -34,6 +35,7 @@ const printReport = (report: MediaAuditReport): void => {
         entry.torrentHashes.length > 0
           ? `torrents=${entry.torrentHashes.map((hash) => hash.slice(0, 8)).join(",")}`
           : "library-only";
+
       console.log(`    - ${entry.path} (${formatBytes(entry.bytes)}, ${tag})`);
     }
   }
@@ -106,11 +108,11 @@ export const main = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-  try {
-    await main();
-  } catch (error) {
+  const outcome = await fromAsync(main);
+
+  if (!outcome.ok) {
     console.error(
-      `media-audit: ${error instanceof Error ? error.message : String(error)}`,
+      `media-audit: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
     );
     process.exitCode = 1;
   }

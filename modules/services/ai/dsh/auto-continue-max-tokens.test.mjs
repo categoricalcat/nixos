@@ -23,11 +23,13 @@ test("forces compaction and bounds automatic output-limit continuations", async 
   const compactions = [];
   const steered = [];
   const events = [assistantEvent(4, "length")];
+
   const compaction = {
     async compactIfNeeded(agent, trigger, signal) {
       compactions.push({ agent, signal, trigger });
     },
   };
+
   const agent = {
     ctx: {
       get(service) {
@@ -41,7 +43,9 @@ test("forces compaction and bounds automatic output-limit continuations", async 
       steered.push(message);
     },
   };
+
   const signal = { aborted: false };
+
   const context = {
     logger: {
       warn: (...arguments_) => {
@@ -79,6 +83,7 @@ test("continues when forced compaction fails", async () => {
   let isWarned = false;
   let isSteered = false;
   let stop;
+
   const agent = {
     ctx: {
       get: () => ({

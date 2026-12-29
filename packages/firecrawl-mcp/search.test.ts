@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { before, test } from "node:test";
+import { before, mock, test } from "node:test";
 
+import { withCleanup } from "./outcome.ts";
+import { transaction } from "./postgres.ts";
 import {
   callTool,
   expectToolError,
@@ -12,6 +14,8 @@ import {
   SEARXNG,
   toolText,
 } from "./test-support.ts";
+
+const { LISTING_TTL_MS, spreadEngineResults } = await import("./search.ts");
 
 // Once primed, the /config listing stays cached for LISTING_TTL_MS so every
 // name check below runs against that fixture without extra /config fetches.
@@ -67,6 +71,7 @@ test("search retries once when every engine failed transiently", async () => {
       ["duckduckgo", "too many requests"],
     ],
   });
+
   const recovered = searxBody({ results: [{ title: "t", url: "https://x" }] });
   let calls = 0;
 
@@ -84,6 +89,7 @@ test("search does not retry non-transient failures and returns the body as it is
   const body = searxBody({
     unresponsive_engines: [["brave", "HTTP error 500"]],
   });
+
   mockState.handler = () => jsonResponse(body);
   resetFetchCount();
   const result = await callTool("search", { query: "q" });
@@ -96,6 +102,7 @@ test("search returns partial unresponsive_engines with results as they are", asy
     results: [{ title: "t", url: "https://x" }],
     unresponsive_engines: [["brave", "timeout"]],
   });
+
   mockState.handler = () => jsonResponse(body);
   resetFetchCount();
   const result = await callTool("search", { query: "q" });
@@ -125,6 +132,7 @@ test("search caps each engine at 10 and round-robin interleaves, keeping everyth
 
   mockState.handler = () => jsonResponse(body);
   const result = await callTool("search", { query: "q" });
+
   const json = JSON.parse(toolText(result)) as {
     answers: unknown[];
     results: { title: string }[];
@@ -183,6 +191,7 @@ test("search: malformed JSON, redirects, and HTTP errors are tool errors", async
 
 test("search rejects what the instance would refuse, drop, or cap", async () => {
   mockState.handler = () => jsonResponse(searxBody({}));
+
   const rejections: [string, unknown][] = [
     ["categories", ["bogus"]],
     ["categories", [""]],
@@ -279,4 +288,106 @@ test("search encodes every parameter 1:1 and unions categories with engines", as
   assert.equal(parameters.get("safesearch"), "0");
   assert.equal(parameters.get("time_range"), "month");
   assert.equal(parameters.get("timeout_limit"), "7.5");
+});
+
+test("rank before capping, preserve engine diversity and namespace collisions", () => {
+  const pdf = { engine: "a", url: "https://example.org/file.PDF?q=2" };
+  const other = { engine: "b" };
+
+  const results = [
+    ...Array.from({ length: 11 }, () => ({ engine: "a" })),
+    other,
+    pdf,
+  ];
+
+  const output = JSON.parse(
+    spreadEngineResults(JSON.stringify({ evidence: 42, results }), [
+      "application/*",
+    ]),
+  );
+
+  assert.deepEqual(output.answer.results.slice(0, 2), [pdf, other]);
+  assert.equal(output.answer.evidence, 42);
+  assert.equal(output.omitted, 2);
+});
+
+test(
+  "a stored answer is served without refreshing an expired listing or waiting in a busy queue",
+  { timeout: 5000 },
+  async () => {
+    const body = searxBody({ results: [{ title: "t", url: "https://x" }] });
+    mockState.handler = () => jsonResponse(body);
+    await callTool("search", { query: "warm" });
+
+    await withCleanup(
+      async () => {
+        mock.timers.enable({
+          apis: ["Date"],
+          now: Date.now() + LISTING_TTL_MS + 1,
+        });
+        // One active config permit fills the config backend (limit 1), so a refresh would wait 30s.
+        await transaction(
+          "INSERT INTO permits(id,backend,origin,active,expires) VALUES (gen_random_uuid(),'config','',true,clock_timestamp()+interval '1 minute');",
+        );
+
+        mockState.handler = () => {
+          throw new Error("unexpected fetch");
+        };
+
+        resetFetchCount();
+        assert.equal(
+          toolText(await callTool("search", { query: "warm" })),
+          body,
+        );
+        assert.equal(mockState.fetchCount, 0);
+      },
+      async () => {
+        mock.timers.reset();
+        await transaction("DELETE FROM permits WHERE backend='config';");
+      },
+    );
+  },
+);
+
+test("an expired listing reloads /config on a miss so newly added categories work", async () => {
+  const parsed = JSON.parse(fixtureConfig) as {
+    categories: string[];
+    engines: unknown[];
+  };
+
+  const reloadedConfig = JSON.stringify({
+    ...parsed,
+    categories: [...parsed.categories, "reloaded"],
+  });
+
+  const body = searxBody({ results: [{ title: "fresh", url: "https://x" }] });
+
+  await withCleanup(
+    async () => {
+      mock.timers.enable({
+        apis: ["Date"],
+        now: Date.now() + LISTING_TTL_MS + 1,
+      });
+
+      mockState.handler = (url) => {
+        if (url === `${SEARXNG}/config`) return jsonResponse(reloadedConfig);
+        assert.ok(url.startsWith(`${SEARXNG}/search?`), url);
+        return jsonResponse(body);
+      };
+
+      resetFetchCount();
+
+      const result = await callTool("search", {
+        categories: ["reloaded"],
+        query: "live reload",
+      });
+
+      assert.equal(result.isError, undefined);
+      assert.equal(toolText(result), body);
+      assert.equal(mockState.fetchCount, 2);
+    },
+    () => {
+      mock.timers.reset();
+    },
+  );
 });

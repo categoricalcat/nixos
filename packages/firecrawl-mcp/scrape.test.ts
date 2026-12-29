@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { withCleanup } from "./outcome.ts";
 import {
   callTool,
   dnsError,
@@ -42,10 +43,12 @@ test("scrape serializes non-markdown formats as JSON", async () => {
         success: true,
       }),
     );
+
   const result = await callTool("scrape", {
     formats: ["links"],
     url: "https://example.com",
   });
+
   assert.equal(
     toolText(result),
     JSON.stringify({ links: ["https://a", "https://b"] }),
@@ -56,10 +59,12 @@ test("scrape returns the whole document as JSON when formats beyond markdown are
   const data = { links: ["https://a"], markdown: "# hi" };
   mockState.handler = () =>
     jsonResponse(JSON.stringify({ data, success: true }));
+
   const result = await callTool("scrape", {
     formats: ["markdown", "links"],
     url: "https://example.com",
   });
+
   assert.equal(toolText(result), JSON.stringify(data));
 });
 
@@ -156,11 +161,13 @@ test("scrape notes HTTP error statuses next to the warning, and nothing for 2xx"
       jsonResponse(
         JSON.stringify({ data: { markdown: "# hi", ...extra }, success: true }),
       );
+
     // maxAge: 0 — each case re-scrapes the same URL with a fresh status.
     const result = await callTool("scrape", {
       maxAge: 0,
       url: "https://example.com",
     });
+
     assert.equal(toolText(result), expected, JSON.stringify(extra));
   }
 });
@@ -180,67 +187,70 @@ test("scrape names an unresolvable host instead of Firecrawl's private-address b
   mockState.handler = () => jsonResponse(SSRF_EMPTY);
   dnsState.lookup = () => Promise.reject(dnsError("ENOTFOUND"));
 
-  try {
-    await expectToolError(
-      "scrape",
-      { url: "https://nope.invalid/page" },
-      /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
-    );
-    // Non-markdown formats still synthesize an empty shell/lists alongside the error.
-    mockState.handler = () =>
-      jsonResponse(
-        JSON.stringify({
-          data: {
-            html: "<html><body></body></html>",
-            metadata: {
-              error:
-                "Blocked insecure target URL: resolves to a private/internal address",
-              statusCode: 403,
-            },
-          },
-          success: true,
-        }),
+  await withCleanup(
+    async () => {
+      await expectToolError(
+        "scrape",
+        { url: "https://nope.invalid/page" },
+        /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
       );
-    await expectToolError(
-      "scrape",
-      { formats: ["html"], url: "https://nope.invalid/page" },
-      /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
-    );
-    mockState.handler = () =>
-      jsonResponse(
-        JSON.stringify({
-          data: {
-            images: [],
-            links: [],
-            metadata: {
-              error:
-                "Blocked insecure target URL: resolves to a private/internal address",
-              statusCode: 403,
+      // Non-markdown formats still synthesize an empty shell/lists alongside the error.
+      mockState.handler = () =>
+        jsonResponse(
+          JSON.stringify({
+            data: {
+              html: "<html><body></body></html>",
+              metadata: {
+                error:
+                  "Blocked insecure target URL: resolves to a private/internal address",
+                statusCode: 403,
+              },
             },
-            rawHtml: "",
-          },
-          success: true,
-        }),
+            success: true,
+          }),
+        );
+      await expectToolError(
+        "scrape",
+        { formats: ["html"], url: "https://nope.invalid/page" },
+        /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
       );
-    await expectToolError(
-      "scrape",
-      {
-        formats: ["links", "images", "rawHtml"],
-        url: "https://nope.invalid/page",
-      },
-      /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
-    );
-    // Transient resolver failures keep Firecrawl's own reason.
-    mockState.handler = () => jsonResponse(SSRF_EMPTY);
-    dnsState.lookup = () => Promise.reject(dnsError("EAI_AGAIN"));
-    await expectToolError(
-      "scrape",
-      { url: "https://nope.invalid/page" },
-      /returned no content \(Blocked insecure target URL/,
-    );
-  } finally {
-    dnsState.lookup = resolvesEveryHost;
-  }
+      mockState.handler = () =>
+        jsonResponse(
+          JSON.stringify({
+            data: {
+              images: [],
+              links: [],
+              metadata: {
+                error:
+                  "Blocked insecure target URL: resolves to a private/internal address",
+                statusCode: 403,
+              },
+              rawHtml: "",
+            },
+            success: true,
+          }),
+        );
+      await expectToolError(
+        "scrape",
+        {
+          formats: ["links", "images", "rawHtml"],
+          url: "https://nope.invalid/page",
+        },
+        /^scrape: nope\.invalid does not resolve \(ENOTFOUND\)$/,
+      );
+      // Transient resolver failures keep Firecrawl's own reason.
+      mockState.handler = () => jsonResponse(SSRF_EMPTY);
+      dnsState.lookup = () => Promise.reject(dnsError("EAI_AGAIN"));
+      await expectToolError(
+        "scrape",
+        { url: "https://nope.invalid/page" },
+        /returned no content \(Blocked insecure target URL/,
+      );
+    },
+    () => {
+      dnsState.lookup = resolvesEveryHost;
+    },
+  );
 
   // A resolvable host (a real private address) keeps the SSRF reason.
   // The fixture is HTTP to a ULA on purpose: that is the rejected target.
@@ -258,10 +268,12 @@ test("scrape keeps empty healthy non-markdown results and non-empty 404 JSON, an
   const emptyHealthyLinks = { links: [], metadata: { statusCode: 200 } };
   mockState.handler = () =>
     jsonResponse(JSON.stringify({ data: emptyHealthyLinks, success: true }));
+
   const healthyResult = await callTool("scrape", {
     formats: ["links"],
     url: "https://example.com",
   });
+
   assert.equal(toolText(healthyResult), JSON.stringify(emptyHealthyLinks));
 
   const notFoundWithContent = {
@@ -269,12 +281,15 @@ test("scrape keeps empty healthy non-markdown results and non-empty 404 JSON, an
     markdown: "Not Found",
     metadata: { error: "Not Found", statusCode: 404 },
   };
+
   mockState.handler = () =>
     jsonResponse(JSON.stringify({ data: notFoundWithContent, success: true }));
+
   const notFoundResult = await callTool("scrape", {
     formats: ["markdown", "html"],
     url: "https://example.com/missing",
   });
+
   assert.equal(toolText(notFoundResult), JSON.stringify(notFoundWithContent));
 
   mockState.handler = () =>

@@ -86,9 +86,11 @@ const makeQualitySchema = () => ({
 
 test("reconcileMetadataProfiles updates Lidarr Standard toggles, creates missing from template, preserves UI profiles, and rejects unknown names", async () => {
   const client = new FakeClient(makeLidarrMetadataStore());
+
   const customBefore = structuredClone(
     client.store.get("metadataprofile")?.[2],
   );
+
   const desired = [
     {
       name: "Standard",
@@ -114,9 +116,11 @@ test("reconcileMetadataProfiles updates Lidarr Standard toggles, creates missing
   const profiles = client.store.get("metadataprofile") ?? [];
   const updated = profiles.find((entry) => entry["name"] === "Standard");
   const created = profiles.find((entry) => entry["name"] === "Singles Only");
+
   const customAfter = profiles.find(
     (entry) => entry["name"] === "Custom UI Profile",
   );
+
   assert.ok(updated !== undefined && created !== undefined);
   assert.deepEqual(customAfter, customBefore);
   assert.deepEqual(
@@ -195,6 +199,7 @@ test("reconcileMetadataProfiles updates Lidarr Standard toggles, creates missing
       },
     ],
   });
+
   await assert.rejects(
     reconcileMetadataProfiles(onlyNone, "lidarr", [
       {
@@ -217,6 +222,7 @@ test("reconcileMetadataProfiles updates and creates Readarr profiles idempotentl
     minPopularity: 5,
     name: "French UI",
   };
+
   const client = new FakeClient({
     metadataprofile: [
       {
@@ -234,6 +240,7 @@ test("reconcileMetadataProfiles updates and creates Readarr profiles idempotentl
       unmanaged,
     ],
   });
+
   const desired = [
     {
       allowedLanguages: "eng, por, null",
@@ -277,6 +284,7 @@ test("reconcileQualityProfiles creates from schema, updates grouped profiles, pr
     name: "UI Portable",
     upgradeAllowed: false,
   };
+
   const client = new FakeClient(
     {
       qualityprofile: [
@@ -413,6 +421,7 @@ test("property: applyLidarrMetadataTarget is idempotent and preserves unmanaged 
       ...makeLidarrMetadataStore().metadataprofile[0],
       unmanaged: `meta-${index}`,
     };
+
     const target = {
       name: "Standard",
       primaryAlbumTypes: pickSubset(random, primaries),
@@ -434,6 +443,7 @@ test("property: applyQualityProfileTarget is idempotent on flat and grouped prof
 
   for (let index = 0; index < 200; index += 1) {
     const isGrouped = random() < 0.5;
+
     const base = isGrouped
       ? {
           cutoff: 1000,
@@ -484,8 +494,10 @@ test("property: applyQualityProfileTarget is idempotent on flat and grouped prof
       : { ...makeQualitySchema(), id: 8, unmanaged: `qp-${index}` };
 
     const allowed = pickSubset(random, flatPool);
+
     const cutoff =
       allowed[Math.floor(random() * allowed.length)] ?? allowed[0] ?? "FLAC";
+
     const target = {
       allowed,
       cutoff,

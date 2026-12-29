@@ -1,3 +1,10 @@
 {
-  "type": "module"
+  "name": "firecrawl-mcp",
+  "version": "1.7.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fflate": "0.8.3",
+    "saxes": "6.0.0"
+  }
 }

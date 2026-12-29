@@ -78,6 +78,7 @@ const assertProfileOai = (
     const expected = preset.endsWith(PT_BR_PRESET_SUFFIX)
       ? (overlay["ptBrOaiSettings"] as Record<string, unknown>)
       : common;
+
     assert.deepEqual(nextOai["prompts"], expected["prompts"]);
     assert.deepEqual(nextOai["prompt_order"], expected["prompt_order"]);
     assert.equal(
@@ -124,6 +125,7 @@ const main = (): void => {
       const result = spawnSync(overlayBin, [target, defaultFile, overlayJson], {
         encoding: "utf8",
       });
+
       assert.equal(result.status, 0, result.stderr);
     };
 
@@ -191,6 +193,7 @@ const main = (): void => {
           sd: { prompts: Record<string, unknown> };
         }
       ).sd;
+
       assert.equal(typeof seededSd.prompts["0"], "string");
     }
 
@@ -314,9 +317,11 @@ const main = (): void => {
 
     for (const bad of ["{broken json", "", "[1, 2, 3]", "{}\n{}", "null\n{}"]) {
       writeFileSync(target, bad);
+
       const result = spawnSync(overlayBin, [target, defaultFile, overlayJson], {
         encoding: "utf8",
       });
+
       assert.notEqual(result.status, 0);
       assert.equal(readFileSync(target, "utf8"), bad);
     }

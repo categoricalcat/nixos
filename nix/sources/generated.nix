@@ -41,6 +41,14 @@
       sha256 = "sha256-ZRy8Uk/7iRvho+RtidyCoc7LCaV8dIx7RbhExIQdzB4=";
     };
   };
+  effect = {
+    pname = "effect";
+    version = "4.2.2";
+    src = fetchurl {
+      url = "https://registry.npmjs.org/effect/-/effect-4.2.2.tgz";
+      sha256 = "sha256-NHsDpsijrdRFJvnaZgBjR4tKn1L75K6Yt8/AvmRLPaA=";
+    };
+  };
   faudio = {
     pname = "faudio";
     version = "20.07";
@@ -87,8 +95,8 @@
     version = "4-management";
     src = dockerTools.pullImage {
       imageName = "library/rabbitmq";
-      imageDigest = "sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5";
-      sha256 = "sha256-ZMJ9bCBTHguMA9Gu7l8XgFtXeSwG3NwujNh3UJ+EANM=";
+      imageDigest = "sha256:bd8ae0ca680050c08d3497cbb1a95b486257d3c1266baf0f67cbbf42c3742f14";
+      sha256 = "sha256-lvboPWK7ySvsAhWvhX+hHO6YYa6KTILLIxM/thCEKcU=";
       finalImageTag = "4-management";
       arch = "amd64";
     };
@@ -106,10 +114,10 @@
   };
   fluxer = {
     pname = "fluxer";
-    version = "2026.1228.24436";
+    version = "2026.1228.220037";
     src = fetchurl {
-      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.24436/appimage";
-      sha256 = "sha256-dvAbPgu1D50DORgfcWpkOFf/jHZCi7fCb7gNefQSGpk=";
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.220037/appimage";
+      sha256 = "sha256-LeggrhCXkIrH5a3VySBTK7eM/Oa5npYwPKgx4q5IGm4=";
     };
   };
   free-midi-chords = {
@@ -133,8 +141,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:1f3af7a5787debc28a72b739caf1e8602f71241b95da3878372aaf050ce39b95";
-      sha256 = "sha256-fivSYB/KNhUQwF2FsTlA5+KeNdNJVpYWiAlmFXDflOk=";
+      imageDigest = "sha256:8ea349fb19289cb48f47b2a29d780117bfeef6f8885e6c9d4115cd36d5353d29";
+      sha256 = "sha256-ZMO4GHrmtWuvJVrAhCK6VHkVFhiePIx5/SB17xX6zFA=";
       finalImageTag = "latest";
       arch = "amd64";
     };

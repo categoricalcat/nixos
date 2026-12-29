@@ -152,8 +152,10 @@ class FakeDigarr implements DigarrTransport {
     const row = this.targets.find((entry) => entry.id === id);
     assert.ok(row !== undefined, `missing target ${id}`);
     if (typeof payload["name"] === "string") row.name = payload["name"];
-    if (typeof payload["enabled"] === "boolean")
+
+    if (typeof payload["enabled"] === "boolean") {
       row.enabled = payload["enabled"];
+    }
 
     if (isRecord(payload["config"])) {
       row.config = { ...row.config, ...payload["config"] };
@@ -196,6 +198,7 @@ const jellyfinStub: JellyfinLookup = {
 
 test("reconcile completes setup, wires every integration, links slskd to lidarr, and is idempotent", async () => {
   const digarr = new FakeDigarr({ isSetupComplete: false });
+
   const credentials = {
     jellyfinApiKey: "jf-secret-1",
     lidarrApiKey: "lidarr-secret-1",
@@ -208,6 +211,7 @@ test("reconcile completes setup, wires every integration, links slskd to lidarr,
     jellyfin: jellyfinStub,
     waitDeadlineSec: 5,
   });
+
   // setup + settings + 3 targets (lidarr, slskd, jellyfin-playlist)
   assert.equal(first.changes, 5);
   assert.equal(digarr.isSetupComplete, true);
@@ -223,9 +227,11 @@ test("reconcile completes setup, wires every integration, links slskd to lidarr,
 
   const lidarrTarget = digarr.targets.find((row) => row.type === "lidarr");
   const slskdTarget = digarr.targets.find((row) => row.type === "slskd");
+
   const jfTarget = digarr.targets.find(
     (row) => row.type === "jellyfin-playlist",
   );
+
   assert.ok(lidarrTarget !== undefined);
   assert.ok(slskdTarget !== undefined);
   assert.ok(jfTarget !== undefined);
@@ -239,6 +245,7 @@ test("reconcile completes setup, wires every integration, links slskd to lidarr,
 
   // Second run reports zero drift while propagating rotated SOPS secrets.
   digarr.writes.length = 0;
+
   const second = await reconcile(targets, {
     credentials: {
       jellyfinApiKey: "jf-secret-2",
@@ -249,6 +256,7 @@ test("reconcile completes setup, wires every integration, links slskd to lidarr,
     jellyfin: jellyfinStub,
     waitDeadlineSec: 5,
   });
+
   assert.equal(second.changes, 0);
   assert.equal(digarr.settings["lidarrApiKey"], "lidarr-secret-2");
   assert.equal(digarr.settings["jellyfinApiKey"], "jf-secret-2");
@@ -262,6 +270,7 @@ test("reconcile preserves UI-managed targets of the same type and recovers from 
     initialSettings: { lidarrUrl: "http://127.0.0.1:9999" },
     isSetupComplete: true,
   });
+
   const uiSlskd: TargetRow = {
     config: { apiKey: "user-key", url: "http://127.0.0.1:5030" },
     enabled: true,
@@ -271,7 +280,9 @@ test("reconcile preserves UI-managed targets of the same type and recovers from 
     type: "slskd",
     userId: 1,
   };
+
   digarr.targets.push(structuredClone(uiSlskd));
+
   const credentials = {
     jellyfinApiKey: "jf-secret-1",
     lidarrApiKey: "lidarr-secret-1",
@@ -284,6 +295,7 @@ test("reconcile preserves UI-managed targets of the same type and recovers from 
     jellyfin: jellyfinStub,
     waitDeadlineSec: 5,
   });
+
   assert.equal(first.changes, 4);
   assert.equal(digarr.settings["lidarrUrl"], "http://127.0.0.1:24686");
   assert.deepEqual(
@@ -298,12 +310,14 @@ test("reconcile preserves UI-managed targets of the same type and recovers from 
 
   // Drift a setting and confirm reconcile restores it while keeping the UI target intact.
   digarr.settings["aiModel"] = "wrong-model";
+
   const recovered = await reconcile(targets, {
     credentials,
     digarr,
     jellyfin: jellyfinStub,
     waitDeadlineSec: 5,
   });
+
   assert.equal(recovered.changes, 1);
   assert.equal(digarr.settings["aiModel"], "qwen3.5-9b");
   assert.deepEqual(

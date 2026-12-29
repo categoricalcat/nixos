@@ -89,6 +89,7 @@ const readBootstrapAdmin = (
       user.policy?.["IsAdministrator"] === true &&
       user.passwordCredential !== undefined,
   );
+
   if (admin?.passwordCredential === undefined) return undefined;
 
   return {
@@ -190,16 +191,19 @@ export const reconcileSystem = async (
   if (!hasEntries(desired)) return { changed: 0, needsRestart: false };
 
   const current = await fetchRecord(client, "System/Configuration");
+
   const changed = await postRecordPatch(
     client,
     "System/Configuration",
     current,
     desired,
   );
+
   const isMetricsToggled =
     changed > 0 &&
     desired["EnableMetrics"] !== undefined &&
     current["EnableMetrics"] !== desired["EnableMetrics"];
+
   return { changed, needsRestart: isMetricsToggled };
 };
 
@@ -231,11 +235,13 @@ export const reconcileBranding = async (
   }
 
   const raw = await fetchRecord(client, "Branding/Configuration");
+
   const current: Record<string, unknown> = {
     CustomCss: stringValue(raw["CustomCss"], ""),
     LoginDisclaimer: stringValue(raw["LoginDisclaimer"], ""),
     SplashscreenEnabled: raw["SplashscreenEnabled"] === true,
   };
+
   return postRecordPatch(
     client,
     "System/Configuration/Branding",
@@ -304,12 +310,14 @@ const createLibrary = async (
     name: library.name,
     refreshLibrary: "false",
   });
+
   const libraryOptions: Record<string, unknown> = {
     ...library.options,
     PathInfos: library.paths.map((mediaPath) => ({
       Path: normalizeMediaPath(mediaPath),
     })),
   };
+
   await client.req("POST", endpoint, {
     payload: { LibraryOptions: libraryOptions },
   });
@@ -329,10 +337,12 @@ const updateLibraryOptions = async (
   const optionsWithoutPaths = Object.fromEntries(
     Object.entries(desiredOptions).filter(([key]) => key !== "PathInfos"),
   );
+
   const { drifted, merged } = computeRecordPatch(
     currentOptions,
     optionsWithoutPaths,
   );
+
   if (!drifted) return 0;
 
   await client.req("POST", "Library/VirtualFolders/LibraryOptions", {
@@ -448,6 +458,7 @@ const ensureUser = async (
     target.passwordCredential,
     target.passwordKey,
   );
+
   const created = await client.req("POST", "Users/New", {
     payload: { Name: target.name, Password: password },
   });
@@ -468,9 +479,11 @@ const buildDesiredPolicy = (
   if (target.enabledLibraries === undefined) return { ...target.policy };
 
   const resolvedIds = resolveFolderIds(target.enabledLibraries, folders);
+
   const currentFolders = Array.isArray(currentPolicy["EnabledFolders"])
     ? currentPolicy["EnabledFolders"]
     : [];
+
   // Preserve Jellyfin's stored GUID casing/ordering when the sets match so
   // dashed vs undashed or reordered folder lists do not trigger spurious POSTs.
   const enabledFolders = isSameGuidSet(currentFolders, resolvedIds)
@@ -492,12 +505,15 @@ export const reconcileUsers = async (
   if (users === undefined || users.length === 0) return 0;
 
   const knownUsers = asRecords(await client.req("GET", "Users"));
+
   const needsFolders = users.some(
     (user) => user.enabledLibraries !== undefined,
   );
+
   const folders = needsFolders
     ? asRecords(await client.req("GET", "Library/VirtualFolders"))
     : [];
+
   let changes = 0;
 
   for (const target of users) {
@@ -507,6 +523,7 @@ export const reconcileUsers = async (
       target,
       credentialsDirectory,
     );
+
     if (created) changes += 1;
 
     const userId = user["Id"];
@@ -577,6 +594,7 @@ export const reconcilePluginConfigs = async (
   const configurable = plugins.filter((plugin) =>
     hasEntries(plugin.configuration),
   );
+
   if (configurable.length === 0) return 0;
 
   const installed = asRecords(await client.req("GET", "Plugins"));

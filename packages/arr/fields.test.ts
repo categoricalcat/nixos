@@ -55,6 +55,7 @@ test("prowlarr hosts accept the domain aliases and loopback listeners", () => {
     testTargets.prowlarrUrl,
     testTargets.prowlarrDomain,
   );
+
   assert.ok(hosts.has(testTargets.prowlarrDomain));
   assert.ok(hosts.has(`${testTargets.prowlarrDomain}:443`));
   assert.ok(hosts.has(`127.0.0.1:${new URL(testTargets.prowlarrUrl).port}`));
@@ -65,11 +66,13 @@ test("normalizeProwlarrUrl rewrites known hosts to the loopback listener", () =>
     testTargets.prowlarrUrl,
     testTargets.prowlarrDomain,
   );
+
   const u1 = normalizeProwlarrUrl(
     `https://${testTargets.prowlarrDomain}/4/`,
     testTargets.prowlarrUrl,
     hosts,
   );
+
   assert.equal(u1, `${testTargets.prowlarrUrl}/4/`);
   assert.equal(
     normalizeProwlarrUrl(
@@ -106,6 +109,7 @@ test("rootFolderPayload skips existing paths and maps profile ids", () => {
     ),
     null,
   );
+
   const payload = rootFolderPayload(
     [],
     "/persist/media/music",
@@ -114,6 +118,7 @@ test("rootFolderPayload skips existing paths and maps profile ids", () => {
     [{ id: 7, name: "All-in-One" }],
     [{ id: 3, name: "Standard" }],
   );
+
   assert.equal(payload?.["defaultQualityProfileId"], 7);
   assert.equal(payload?.["defaultMetadataProfileId"], 3);
   assert.equal(payload?.["name"], "Lidarr");
@@ -123,6 +128,7 @@ test("property: normalizeProwlarrUrl is idempotent on known hosts and rejects un
   const random = mulberry32(0x20_26_12_04);
   const schemes = ["http", "https", "HTTP", "HTTPS"] as const;
   const prefixes = ["", "/prowlarr"] as const;
+
   const subpaths = [
     "",
     "/",
@@ -131,6 +137,7 @@ test("property: normalizeProwlarrUrl is idempotent on known hosts and rejects un
     "/prowlarr",
     "/prowlarr/9/",
   ] as const;
+
   const pads = ["", " ", "  \t"] as const;
 
   for (let index = 0; index < 200; index += 1) {
@@ -139,6 +146,7 @@ test("property: normalizeProwlarrUrl is idempotent on known hosts and rejects un
     const targetBase = stripTrailingSlashes(baseUrl);
     const domain = testTargets.prowlarrDomain;
     const hosts = prowlarrHosts(baseUrl, domain);
+
     const authority = pick(
       [
         domain,
@@ -151,6 +159,7 @@ test("property: normalizeProwlarrUrl is idempotent on known hosts and rejects un
       ],
       random,
     );
+
     const raw = `${pick(pads, random)}${pick(schemes, random)}://${authority}${pick(subpaths, random)}${pick(pads, random)}`;
     const once = normalizeProwlarrUrl(raw, baseUrl, hosts);
     assert.ok(once !== null, `expected known host to normalize: ${raw}`);
@@ -171,12 +180,14 @@ test("property: setFields round-trips values and stripMasked is invariant under 
   for (let index = 0; index < 200; index += 1) {
     const keyName = `field_${Math.floor(random() * 10)}`;
     const nextValue = Math.floor(random() * 10_000);
+
     const base = {
       fields: [
         { name: "baseUrl", value: "http://127.0.0.1:24696" },
         { name: "secretToken", privacy: "apiKey", value: `old-${index}` },
       ],
     };
+
     const updated = setFields(base, { [keyName]: nextValue }, true);
     assert.equal(getField(updated, keyName), nextValue);
     assert.deepEqual(stripMasked(stripMasked(updated)), stripMasked(updated));
@@ -186,11 +197,13 @@ test("property: setFields round-trips values and stripMasked is invariant under 
       { apiKey: `key-a-${index}`, secretToken: `tok-a-${index}` },
       true,
     );
+
     const rotatedB = setFields(
       updated,
       { apiKey: `key-b-${index}`, secretToken: `tok-b-${index}` },
       true,
     );
+
     assert.deepEqual(stripMasked(rotatedA), stripMasked(rotatedB));
   }
 });
@@ -204,6 +217,7 @@ test("property: patchRecord is idempotent, preserves unmanaged keys, and detects
       id: 1,
       unmanaged: `keep-${index}`,
     };
+
     const desired: Record<string, unknown> = {};
 
     for (const key of allKeys) {
@@ -223,6 +237,7 @@ test("property: patchRecord is idempotent, preserves unmanaged keys, and detects
     const isExpectedChanged = Object.entries(desired).some(
       ([key, value]) => current[key] !== value,
     );
+
     assert.equal(first.changed, isExpectedChanged);
 
     for (const [key, value] of Object.entries(desired)) {

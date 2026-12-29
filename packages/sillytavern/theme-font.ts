@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { fail, usage } from "./cli.ts";
 import { writeFileAtomic } from "./json.ts";
+import { fromThrowable } from "./outcome.ts";
 
 const splitLines = (text: string): string[] => {
   if (text === "") return [];
@@ -69,10 +70,12 @@ if (import.meta.main) {
     block !== undefined &&
     process.argv.length === 4
   ) {
-    try {
+    const outcome = fromThrowable(() => {
       run(target, block);
-    } catch (error) {
-      fail("sillytavern-theme-font", error);
+    });
+
+    if (!outcome.ok) {
+      fail("sillytavern-theme-font", outcome.error);
     }
   } else {
     usage(

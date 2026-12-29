@@ -10,8 +10,10 @@ import suite from "./scenarios.json" with { type: "json" };
 
 const read = (file: string) =>
   readFileSync(path.join(import.meta.dirname, file), "utf8");
+
 const manifest = process.env["profilesPath"];
 if (!manifest) throw new Error("Expected a Home Manager policy manifest");
+
 const profiles: Record<string, Record<string, string>> = JSON.parse(
   readFileSync(manifest, "utf8"),
 );
@@ -73,6 +75,7 @@ test("paired scenario protocol covers required categories and evidence separatio
 test("every paired scenario maps to rendered clauses, valid skills and honest live status", (t) => {
   const clientCorpus = renderedCorpus("yijia");
   const serverCorpus = renderedCorpus("yi@yifuwuqi");
+
   const prompts = {
     "auto-maintenance": read("prompts/auto-maintenance.md"),
     research: read("prompts/research.md"),

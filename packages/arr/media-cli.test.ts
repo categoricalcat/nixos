@@ -20,6 +20,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+import { fromPromise } from "./outcome.ts";
+
 const execFileAsync = promisify(execFile);
 const auditScript = path.join(import.meta.dirname, "media-audit.ts");
 const rmScript = path.join(import.meta.dirname, "media-rm.ts");
@@ -42,6 +44,7 @@ const startStubServer = async (
   url: string;
 }> => {
   const calls: RecordedCall[] = [];
+
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => {
@@ -79,20 +82,29 @@ const runCli = async (
   script: string,
   arguments_: readonly string[],
 ): Promise<{ code: number; stderr: string; stdout: string }> => {
-  try {
-    const { stderr, stdout } = await execFileAsync(process.execPath, [
-      script,
-      ...arguments_,
-    ]);
-    return { code: 0, stderr, stdout };
-  } catch (error: unknown) {
-    const record = error as { code?: number; stderr?: string; stdout?: string };
+  const outcome = await fromPromise(
+    execFileAsync(process.execPath, [script, ...arguments_]),
+  );
+
+  if (outcome.ok) {
     return {
-      code: typeof record.code === "number" ? record.code : 1,
-      stderr: record.stderr ?? "",
-      stdout: record.stdout ?? "",
+      code: 0,
+      stderr: outcome.value.stderr,
+      stdout: outcome.value.stdout,
     };
   }
+
+  const record = outcome.error as {
+    code?: number;
+    stderr?: string;
+    stdout?: string;
+  };
+
+  return {
+    code: typeof record.code === "number" ? record.code : 1,
+    stderr: record.stderr ?? "",
+    stdout: record.stdout ?? "",
+  };
 };
 
 test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection, and orphan cleanup", async (t) => {
@@ -119,11 +131,13 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
 
   // Real hardlinks on tmpfs/ext4
   const dlMovie = path.join(completeDirectory, "MovieOne", "movie.mkv");
+
   const libraryMovie = path.join(
     moviesDirectory,
     "Movie One (2025)",
     "movie.mkv",
   );
+
   writeFileSync(dlMovie, Buffer.alloc(16_384, 1));
   linkSync(dlMovie, libraryMovie);
 
@@ -200,6 +214,7 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
     response.writeHead(404);
     response.end();
   });
+
   t.after(() => qbt.close());
 
   const array = await startStubServer((request, _body, response) => {
@@ -244,6 +259,7 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
     response.writeHead(404);
     response.end();
   });
+
   t.after(() => array.close());
 
   const seerr = await startStubServer((request, _body, response) => {
@@ -269,6 +285,7 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
     response.writeHead(404);
     response.end();
   });
+
   t.after(() => seerr.close());
 
   const configPath = path.join(work, "config.json");
@@ -309,10 +326,12 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
   // 1. media-audit --json reports exact orphan and hardlink mapping.
   const audit = await runCli(auditScript, [configPath, "--json"]);
   assert.equal(audit.code, 0, audit.stderr);
+
   const parsedAudit = JSON.parse(audit.stdout) as {
     orphanTorrents: { hash: string }[];
     soulseek: { failedImportsBytes: number };
   };
+
   assert.deepEqual(
     parsedAudit.orphanTorrents.map((item) => item.hash),
     ["eeee5555ffff6666"],
@@ -363,11 +382,13 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
 
   // 4. Shared torrent is NEVER deleted when removing Show Alpha alone.
   qbt.calls.length = 0;
+
   const sharedRun = await runCli(rmScript, [
     configPath,
     path.join(tvDirectory, "Show Alpha"),
     "--apply",
   ]);
+
   assert.equal(sharedRun.code, 0, sharedRun.stderr);
   assert.match(sharedRun.stdout, /Shared torrents KEPT/);
   assert.equal(qbt.calls.filter((call) => call.method === "POST").length, 0);
@@ -379,6 +400,7 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
     "cccc3333",
     "--apply",
   ]);
+
   assert.equal(badOrphan.code, 1);
   assert.match(badOrphan.stderr, /non-orphan/);
 
@@ -388,6 +410,7 @@ test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection
     "eeee5555",
     "--apply",
   ]);
+
   assert.equal(goodOrphan.code, 0, goodOrphan.stderr);
   assert.ok(
     qbt.calls.some(

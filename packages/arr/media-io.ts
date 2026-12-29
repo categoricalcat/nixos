@@ -14,6 +14,7 @@ import type {
 import { stripTrailingSlashes } from "./fields.ts";
 import { isRecord } from "./guards.ts";
 import { normalizePosixPath } from "./media-graph.ts";
+import { fromThrowable } from "./outcome.ts";
 
 export type ItemEndpoint = "artist" | "author" | "movie" | "series";
 
@@ -129,6 +130,7 @@ export const parseMediaCliConfig = (value: unknown): MediaCliConfig => {
   const libraries = rawLibraries.map((entry, index) =>
     parseLibraryRoot(entry, index),
   );
+
   const rawSeerr = value["seerr"];
   let seerr: MediaCliSeerrConfig | undefined;
 
@@ -166,17 +168,17 @@ export const loadMediaCliConfig = (configPath: string): MediaCliConfig => {
 };
 
 export const readSecretFile = (secretPath: string, label: string): string => {
-  let raw: string;
+  const read = fromThrowable(() => readFileSync(secretPath, "utf8"));
 
-  try {
-    raw = readFileSync(secretPath, "utf8");
-  } catch (error) {
-    const code = isRecord(error) ? String(error["code"] ?? "") : "";
+  if (!read.ok) {
+    const code = isRecord(read.error) ? String(read.error["code"] ?? "") : "";
     const hint = code === "EACCES" ? " (run via `su -`)" : "";
     throw new Error(`cannot read ${label} credential ${secretPath}${hint}`, {
-      cause: error,
+      cause: read.error,
     });
   }
+
+  let raw = read.value;
 
   if (raw.endsWith("\n")) raw = raw.slice(0, -1);
   if (raw.endsWith("\r")) raw = raw.slice(0, -1);
@@ -189,21 +191,16 @@ export const readSecretFile = (secretPath: string, label: string): string => {
 };
 
 const readDirectoryNames = (directory: string): string[] => {
-  try {
-    return readdirSync(directory);
-  } catch (error) {
-    const code = isRecord(error) ? error["code"] : undefined;
-    if (code === "ENOENT" || code === "ENOTDIR") return [];
-    throw error;
-  }
+  const read = fromThrowable(() => readdirSync(directory));
+  if (read.ok) return read.value;
+  const code = isRecord(read.error) ? read.error["code"] : undefined;
+  if (code === "ENOENT" || code === "ENOTDIR") return [];
+  throw read.error;
 };
 
 const safeLstat = (filePath: string) => {
-  try {
-    return lstatSync(filePath);
-  } catch {
-    return;
-  }
+  const stat = fromThrowable(() => lstatSync(filePath));
+  return stat.ok ? stat.value : undefined;
 };
 
 export const scanDirectoryFiles = (rootDirectory: string): FileEntry[] => {
@@ -288,10 +285,12 @@ export const deleteTorrents = async (
 ): Promise<void> => {
   if (hashes.length === 0) return;
   const url = `${stripTrailingSlashes(qbittorrentUrl)}/api/v2/torrents/delete`;
+
   const body = new URLSearchParams({
     deleteFiles: "true",
     hashes: hashes.join("|"),
   });
+
   const response = await fetch(url, {
     body: body.toString(),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -314,6 +313,7 @@ export const collectSnapshot = async (
     config.downloadsSoulseekDir,
     ...config.libraries.map((library) => library.path),
   ]);
+
   const files: FileEntry[] = [];
 
   for (const root of scanRoots) {

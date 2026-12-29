@@ -58,6 +58,7 @@ export const diffMediaPaths = (
   const currentNorm = new Set(
     currentPaths.map((entry) => normalizeMediaPath(entry)),
   );
+
   const desiredNorm = new Set(
     desiredPaths.map((entry) => normalizeMediaPath(entry)),
   );

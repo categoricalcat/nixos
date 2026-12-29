@@ -2,6 +2,7 @@
   "extends": "./strictest.json",
   "compilerOptions": {
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "module": "NodeNext",
     "moduleResolution": "NodeNext",

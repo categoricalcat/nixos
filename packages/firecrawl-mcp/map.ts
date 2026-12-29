@@ -12,6 +12,7 @@ import {
   requireUrl,
 } from "./firecrawl-api.ts";
 import { isNonEmptyString, isRecord } from "./guards.ts";
+import { fromThrowable, map as mapResult } from "./outcome.ts";
 
 const MAP_LIMIT_MAX = 100_000;
 // Sitemaps move slowest of the three tools; 24h.
@@ -70,31 +71,38 @@ export async function map(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   const request = mapRequest(arguments_);
+
   const maxAge =
     optionalInt("map", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
     DEFAULT_MAX_AGE_MS;
+
   // Key on the full request (body + client filter) so filtered calls whose
   // body.limit clamps to MAP_LIMIT_MAX never collide on different limits.
   const key = cacheKey("map", request);
-  const cached = cacheRead(key, maxAge);
+  const entry = await cacheRead(key, maxAge);
+  const cached = entry.hit;
 
-  if (cached !== null) return cached;
+  if (cached !== null) return cached.payload;
 
   const json = await callApi("/v2/map", request.body);
+
   // { success, id, links, warning? }; the answer is passed through whole,
   // warning included, so a base-domain hint never hides from the agent.
-  if (!Array.isArray(json.links))
+  if (!Array.isArray(json.links)) {
     throw new TypeError("map: response carried no links");
+  }
+
   if (json.links.length === 0) await assertResolves("map", request.url);
 
   const links = request.filter
     ? filterLinks(json.links, request.filter.tokens, request.filter.limit)
     : json.links;
+
   const payload = JSON.stringify({ ...json, links });
 
   // A warning means the answer was partial (e.g. base-domain hint); it
   // re-maps next time rather than stick.
-  if (!isNonEmptyString(json.warning)) cacheWrite(key, "map", payload);
+  if (!isNonEmptyString(json.warning)) await cacheWrite(entry, payload);
 
   return payload;
 }
@@ -116,6 +124,7 @@ function mapRequest(arguments_: Record<string, unknown>) {
     arguments_,
     "includeSubdomains",
   );
+
   const limit = optionalInt("map", arguments_, "limit", 1, MAP_LIMIT_MAX);
 
   const tokens =
@@ -124,6 +133,7 @@ function mapRequest(arguments_: Record<string, unknown>) {
       .toLowerCase()
       .split(/\s+/)
       .filter((token) => token !== "") ?? [];
+
   const isFiltering = tokens.length > 0;
 
   return {
@@ -146,18 +156,20 @@ function mapRequest(arguments_: Record<string, unknown>) {
 const haystack = (link: unknown): string => {
   let raw = "";
 
-  if (typeof link === "string") raw = link;
-  else if (isRecord(link)) {
+  if (typeof link === "string") {
+    raw = link;
+  } else if (isRecord(link)) {
     raw = [link["url"], link["title"], link["description"]]
       .filter(isNonEmptyString)
       .join(" ");
   }
 
-  try {
-    return decodeURIComponent(raw).toLowerCase();
-  } catch {
-    return raw.toLowerCase();
-  }
+  const decoded = mapResult(
+    fromThrowable(() => decodeURIComponent(raw)),
+    (value) => value.toLowerCase(),
+  );
+
+  return decoded.ok ? decoded.value : raw.toLowerCase();
 };
 
 // Case-insensitive AND match over the query tokens, against the
@@ -171,5 +183,6 @@ const filterLinks = (
   const matched = links.filter((link) =>
     tokens.every((token) => haystack(link).includes(token)),
   );
+
   return limit === undefined ? matched : matched.slice(0, limit);
 };

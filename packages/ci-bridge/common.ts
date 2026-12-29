@@ -20,6 +20,8 @@ import {
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { fromThrowable, withCleanup, withSyncCleanup } from "./outcome.ts";
+
 export type BuildExecutionMode = "local" | "remote" | "remote-fallback-local";
 
 export interface BuildResultRecord {
@@ -211,30 +213,38 @@ export const writeFileAtomic = (
   const directory = path.dirname(filePath);
   mkdirSync(directory, { recursive: true });
   const suffix = randomBytes(6).toString("hex");
+
   const temporaryPath = path.join(
     directory,
     `.${path.basename(filePath)}.tmp.${suffix}`,
   );
-  const descriptor = openSync(temporaryPath, "wx", mode);
 
-  try {
-    writeSync(descriptor, contents, undefined, "utf8");
-    fsyncSync(descriptor);
-  } catch (error) {
-    closeSync(descriptor);
+  const commitOutcome = fromThrowable(() => {
+    const descriptor = openSync(temporaryPath, "wx", mode);
 
-    try {
-      unlinkSync(temporaryPath);
-    } catch {
-      // Best-effort cleanup of failed temp file.
-    }
+    withSyncCleanup(
+      () => {
+        writeSync(descriptor, contents, undefined, "utf8");
+        fsyncSync(descriptor);
+      },
+      () => {
+        closeSync(descriptor);
+      },
+    );
 
-    throw error;
+    chmodSync(temporaryPath, mode);
+    renameSync(temporaryPath, filePath);
+  });
+
+  if (commitOutcome.ok) {
+    return;
   }
 
-  closeSync(descriptor);
-  chmodSync(temporaryPath, mode);
-  renameSync(temporaryPath, filePath);
+  // Best-effort cleanup of failed temp file.
+  fromThrowable(() => {
+    unlinkSync(temporaryPath);
+  });
+  throw commitOutcome.error;
 };
 
 export const spawnCommand = (
@@ -262,9 +272,11 @@ const acquireFlockLease = (
       "-c",
       "printf A; read _ || true",
     ];
+
     const child = spawnCommand("flock", arguments_, {
       stdio: ["pipe", "pipe", "pipe"],
     });
+
     let isAcquired = false;
     let stderr = "";
 
@@ -325,11 +337,7 @@ export const withFileLock = async <T>(
     throw new Error(`unable to acquire lock: ${lockPath}`);
   }
 
-  try {
-    return await action();
-  } finally {
-    await lease.release();
-  }
+  return withCleanup(action, lease.release);
 };
 
 export const withSlotLock = async <T>(
@@ -350,11 +358,7 @@ export const withSlotLock = async <T>(
       const lease = await acquireFlockLease(slotPath, true);
 
       if (lease !== null) {
-        try {
-          return await action(index);
-        } finally {
-          await lease.release();
-        }
+        return withCleanup(() => action(index), lease.release);
       }
     }
 

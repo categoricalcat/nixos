@@ -1,5 +1,6 @@
 // Shared node:test support for the firecrawl-mcp suite: endpoint setup, the
-// mocked fetch transport, RPC helpers, and the fixture instance listing.
+// mocked fetch transport, RPC helpers, the fixture instance listing, and
+// seeded PRNG helpers.
 //
 // Evidence label: the package is type-checked (tsc --noEmit at build),
 // example-tested and seeded-property-tested by the *.test.ts files (node
@@ -9,10 +10,8 @@
 // compatibility.
 
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import dns from "node:dns/promises";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { after, afterEach, before, mock } from "node:test";
 
 import type { EngineInfo } from "./searxng-contract.ts";
@@ -26,11 +25,18 @@ export const SEARXNG = "http://searxng.test";
 // statically.
 process.env["FIRECRAWL_API_URL"] = FIRECRAWL;
 process.env["SEARXNG_URL"] = SEARXNG;
-// A throwaway database per test file: the tools run with the cache live
-// (the production default) without leaking entries across files; the
-// afterEach below keeps them from leaking across tests within a file.
-const cacheDirectory = mkdtempSync(path.join(tmpdir(), "firecrawl-mcp-test-"));
-process.env["FIRECRAWL_CACHE_DB"] = path.join(cacheDirectory, "cache.db");
+const testRoot = process.env["TMPDIR"];
+
+if (
+  !testRoot ||
+  process.env["FIRECRAWL_QUEUE_SOCKET"] !== `${testRoot}/mcp-test-socket`
+) {
+  throw new Error(
+    "Use the disposable PostgreSQL cluster from the package check",
+  );
+}
+
+process.env["FIRECRAWL_CACHE_SCOPE"] = randomUUID();
 const { handleLine, respond } = await import("./firecrawl-mcp.ts");
 const { cacheClear } = await import("./cache.ts");
 export { handleLine };
@@ -55,6 +61,7 @@ export const mockState: {
     throw new Error("unexpected fetch");
   },
 };
+
 const realFetch = globalThis.fetch;
 
 const mockFetch: typeof fetch = async (input, init) => {
@@ -73,6 +80,7 @@ const installFetch = (transport: typeof fetch) =>
 // network) stays deterministic; by default every host resolves.
 export const resolvesEveryHost = () =>
   Promise.resolve({ address: "192.0.2.1", family: 4 });
+
 export const dnsState: {
   lookup: (host: string) => Promise<unknown>;
   lookups: string[];
@@ -92,8 +100,8 @@ after(() => {
   installFetch(realFetch);
   mock.restoreAll();
 });
-afterEach(() => {
-  cacheClear();
+afterEach(async () => {
+  await cacheClear();
 });
 
 export const dnsError = (code: string) =>
@@ -126,6 +134,7 @@ export const fixtureCategories = [
   "repos",
   "science",
 ];
+
 // Covers every paging/time_range combination, a disabled engine, a non-tab
 // category with only disabled engines (books), and categories (it, repos)
 // whose only engine lacks both, as on the live instance.
@@ -201,7 +210,9 @@ export const fixtureEngineTable: Record<string, EngineInfo> = {
     timeRange: false,
   },
 };
+
 export const fixtureEngines = Object.keys(fixtureEngineTable);
+
 export const fixtureConfig = JSON.stringify({
   categories: fixtureCategories,
   engines: Object.entries(fixtureEngineTable).map(([name, engine]) => ({
@@ -241,6 +252,7 @@ export const callTool = async (name: string, toolArguments: unknown) => {
     arguments: toolArguments,
     name,
   });
+
   assert.ok("result" in response, JSON.stringify(response));
   return response.result as RpcResult;
 };
@@ -269,4 +281,34 @@ export const expectToolErrors = async (
       match,
     );
   }
+};
+
+// --- seeded PRNG ------------------------------------------------------------
+
+// mulberry32-style dependency-free PRNG. The accumulator keeps growing
+// between calls (Math.trunc, no int32 wrap), but every mixing step coerces
+// bitwise, so the sequence stays fully deterministic.
+export const mulberry32 = (seed: number) => {
+  let state = seed;
+
+  return () => {
+    state = Math.trunc(state + 0x6d_2b_79_f5);
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+};
+
+// Random pick-without-replacement, i.e. a uniform permutation.
+export const shuffle = <T>(items: readonly T[], random: () => number): T[] => {
+  const remaining = [...items];
+  const picked: T[] = [];
+
+  while (remaining.length > 0) {
+    const [item] = remaining.splice(Math.floor(random() * remaining.length), 1);
+    if (item !== undefined) picked.push(item);
+  }
+
+  return picked;
 };

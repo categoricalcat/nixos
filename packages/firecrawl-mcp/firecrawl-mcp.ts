@@ -12,14 +12,15 @@
 // firecrawl_map, with small flat schemas that compile.
 //
 // Strictest TypeScript, type-checked at build (tsc --noEmit) and tested at
-// check (node --test, examples + seeded properties). Zero npm dependencies:
-// plain node (>= 24 native type stripping, global fetch, node:sqlite for
-// the persistent result cache in cache.ts).
+// check (node --test, examples + seeded properties). The isolated parser loads its
+// ZIP and XML dependencies from the Nix package.
 
 import * as readline from "node:readline";
 
 import { isNonEmptyString, isRecord } from "./guards.ts";
+import { control, disconnect, jobDefinition, submit } from "./jobs.ts";
 import { map, mapDefinition } from "./map.ts";
+import { fromAsync, parseJson } from "./outcome.ts";
 import { scrape, scrapeDefinition } from "./scrape.ts";
 import { instanceListing, search, searchDefinition } from "./search.ts";
 
@@ -90,30 +91,59 @@ function textResult(text: string) {
   return { content: [{ text, type: "text" }] };
 }
 
-const handlers: Record<string, (parameters: unknown) => unknown> = {
+const requests = new Map<JsonRpcId, AbortController>();
+
+const handlers: Record<
+  string,
+  (parameters: unknown, signal: AbortSignal) => unknown
+> = {
   initialize: (parameters) => {
     const requested =
       isRecord(parameters) && isNonEmptyString(parameters["protocolVersion"])
         ? parameters["protocolVersion"]
         : "2025-06-18";
+
     return {
       capabilities: { tools: {} },
-      protocolVersion: requested,
-      serverInfo: { name: "firecrawl", version: "1.6.0" },
+      protocolVersion: ["2024-11-05", "2025-03-26", "2025-06-18"].includes(
+        requested,
+      )
+        ? requested
+        : "2025-06-18",
+      serverInfo: { name: "firecrawl", version: "1.7.0" },
     };
   },
 
   ping: () => ({}),
 
-  "tools/call": async (parameters) => {
-    try {
+  "tools/call": async (parameters, signal) => {
+    const outcome = await fromAsync(async () => {
       const call = parseToolCall(parameters);
       if (call === null) throw new Error("tools/call: missing tool name");
+
+      if (call.name === "job") {
+        if (
+          Object.keys(call.arguments).some(
+            (key) => !Object.hasOwn(jobDefinition.inputSchema.properties, key),
+          )
+        ) {
+          throw new Error("job: unknown arguments");
+        }
+
+        return control(call.arguments);
+      }
+
       const tool = ownEntry(tools, call.name);
       if (tool === undefined) throw new Error(`unknown tool: ${call.name}`);
       // The schema is the whole argument contract: a name it does not list
       // (a typo like timeRange) is rejected instead of silently ignored.
-      const unlisted = Object.keys(call.arguments).filter(
+      const { async: detached = false, ...arguments_ } = call.arguments;
+
+      if (typeof detached !== "boolean") {
+        throw new TypeError("async must be boolean");
+      }
+
+      const unlisted = Object.keys(arguments_).filter(
         (key) => !tool.accepted.includes(key),
       );
 
@@ -124,44 +154,83 @@ const handlers: Record<string, (parameters: unknown) => unknown> = {
         );
       }
 
-      return textResult(await tool.call(call.arguments));
-    } catch (error) {
-      return {
-        ...textResult(error instanceof Error ? error.message : String(error)),
-        isError: true,
-      };
-    }
+      return await submit(
+        call.name,
+        arguments_,
+        detached,
+        () => tool.call(arguments_),
+        signal,
+      );
+    });
+
+    if (outcome.ok) return textResult(outcome.value);
+
+    return {
+      ...textResult(
+        outcome.error instanceof Error
+          ? outcome.error.message
+          : String(outcome.error),
+      ),
+      isError: true,
+    };
   },
 
   "tools/list": async () => ({
-    tools: await Promise.all(
-      Object.entries(tools).map(async ([name, tool]) => ({
-        ...(await tool.definition()),
-        name,
-      })),
-    ),
+    tools: [
+      ...(await Promise.all(
+        Object.entries(tools).map(async ([name, tool]) => {
+          const definition = await tool.definition();
+          return {
+            ...definition,
+            inputSchema: {
+              ...definition.inputSchema,
+              properties: {
+                ...definition.inputSchema.properties,
+                async: {
+                  description:
+                    "Return a job ID immediately. Use job on this connection to poll, retrieve or cancel.",
+                  type: "boolean",
+                },
+              },
+            },
+            name,
+          };
+        }),
+      )),
+      jobDefinition,
+    ],
   }),
 };
 
 export async function handleLine(line: string): Promise<null | string> {
   if (line.trim() === "") return null;
-  let parsed: unknown;
+  const parsedResult = parseJson(line);
+  if (!parsedResult.ok || !isRecord(parsedResult.value)) return null;
+  const parsed = parsedResult.value;
 
-  try {
-    parsed = JSON.parse(line);
-  } catch {
+  if (
+    parsed["method"] === "notifications/cancelled" &&
+    isRecord(parsed["params"])
+  ) {
+    const target = parsed["params"]["requestId"];
+
+    if (typeof target === "number" || typeof target === "string") {
+      requests.get(target)?.abort();
+    }
+
     return null;
   }
 
-  if (!isRecord(parsed)) return null;
   const id = parsed["id"];
   if (typeof id !== "string" && typeof id !== "number") return null;
   const method = parsed["method"];
+
   const request: RpcRequest = {
     id,
     ...(typeof method === "string" && { method }),
     ...(Object.hasOwn(parsed, "params") && { params: parsed["params"] }),
   };
+
   return JSON.stringify(await respond(request, id));
 }
 
@@ -185,18 +254,34 @@ export async function respond(
     };
   }
 
-  try {
-    return { id, jsonrpc: "2.0", result: await handler(message.params) };
-  } catch (error) {
+  const controller = new AbortController();
+  requests.set(id, controller);
+
+  const outcome = await fromAsync(() =>
+    handler(message.params, controller.signal),
+  );
+
+  if (requests.get(id) === controller) requests.delete(id);
+
+  if (outcome.ok) {
     return {
-      error: {
-        code: -32_603,
-        message: error instanceof Error ? error.message : String(error),
-      },
       id,
       jsonrpc: "2.0",
+      result: outcome.value,
     };
   }
+
+  return {
+    error: {
+      code: -32_603,
+      message:
+        outcome.error instanceof Error
+          ? outcome.error.message
+          : String(outcome.error),
+    },
+    id,
+    jsonrpc: "2.0",
+  };
 }
 
 // Only the real entry point runs the stdio loop; importing this module (the
@@ -206,6 +291,7 @@ export async function respond(
 if (import.meta.main) {
   readline
     .createInterface({ input: process.stdin })
+    .on("close", disconnect)
     .on("line", async (line: string) => {
       const reply = await handleLine(line);
       if (reply !== null) process.stdout.write(`${reply}\n`);

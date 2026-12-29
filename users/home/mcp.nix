@@ -24,6 +24,8 @@ in
               command = lib.getExe (pkgs.callPackage ../../packages/firecrawl-mcp { });
               env = {
                 FIRECRAWL_API_URL = "http://localhost:${toString firecrawl.services.firecrawl.port}";
+                FIRECRAWL_QUEUE_DB = firecrawl.services.postgresql.databases.firecrawl-mcp;
+                FIRECRAWL_QUEUE_SOCKET = firecrawl.services.postgresql.socketDir;
                 SEARXNG_URL = "http://localhost:${toString firecrawl.services.searxng.port}";
               };
             }

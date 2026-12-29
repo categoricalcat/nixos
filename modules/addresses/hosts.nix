@@ -104,6 +104,7 @@ in
         grafana = "grafana";
         authelia = "authelia";
         digarr = "digarr";
+        firecrawl-mcp = "firecrawl-mcp";
       };
       defaultContainerSubnet = "10.88.0.0/16";
       containerSubnetPools = [

@@ -18,6 +18,7 @@ import {
   type RunManifest,
   safeJobToken,
 } from "./common.ts";
+import { withCleanup, withSyncCleanup } from "./outcome.ts";
 import {
   areAllChecksGreen,
   collectRetainedRootPaths,
@@ -28,6 +29,7 @@ import {
 } from "./publish.ts";
 
 const SHA = (ch: string): string => ch.repeat(40);
+
 const storePath = (ch: string, label: string): string =>
   `/nix/store/${ch.repeat(32)}-${label}`;
 
@@ -143,6 +145,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
     true,
     "1",
   );
+
   const bad2 = makeRun(
     "develop",
     "run-2",
@@ -150,6 +153,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
     false,
     "2",
   );
+
   const bad3 = makeRun(
     "develop",
     "run-3",
@@ -157,6 +161,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
     false,
     "3",
   );
+
   const bad4 = makeRun(
     "develop",
     "run-4",
@@ -164,6 +169,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
     false,
     "4",
   );
+
   const main1 = makeRun(
     "main",
     "main-1",
@@ -192,6 +198,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
     true,
     "5",
   );
+
   const afterFive = retainLedgerRuns(afterFour, green5, 3);
   assert.deepEqual(
     afterFive.map((run) => `${run.branch}:${run.runId}`),
@@ -207,6 +214,7 @@ test("retainLedgerRuns retains newest 3 per branch plus latest all-green rollbac
 
 test("property: retainLedgerRuns is idempotent, order-invariant, and bounded per branch", () => {
   const random = mulberry32(0x20_26_12_27);
+
   const runs: LedgerRunRecord[] = [
     makeRun("develop", "r1", "2026-12-26T01:00:00.000Z", true, "1"),
     makeRun("develop", "r2", "2026-12-26T02:00:00.000Z", false, "2"),
@@ -218,6 +226,7 @@ test("property: retainLedgerRuns is idempotent, order-invariant, and bounded per
     makeRun("main", "m3", "2026-12-26T03:00:00.000Z", true, "c"),
     makeRun("main", "m4", "2026-12-26T04:00:00.000Z", true, "d"),
   ];
+
   const incoming = makeRun(
     "develop",
     "r6",
@@ -225,6 +234,7 @@ test("property: retainLedgerRuns is idempotent, order-invariant, and bounded per
     false,
     "6",
   );
+
   const baseline = retainLedgerRuns(runs, incoming, 3);
 
   // Idempotent on re-publish of the same incoming run.
@@ -250,74 +260,140 @@ test("property: retainLedgerRuns is idempotent, order-invariant, and bounded per
 test("runPublish rejects PR events, publishes valid closures atomically, and cleans per-run gcroots", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "ci-bridge-publish-"));
 
-  try {
-    const store = path.join(root, "store");
-    const runsDirectory = path.join(root, "runs");
-    const gcRootsBase = path.join(root, "ci-runs-gcroots");
-    const gcRootsCache = path.join(root, "cache-gcroots");
-    const hostDatabase = path.join(root, "host.sqlite");
-    const cacheDatabase = path.join(root, "cache", "db.sqlite");
-    const ledgerPath = path.join(root, "cache", "ledger.json");
-    const lockPath = path.join(root, "cache", ".publish.lock");
+  await withCleanup(
+    async () => {
+      const store = path.join(root, "store");
+      const runsDirectory = path.join(root, "runs");
+      const gcRootsBase = path.join(root, "ci-runs-gcroots");
+      const gcRootsCache = path.join(root, "cache-gcroots");
+      const hostDatabase = path.join(root, "host.sqlite");
+      const cacheDatabase = path.join(root, "cache", "db.sqlite");
+      const ledgerPath = path.join(root, "cache", "ledger.json");
+      const lockPath = path.join(root, "cache", ".publish.lock");
 
-    mkdirSync(store, { recursive: true });
-    // Note: collectRetainedRootPaths requires /nix/store/ prefix; use fake /nix/store paths
-    // for pure tests above, and here verify end-to-end rejection + publish wiring.
-    const drvOk = path.join(store, "aaaa-ok.drv");
-    const outOk = path.join(store, "aaaa-ok");
-    writeFileSync(drvOk, "drv");
-    writeFileSync(outOk, "out");
+      mkdirSync(store, { recursive: true });
+      // Note: collectRetainedRootPaths requires /nix/store/ prefix; use fake /nix/store paths
+      // for pure tests above, and here verify end-to-end rejection + publish wiring.
+      const drvOk = path.join(store, "aaaa-ok.drv");
+      const outOk = path.join(store, "aaaa-ok");
+      writeFileSync(drvOk, "drv");
+      writeFileSync(outOk, "out");
 
-    const database = new DatabaseSync(hostDatabase);
+      const database = new DatabaseSync(hostDatabase);
 
-    try {
-      database.exec(`
-        CREATE TABLE ValidPaths (
-          id integer primary key autoincrement not null,
-          path text unique not null, hash text not null,
-          registrationTime integer not null, deriver text,
-          narSize integer, ultimate integer, sigs text, ca text
-        );
-        CREATE TABLE Refs (
-          referrer integer not null, reference integer not null,
-          primary key (referrer, reference)
-        );
-        CREATE TABLE DerivationOutputs (
-          drv integer not null, id text not null, path text not null,
-          primary key (drv, id)
-        );
-      `);
-      const ins = database.prepare(
-        "INSERT INTO ValidPaths (id, path, hash, registrationTime, narSize) VALUES (?, ?, ?, ?, ?)",
+      withSyncCleanup(
+        () => {
+          database.exec(`
+            CREATE TABLE ValidPaths (
+              id integer primary key autoincrement not null,
+              path text unique not null, hash text not null,
+              registrationTime integer not null, deriver text,
+              narSize integer, ultimate integer, sigs text, ca text
+            );
+            CREATE TABLE Refs (
+              referrer integer not null, reference integer not null,
+              primary key (referrer, reference)
+            );
+            CREATE TABLE DerivationOutputs (
+              drv integer not null, id text not null, path text not null,
+              primary key (drv, id)
+            );
+          `);
+
+          const ins = database.prepare(
+            "INSERT INTO ValidPaths (id, path, hash, registrationTime, narSize) VALUES (?, ?, ?, ?, ?)",
+          );
+
+          ins.run(1, drvOk, "sha256:00", 1, 3);
+          ins.run(2, outOk, "sha256:11", 1, 3);
+        },
+        () => {
+          database.close();
+        },
       );
-      ins.run(1, drvOk, "sha256:00", 1, 3);
-      ins.run(2, outOk, "sha256:11", 1, 3);
-    } finally {
-      database.close();
-    }
 
-    // 1. PR event refused without creating ledger or cache DB.
-    const prRunDirectory = path.join(runsDirectory, "pr-1");
-    mkdirSync(prRunDirectory, { recursive: true });
-    const prManifest: RunManifest = {
-      branch: "develop",
-      evaluatedAt: "2026-12-26T00:00:00.000Z",
-      event: "pull_request",
-      jobs: {
-        contracts: { cached: true, drvPath: drvOk, outputs: { out: outOk } },
-      },
-      repository: "yi/nixos",
-      revision: SHA("a"),
-      runKey: "pr-1",
-      version: 1,
-    };
-    writeFileSync(
-      path.join(prRunDirectory, "manifest.json"),
-      JSON.stringify(prManifest),
-    );
+      // 1. PR event refused without creating ledger or cache DB.
+      const prRunDirectory = path.join(runsDirectory, "pr-1");
+      mkdirSync(prRunDirectory, { recursive: true });
 
-    await assert.rejects(
-      runPublish({
+      const prManifest: RunManifest = {
+        branch: "develop",
+        evaluatedAt: "2026-12-26T00:00:00.000Z",
+        event: "pull_request",
+        jobs: {
+          contracts: { cached: true, drvPath: drvOk, outputs: { out: outOk } },
+        },
+        repository: "yi/nixos",
+        revision: SHA("a"),
+        runKey: "pr-1",
+        version: 1,
+      };
+
+      writeFileSync(
+        path.join(prRunDirectory, "manifest.json"),
+        JSON.stringify(prManifest),
+      );
+
+      await assert.rejects(
+        runPublish({
+          allowedBranches: ["main", "develop"],
+          cacheDatabasePath: cacheDatabase,
+          gcRootsBaseDirectory: gcRootsBase,
+          gcRootsDirectory: gcRootsCache,
+          hostDatabasePath: hostDatabase,
+          keepPerBranch: 3,
+          ledgerPath,
+          lockPath,
+          runKey: "pr-1",
+          runsDirectory,
+        }),
+        /publish refused for event 'pull_request'/,
+      );
+      assert.equal(existsSync(ledgerPath), false);
+      assert.equal(existsSync(cacheDatabase), false);
+
+      // 2. Push event on develop publishes ledger and removes per-run gcroots.
+      const pushRunDirectory = path.join(runsDirectory, "push-1");
+      mkdirSync(path.join(pushRunDirectory, "results"), { recursive: true });
+      mkdirSync(path.join(gcRootsBase, "push-1"), { recursive: true });
+      writeFileSync(path.join(gcRootsBase, "push-1", "sentinel"), "x");
+
+      const pushManifest: RunManifest = {
+        branch: "develop",
+        evaluatedAt: "2026-12-26T00:00:00.000Z",
+        event: "push",
+        jobs: {
+          contracts: { cached: false, drvPath: drvOk, outputs: { out: outOk } },
+        },
+        repository: "yi/nixos",
+        revision: SHA("b"),
+        runKey: "push-1",
+        version: 1,
+      };
+
+      writeFileSync(
+        path.join(pushRunDirectory, "manifest.json"),
+        JSON.stringify(pushManifest),
+      );
+      writeFileSync(
+        path.join(
+          pushRunDirectory,
+          "results",
+          `${safeJobToken("contracts")}.json`,
+        ),
+        JSON.stringify({
+          drvPath: drvOk,
+          durationMs: 10,
+          exitCode: 0,
+          finishedAt: "2026-12-26T00:01:00.000Z",
+          job: "contracts",
+          mode: "local",
+          outputs: { out: outOk },
+          status: "ok",
+        }),
+      );
+
+      const summary = await runPublish({
         allowedBranches: ["main", "develop"],
         cacheDatabasePath: cacheDatabase,
         gcRootsBaseDirectory: gcRootsBase,
@@ -326,74 +402,20 @@ test("runPublish rejects PR events, publishes valid closures atomically, and cle
         keepPerBranch: 3,
         ledgerPath,
         lockPath,
-        runKey: "pr-1",
+        runKey: "push-1",
         runsDirectory,
-      }),
-      /publish refused for event 'pull_request'/,
-    );
-    assert.equal(existsSync(ledgerPath), false);
-    assert.equal(existsSync(cacheDatabase), false);
+      });
 
-    // 2. Push event on develop publishes ledger and removes per-run gcroots.
-    const pushRunDirectory = path.join(runsDirectory, "push-1");
-    mkdirSync(path.join(pushRunDirectory, "results"), { recursive: true });
-    mkdirSync(path.join(gcRootsBase, "push-1"), { recursive: true });
-    writeFileSync(path.join(gcRootsBase, "push-1", "sentinel"), "x");
-
-    const pushManifest: RunManifest = {
-      branch: "develop",
-      evaluatedAt: "2026-12-26T00:00:00.000Z",
-      event: "push",
-      jobs: {
-        contracts: { cached: false, drvPath: drvOk, outputs: { out: outOk } },
-      },
-      repository: "yi/nixos",
-      revision: SHA("b"),
-      runKey: "push-1",
-      version: 1,
-    };
-    writeFileSync(
-      path.join(pushRunDirectory, "manifest.json"),
-      JSON.stringify(pushManifest),
-    );
-    writeFileSync(
-      path.join(
-        pushRunDirectory,
-        "results",
-        `${safeJobToken("contracts")}.json`,
-      ),
-      JSON.stringify({
-        drvPath: drvOk,
-        durationMs: 10,
-        exitCode: 0,
-        finishedAt: "2026-12-26T00:01:00.000Z",
-        job: "contracts",
-        mode: "local",
-        outputs: { out: outOk },
-        status: "ok",
-      }),
-    );
-
-    const summary = await runPublish({
-      allowedBranches: ["main", "develop"],
-      cacheDatabasePath: cacheDatabase,
-      gcRootsBaseDirectory: gcRootsBase,
-      gcRootsDirectory: gcRootsCache,
-      hostDatabasePath: hostDatabase,
-      keepPerBranch: 3,
-      ledgerPath,
-      lockPath,
-      runKey: "push-1",
-      runsDirectory,
-    });
-    assert.equal(summary.allChecksGreen, true);
-    assert.equal(summary.okJobs, 1);
-    assert.equal(existsSync(path.join(gcRootsBase, "push-1")), false);
-    assert.ok(lstatSync(ledgerPath).isFile());
-    const ledger = parseLedger(readFileSync(ledgerPath, "utf8"), ledgerPath);
-    assert.equal(ledger.runs.length, 1);
-    assert.equal(ledger.runs[0]?.revision, SHA("b"));
-  } finally {
-    rmSync(root, { force: true, recursive: true });
-  }
+      assert.equal(summary.allChecksGreen, true);
+      assert.equal(summary.okJobs, 1);
+      assert.equal(existsSync(path.join(gcRootsBase, "push-1")), false);
+      assert.ok(lstatSync(ledgerPath).isFile());
+      const ledger = parseLedger(readFileSync(ledgerPath, "utf8"), ledgerPath);
+      assert.equal(ledger.runs.length, 1);
+      assert.equal(ledger.runs[0]?.revision, SHA("b"));
+    },
+    () => {
+      rmSync(root, { force: true, recursive: true });
+    },
+  );
 });

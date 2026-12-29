@@ -271,13 +271,17 @@ const lidarrQualitySchema = () => ({
 
 test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers", async () => {
   const client = new FakeClient(prowlarrStore());
+
   const { lines, result: changes } = await captureLogs(() =>
     reconcileProwlarr(client, testTargets, keys),
   );
+
   assert.ok(changes > 0);
+
   const flareTag = (client.store.get("tag") ?? []).find(
     (tag) => tag["label"] === "flaresolverr",
   );
+
   assert.ok(flareTag !== undefined && typeof flareTag["id"] === "number");
   assert.deepEqual(client.store.get("indexerproxy")?.[0]?.["tags"], [
     9,
@@ -308,6 +312,7 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
   const ti = indexers.find(
     (indexer) => indexer["name"] === "Torrent-Indexer BR",
   );
+
   assert.ok(ti !== undefined);
   assert.equal(ti["appProfileId"], 1);
   assert.equal(ti["enable"], true);
@@ -317,6 +322,7 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
   const extension = indexers.find(
     (indexer) => indexer["name"] === "EXT Torrents",
   );
+
   assert.ok(extension !== undefined);
   assert.equal(extension["enable"], true);
   assert.deepEqual(extension["tags"], [flareTag["id"]]);
@@ -356,12 +362,15 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
         write.payload["enable"] === false,
     ),
   );
+
   const appWrite = client.writes.findIndex((write) =>
     write.path.startsWith("applications"),
   );
+
   const indexerWrite = client.writes.findIndex((write) =>
     write.path.startsWith("indexer/"),
   );
+
   assert.ok(appWrite !== -1 && indexerWrite !== -1 && appWrite < indexerWrite);
   assert.deepEqual(
     getField(client.store.get("applications")?.[0] ?? {}, "syncCategories"),
@@ -389,9 +398,11 @@ test("reconcileProwlarr second run is idempotent and counts FlareSolverr proxy d
   const client = new FakeClient(prowlarrStore());
   await captureLogs(() => reconcileProwlarr(client, testTargets, keys));
   client.writes.length = 0;
+
   const { result: changes } = await captureLogs(() =>
     reconcileProwlarr(client, testTargets, keys),
   );
+
   assert.equal(changes, 0);
   assert.ok(client.writes.length > 0);
   assert.ok(
@@ -406,9 +417,11 @@ test("reconcileProwlarr second run is idempotent and counts FlareSolverr proxy d
     name: "host",
     value: "http://127.0.0.1:9999/",
   };
+
   const { result: proxyOnlyChanges } = await captureLogs(() =>
     reconcileProwlarr(client, testTargets, keys),
   );
+
   assert.equal(proxyOnlyChanges, 1);
 });
 
@@ -451,8 +464,10 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
     },
     "qualityprofile/schema": lidarrQualitySchema(),
   });
+
   const lidarr = testTargets.apps["lidarr"];
   assert.ok(lidarr !== undefined);
+
   const { lines, result: mutations } = await captureLogs(() =>
     reconcileApp(
       client,
@@ -464,11 +479,14 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       2,
     ),
   );
+
   // metadataProfile + qualityProfile + rootFolder + downloadclient + mediaManagement + naming + normalized indexer + LimeTorrents
   assert.equal(mutations, 8);
+
   const createdAllInOne = (client.store.get("qualityprofile") ?? []).find(
     (profile) => profile["name"] === "All-in-One",
   );
+
   assert.ok(createdAllInOne !== undefined);
   assert.equal(
     client.store.get("rootFolder")?.[0]?.["defaultQualityProfileId"],
@@ -482,9 +500,11 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
         line.includes("unknown.example"),
     ),
   );
+
   const unknown = (client.store.get("indexer") ?? []).find(
     (indexer) => indexer["id"] === 7,
   );
+
   assert.ok(unknown !== undefined);
   assert.equal(getField(unknown, "baseUrl"), "http://unknown.example/7");
   assert.equal(
@@ -525,6 +545,7 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
   );
 
   client.writes.length = 0;
+
   const { result: secondMutations } = await captureLogs(() =>
     reconcileApp(
       client,
@@ -536,12 +557,15 @@ test("reconcileApp normalizes indexers, pins clients, converges media management
       2,
     ),
   );
+
   // Converged run reports zero mutations but still pushes the masked apiKey,
   // so a rotated Prowlarr key reaches every synced indexer.
   assert.equal(secondMutations, 0);
+
   const syncedIndexers = (client.store.get("indexer") ?? []).filter(
     (indexer) => indexer["id"] !== 7,
   );
+
   assert.ok(syncedIndexers.length >= 2);
   assert.ok(
     client.writes.every(
@@ -787,6 +811,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
 
   for (let index = 0; index < 200; index += 1) {
     const token = `${tokens[nextInt(tokens.length)] ?? "yts"}-${index % 7}`;
+
     const cardigannA = indexerIdentityKey({
       definitionName: token,
       flaresolverr: true,
@@ -794,6 +819,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
       name: token,
       required: false,
     });
+
     const cardigannB = indexerIdentityKey({
       definitionName: randomCase(token),
       flaresolverr: false,
@@ -801,6 +827,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
       name: "Other",
       required: true,
     });
+
     assert.equal(cardigannB, cardigannA);
     assert.equal(cardigannA, `cardigann:${token}`);
 
@@ -809,6 +836,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
     const pad = " ".repeat(nextInt(4));
     const baseUrl = `http://127.0.0.1:${port}/torznab/${token}`;
     const variedBaseUrl = randomCase(baseUrl);
+
     const torznabA = indexerIdentityKey({
       fields: { baseUrl },
       flaresolverr: false,
@@ -816,6 +844,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
       name: "BM",
       required: true,
     });
+
     const torznabB = indexerIdentityKey({
       fields: {
         baseUrl: `${pad}${variedBaseUrl}${slashes}${pad}`,
@@ -825,6 +854,7 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
       name: "BM2",
       required: false,
     });
+
     assert.equal(torznabB, torznabA);
     assert.equal(torznabA, `torznab:${baseUrl}`);
 
@@ -834,12 +864,14 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
       name: token,
       required: true,
     });
+
     const nativeB = indexerIdentityKey({
       flaresolverr: false,
       implementation: randomCase(token),
       name: "Renamed",
       required: false,
     });
+
     assert.equal(nativeB, nativeA);
     assert.equal(nativeA, token);
   }

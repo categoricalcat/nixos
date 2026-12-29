@@ -25,6 +25,11 @@
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable-small/nixexprs.tar.zst";
 
+    # Source-built browsers are only in the full channel's Hydra jobset;
+    # nixos-unstable-small advances before cache.nixos.org has them. Keep the
+    # rest of the system on small and take librewolf from this cached release.
+    nixpkgs-unstable.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";
+
     home-manager = {
       url = "github:nix-community/home-manager/master";
       inputs.nixpkgs.follows = "nixpkgs";

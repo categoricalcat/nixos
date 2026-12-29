@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { fromPromise, withCleanup } from "./outcome.ts";
+import { transaction } from "./postgres.ts";
+import "./test-support.ts";
+
+test("a cancelled transaction never runs and does not stall its successor", async () => {
+  const order: string[] = [];
+
+  const stalled = (async () => {
+    await transaction("SELECT pg_sleep(1);");
+    order.push("stalled");
+  })();
+
+  const cancelled = (async () => {
+    const outcome = await fromPromise(
+      transaction(
+        "INSERT INTO pacing VALUES ('cancelled', now());",
+        AbortSignal.timeout(100),
+      ),
+    );
+
+    if (!outcome.ok) order.push("cancelled");
+    return outcome;
+  })();
+
+  await withCleanup(
+    async () => {
+      assert.equal(
+        await transaction(
+          "SELECT count(*) FROM pacing WHERE backend='cancelled';",
+        ),
+        "0",
+      );
+      await stalled;
+      const outcome = await cancelled;
+      assert.equal(outcome.ok, false);
+
+      if (!outcome.ok) {
+        assert.ok(
+          outcome.error instanceof DOMException &&
+            outcome.error.name === "TimeoutError",
+          String(outcome.error),
+        );
+      }
+
+      assert.deepEqual(order, ["cancelled", "stalled"]);
+    },
+    async () => {
+      await transaction("DELETE FROM pacing WHERE backend='cancelled';");
+    },
+  );
+});

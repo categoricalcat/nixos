@@ -60,6 +60,12 @@ fetch.url = "https://registry.npmjs.org/@types/node/-/node-$ver.tgz"
 src.cmd = "range=$(curl -fsSL https://registry.npmjs.org/@types/node/latest | jq -r '.dependencies[\"undici-types\"]'); npm view \"undici-types@$range\" version --json | jq -r 'if type == \"array\" then .[-1] else . end'"
 fetch.url = "https://registry.npmjs.org/undici-types/-/undici-types-$ver.tgz"
 
+# --- npm TypeScript runtime ---------------------------------------------------
+
+[effect]
+src.cmd = "curl -fsSL https://registry.npmjs.org/effect/latest | jq -r .version"
+fetch.url = "https://registry.npmjs.org/effect/-/effect-$ver.tgz"
+
 # --- Static / TOFU archives ---------------------------------------------------
 
 # Archived upstream repo (last release 20.07); avoid polling GitHub Releases.

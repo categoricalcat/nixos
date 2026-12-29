@@ -12,6 +12,7 @@ import { initEmptyCacheDatabase } from "./cache.ts";
 import { readSecretFile } from "./common.ts";
 import { resolveDeploy } from "./deploy-gate.ts";
 import { runEval } from "./eval.ts";
+import { fromAsync } from "./outcome.ts";
 import { runPublish } from "./publish.ts";
 
 class UsageError extends Error {}
@@ -76,6 +77,7 @@ const runEvalCommand = async (arguments_: readonly string[]): Promise<void> => {
     },
     strict: true,
   });
+
   const summary = await runEval({
     branch: requireString(values, "branch"),
     evalLockPath:
@@ -94,6 +96,7 @@ const runEvalCommand = async (arguments_: readonly string[]): Promise<void> => {
       optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
     workers: parseInteger(optionalString(values, "workers"), 2),
   });
+
   console.log(JSON.stringify(summary));
 };
 
@@ -116,7 +119,9 @@ const runBuildCommand = async (
     },
     strict: true,
   });
+
   const drvPath = optionalString(values, "drv");
+
   const result = await runBuild({
     ...(drvPath !== undefined && { drvPath }),
     gcRootsBaseDirectory:
@@ -136,6 +141,7 @@ const runBuildCommand = async (
     runsDirectory:
       optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
   });
+
   const icon = result.status === "ok" ? "✔" : "✘";
   console.log(
     `${icon} ${result.job}: ${result.status} (${result.mode}, ${(result.durationMs / 1000).toFixed(1)}s)`,
@@ -162,6 +168,7 @@ const runPublishCommand = async (
     },
     strict: true,
   });
+
   const summary = await runPublish({
     allowedBranches: splitList(optionalString(values, "allowed-branches"), [
       "main",
@@ -185,6 +192,7 @@ const runPublishCommand = async (
     runsDirectory:
       optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
   });
+
   console.log(JSON.stringify(summary));
 };
 
@@ -196,6 +204,7 @@ const runInitCacheCommand = (arguments_: readonly string[]): void => {
     },
     strict: true,
   });
+
   initEmptyCacheDatabase(
     optionalString(values, "cache-db") ?? "/var/lib/nix-cache/db.sqlite",
   );
@@ -220,6 +229,7 @@ const runResolveCdCommand = async (
     },
     strict: true,
   });
+
   const keyInline = optionalString(values, "public-key");
   const keyFile = optionalString(values, "public-key-file");
   const trustedPublicKeys: string[] = [];
@@ -238,6 +248,7 @@ const runResolveCdCommand = async (
 
   const expectedChecksPath = optionalString(values, "expected-checks");
   const outputPath = optionalString(values, "out");
+
   const result = await resolveDeploy({
     cacheUrl: requireString(values, "cache-url"),
     ...(expectedChecksPath !== undefined && { expectedChecksPath }),
@@ -250,6 +261,7 @@ const runResolveCdCommand = async (
     revision: requireString(values, "rev"),
     trustedPublicKeys,
   });
+
   console.log(JSON.stringify(result));
 };
 
@@ -261,7 +273,7 @@ export const main = async (
 ): Promise<void> => {
   const [command, ...rest] = argv;
 
-  try {
+  const outcome = await fromAsync(async () => {
     switch (command) {
       case "build": {
         await runBuildCommand(rest);
@@ -292,20 +304,24 @@ export const main = async (
         throw new UsageError(USAGE);
       }
     }
-  } catch (error) {
-    if (
-      error instanceof UsageError ||
-      (error instanceof Error &&
-        "code" in error &&
-        String(error.code).startsWith("ERR_PARSE_ARGS"))
-    ) {
-      console.error(error.message);
-      process.exitCode = 2;
-      return;
-    }
+  });
 
-    throw error;
+  if (outcome.ok) return;
+
+  const { error } = outcome;
+
+  if (
+    error instanceof UsageError ||
+    (error instanceof Error &&
+      "code" in error &&
+      String(error.code).startsWith("ERR_PARSE_ARGS"))
+  ) {
+    console.error(error.message);
+    process.exitCode = 2;
+    return;
   }
+
+  throw error;
 };
 
 if (import.meta.main) {

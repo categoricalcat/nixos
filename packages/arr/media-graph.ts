@@ -229,9 +229,11 @@ const findSuspectedCopy = (
   completeBySize: ReadonlyMap<number, readonly FileEntry[]>,
 ): SuspectedCopy | undefined => {
   if (file.nlink !== 1 || file.size < COPY_MIN_BYTES) return undefined;
+
   const sameSize = (completeBySize.get(file.size) ?? []).find(
     (candidate) => inodeKey(candidate.dev, candidate.ino) !== key,
   );
+
   if (sameSize === undefined) return undefined;
   return {
     downloadPath: sameSize.path,
@@ -267,6 +269,7 @@ const auditLibrary = (
   const libraryFiles = files.filter((file) =>
     isStrictlyInside(file.path, library.path),
   );
+
   const entryFiles = new Map<string, FileEntry[]>();
   const suspectedCopies: SuspectedCopy[] = [];
   let linkedBytes = 0;
@@ -343,6 +346,7 @@ const auditTorrents = (
     const sortedEntries = [...linkedEntries].toSorted((a, b) =>
       a.localeCompare(b),
     );
+
     const status = sortedEntries.length > 0 ? "linked" : "orphan";
     audited.push({ libraryEntries: sortedEntries, status, torrent });
     if (status === "orphan") orphanTorrents.push(torrent);
@@ -370,6 +374,7 @@ const auditSoulseek = (
     const topName = topEntryUnder(file.path, soulseekDirectory).slice(
       soulseekDirectory.length + 1,
     );
+
     const current = leftoverGroups.get(topName) ?? { bytes: 0, files: 0 };
     current.bytes += file.size;
     current.files += 1;
@@ -391,17 +396,23 @@ const auditSoulseek = (
 
 export const classifyMediaGraph = (raw: MediaSnapshot): MediaAuditReport => {
   const snapshot = normalizeSnapshot(raw);
+
   const completeFiles = snapshot.files.filter((file) =>
     isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
   );
+
   const soulseekFiles = snapshot.files.filter((file) =>
     isStrictlyInside(file.path, snapshot.downloadsSoulseekDir),
   );
+
   const { completeBySize, completeInodes } =
     indexCompleteDownloads(completeFiles);
+
   const { torrentByInode, torrentFileMap, trackedDownloadPaths } =
     indexTorrents(snapshot.torrents, completeFiles);
+
   const libraryEntryByInode = new Map<string, Set<string>>();
+
   const libraries = snapshot.libraries.map((library) =>
     auditLibrary(
       library,
@@ -412,11 +423,13 @@ export const classifyMediaGraph = (raw: MediaSnapshot): MediaAuditReport => {
       libraryEntryByInode,
     ),
   );
+
   const { audited, orphanTorrents } = auditTorrents(
     snapshot.torrents,
     torrentFileMap,
     libraryEntryByInode,
   );
+
   const untrackedDownloads = completeFiles
     .filter((file) => !trackedDownloadPaths.has(file.path))
     .toSorted((a, b) => a.path.localeCompare(b.path));
@@ -510,6 +523,7 @@ export const planPathRemoval = (
 
   const snapshot = normalizeSnapshot(raw);
   const targetPath = normalizePosixPath(rawTargetPath);
+
   const library = snapshot.libraries.find(
     (candidate) =>
       candidate.app !== undefined &&
@@ -526,15 +540,19 @@ export const planPathRemoval = (
   const allLibraryFiles = snapshot.files.filter((file) =>
     snapshot.libraries.some((root) => isStrictlyInside(file.path, root.path)),
   );
+
   const targetFiles = allLibraryFiles.filter((file) =>
     isPathAtOrInside(file.path, targetPath),
   );
+
   const keptLibraryByInode = indexKeptLibraryPaths(
     allLibraryFiles.filter((file) => !isPathAtOrInside(file.path, targetPath)),
   );
+
   const completeFiles = snapshot.files.filter((file) =>
     isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
   );
+
   const targetInodes = new Map(
     targetFiles.map((file) => [inodeKey(file.dev, file.ino), file.size]),
   );
@@ -546,11 +564,13 @@ export const planPathRemoval = (
 
   for (const torrent of snapshot.torrents) {
     const matched = filesOfTorrent(torrent, completeFiles);
+
     const { keptPaths, touchesTarget } = classifyTorrentForTarget(
       matched,
       targetInodes,
       keptLibraryByInode,
     );
+
     if (!touchesTarget) continue;
 
     if (keptPaths.size === 0) {
@@ -597,6 +617,7 @@ const selectUniqueTorrent = (
   const cleaned = selector.trim();
   if (cleaned === "") return { error: "empty torrent selector", ok: false };
   const lowered = cleaned.toLowerCase();
+
   const matches = torrents.filter(
     (torrent) =>
       torrent.hash.toLowerCase() === lowered ||
@@ -630,11 +651,14 @@ export const planOrphanTorrentRemoval = (
   const completeFiles = snapshot.files.filter((file) =>
     isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
   );
+
   const matchedFiles = filesOfTorrent(torrent, completeFiles);
   const matchedPaths = new Set(matchedFiles.map((file) => file.path));
+
   const matchedInodes = new Map(
     matchedFiles.map((file) => [inodeKey(file.dev, file.ino), file.size]),
   );
+
   const linkedLibraryPaths = snapshot.files
     .filter(
       (file) =>

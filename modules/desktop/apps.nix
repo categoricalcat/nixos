@@ -1,8 +1,13 @@
-{ pkgs, ... }:
+{ pkgs, inputs, ... }:
 
 let
   shot = import ../../packages/shot.nix { inherit pkgs; };
   fluxer = pkgs.callPackage ../../packages/fluxer { };
+
+  # nixos-unstable-small advances before Hydra caches source-built browsers;
+  # take librewolf from the full channel's Hydra-built release instead of
+  # compiling it on every lock bump. `with pkgs` below resolves this binding.
+  librewolf = inputs.nixpkgs-unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.librewolf;
 in
 {
   environment.systemPackages = with pkgs; [

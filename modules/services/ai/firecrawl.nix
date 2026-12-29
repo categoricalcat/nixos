@@ -74,6 +74,7 @@ in
         let
           server = config.home-manager.users.yi.programs.mcp.servers.firecrawl;
           dependencies = [
+            "postgresql.service"
             "podman-firecrawl.service"
             "searx.service"
             "tailscaled.service"
@@ -94,6 +95,7 @@ in
             ]
             // {
               BindReadOnlyPaths = [
+                hostAddresses.services.postgresql.socketDir
                 "/etc/hosts"
                 "/etc/nsswitch.conf"
                 "/etc/resolv.conf"
@@ -106,8 +108,8 @@ in
                   "--port"
                   (toString hostAddresses.services.firecrawl-mcp.port)
                   "--env"
-                  "XDG_CACHE_HOME"
-                  "\${CACHE_DIRECTORY}"
+                  "FIRECRAWL_QUEUE_USER"
+                  hostAddresses.services.postgresql.databases.firecrawl-mcp
                 ]
                 ++ lib.concatLists (
                   lib.mapAttrsToList (name: value: [
@@ -122,8 +124,7 @@ in
                 ]
               );
               DynamicUser = true;
-              CacheDirectory = "firecrawl-mcp";
-              CacheDirectoryMode = "0700";
+              User = hostAddresses.services.postgresql.databases.firecrawl-mcp;
               Restart = "on-failure";
               # tailscaled can start before its Tailscale address is available.
               RestartSec = "10s";

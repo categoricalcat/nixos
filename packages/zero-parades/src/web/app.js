@@ -52,6 +52,14 @@ function escapeHtml(string_) {
     : "";
 }
 
+async function fromAsync(run) {
+  const [settled] = await Promise.allSettled([(async () => await run())()]);
+
+  return settled.status === "fulfilled"
+    ? { ok: true, value: settled.value }
+    : { error: settled.reason, ok: false };
+}
+
 async function loadDialogueLines() {
   dialogueTbody.innerHTML = `<tr><td colspan="5" class="empty-state">Loading dialogue lines...</td></tr>`;
 
@@ -63,8 +71,9 @@ async function loadDialogueLines() {
     vo_only: state.voOnly ? "1" : "0",
   });
 
-  try {
+  const outcome = await fromAsync(async () => {
     const response = await fetch(`/api/lines?${parameters.toString()}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
 
     state.currentItems = data.items;
@@ -73,47 +82,63 @@ async function loadDialogueLines() {
 
     renderDialogueTable(data.items);
     renderPagination(data);
-  } catch (error) {
-    console.error("Failed loading lines:", error);
-    dialogueTbody.innerHTML = `<tr><td colspan="5" class="empty-state" style="color: var(--accent-red)">Error loading dialogue lines. Check server logs.</td></tr>`;
+  });
+
+  if (outcome.ok) {
+    return;
   }
+
+  console.error("Failed loading lines:", outcome.error);
+  dialogueTbody.innerHTML = `<tr><td colspan="5" class="empty-state" style="color: var(--accent-red)">Error loading dialogue lines. Check server logs.</td></tr>`;
 }
 
 async function loadSpeakers() {
-  try {
+  const outcome = await fromAsync(async () => {
     const response = await fetch("/api/speakers");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     state.speakersData = await response.json();
     renderSpeakerOptions();
-  } catch (error) {
-    console.error("Failed loading speakers:", error);
+  });
+
+  if (!outcome.ok) {
+    console.error("Failed loading speakers:", outcome.error);
   }
 }
 
 async function loadStatus() {
-  try {
+  const outcome = await fromAsync(async () => {
     const response = await fetch("/api/status");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
+
     const voicedString =
       data.voiced_lines == null
         ? ""
         : ` (${data.voiced_lines.toLocaleString()} voiced)`;
+
     headerStats.textContent = `${data.total_lines.toLocaleString()} lines${voicedString} • ${data.soundbanks_available} voiceover banks ready`;
-  } catch (error) {
-    console.error("Failed loading status:", error);
+  });
+
+  if (!outcome.ok) {
+    console.error("Failed loading status:", outcome.error);
   }
 }
 
 function navigateDelta(delta) {
   if (!state.currentItems || state.currentItems.length === 0) return;
+
   const currentIndex = state.currentItems.findIndex(
     (item) => item.card_id === state.activeCardId,
   );
+
   const nextIndex = currentIndex === -1 ? 0 : currentIndex + delta;
   if (nextIndex < 0 || nextIndex >= state.currentItems.length) return;
   playLine(state.currentItems[nextIndex]);
+
   const row = document.querySelector(
     `.dialogue-row[data-card-id="${CSS.escape(state.currentItems[nextIndex].card_id)}"]`,
   );
+
   if (row) row.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -145,9 +170,11 @@ async function playLine(item) {
   // Update now-playing bar
   playingSpeaker.textContent = item.speaker || "Unknown";
   playingText.textContent = item.text || "";
+
   const unvoicedLabel = isProtagonist
     ? " (SILENT PROTAGONIST)"
     : " (TEXT ONLY)";
+
   playingMeta.textContent = `[${item.chunk_name || ""}] flow: ${item.flow_id} • card: ${item.card_id}${hasVo ? "" : unvoicedLabel}`;
 
   if (item.threshold) {
@@ -162,6 +189,7 @@ async function playLine(item) {
     const statusMessage = isProtagonist
       ? "SILENT PROTAGONIST (NO VO)"
       : "TEXT-ONLY (NO VO RECORDED)";
+
     setStatus(statusMessage, "");
     audioElement.removeAttribute("src");
     audioElement.load();
@@ -173,12 +201,14 @@ async function playLine(item) {
   const audioUrl = `/api/audio?flow=${encodeURIComponent(item.flow_id)}&card=${encodeURIComponent(item.card_id)}`;
   audioElement.src = audioUrl;
 
-  try {
-    await audioElement.play();
-  } catch (error) {
-    console.warn("Autoplay blocked or audio failed:", error);
-    setStatus("CLICK TO PLAY", "");
+  const playback = await fromAsync(() => audioElement.play());
+
+  if (playback.ok) {
+    return;
   }
+
+  console.warn("Autoplay blocked or audio failed:", playback.error);
+  setStatus("CLICK TO PLAY", "");
 }
 
 function renderDialogueTable(items) {
@@ -205,6 +235,7 @@ function renderDialogueTable(items) {
     const hasVo = Boolean(item.has_vo ?? item.has_bank);
     const isProtagonist = speakerLower === "herschel";
     const voBadge = voBadgeFor(hasVo, isProtagonist);
+
     const { icon: buttonIcon, title: buttonTitle } = playButtonFor(
       hasVo,
       isProtagonist,
@@ -213,6 +244,7 @@ function renderDialogueTable(items) {
     const checkBadge = item.threshold
       ? `<span class="td-check-badge check-passive">DC ${escapeHtml(item.threshold)}</span> `
       : "";
+
     const cardTypeBadge = `<span class="td-check-badge" style="background: var(--bg-tertiary); color: var(--text-dim)">${escapeHtml(item.card_type || "line")}</span>`;
 
     tr.innerHTML = `
@@ -358,8 +390,12 @@ function setupEventListeners() {
 
   // Keyboard navigation
   addEventListener("keydown", (event_) => {
-    if (event_.target.tagName === "INPUT" || event_.target.tagName === "SELECT")
+    if (
+      event_.target.tagName === "INPUT" ||
+      event_.target.tagName === "SELECT"
+    ) {
       return;
+    }
 
     switch (event_.code) {
       case "ArrowDown": {

@@ -169,6 +169,7 @@ const reconcileTargets = async (
       },
       callerUserId,
     );
+
     changes += result.changed;
     lidarrTargetId = result.id;
   }
@@ -183,6 +184,7 @@ const reconcileTargets = async (
           lidarrTargetId,
         }),
     };
+
     const result = await upsertTarget(
       digarr,
       existing,
@@ -194,6 +196,7 @@ const reconcileTargets = async (
       },
       callerUserId,
     );
+
     changes += result.changed;
   }
 
@@ -217,6 +220,7 @@ const reconcileTargets = async (
       },
       callerUserId,
     );
+
     changes += result.changed;
   }
 
@@ -259,6 +263,7 @@ export const reconcile = async (
     credentials,
     jellyfinIdentity,
   );
+
   const settingsDiff = diffSettings(
     currentSettings,
     desired,
@@ -299,6 +304,7 @@ export const main = async (): Promise<void> => {
 
   const parsed: unknown = JSON.parse(readFileSync(targetsPath, "utf8"));
   const targets = parseTargets(parsed);
+
   const credentials: ReconcileCredentials = {
     ...(targets.jellyfin !== undefined && {
       jellyfinApiKey: readCredential(
@@ -319,11 +325,13 @@ export const main = async (): Promise<void> => {
       ),
     }),
   };
+
   const digarr = new DigarrHttpClient(
     targets.baseUrl,
     targets.allowedOrigin,
     targets.proxyUser,
   );
+
   const jellyfin =
     targets.jellyfin === undefined || credentials.jellyfinApiKey === undefined
       ? undefined
@@ -337,6 +345,7 @@ export const main = async (): Promise<void> => {
     digarr,
     ...(jellyfin !== undefined && { jellyfin }),
   });
+
   console.log(`digarr-reconcile: done (changes=${String(changes)})`);
 };
 

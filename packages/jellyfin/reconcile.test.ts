@@ -10,6 +10,7 @@ import {
   waitRestartComplete,
 } from "./client.ts";
 import { isRecord } from "./guards.ts";
+import { withCleanup } from "./outcome.ts";
 import {
   installMissingPlugins,
   reconcileBranding,
@@ -60,16 +61,20 @@ const addMockFolder = (
 ): void => {
   const parameters = new URLSearchParams(endpoint.split("?", 2)[1]);
   const name = parameters.get("name") ?? "";
+
   const options =
     isRecord(payload) && isRecord(payload["LibraryOptions"])
       ? structuredClone(payload["LibraryOptions"])
       : {};
+
   const pathInfos = Array.isArray(options["PathInfos"])
     ? options["PathInfos"]
     : [];
+
   const locations = pathInfos
     .filter((item) => isRecord(item) && typeof item["Path"] === "string")
     .map((item) => String(item["Path"]));
+
   state.folders.push({
     CollectionType: parameters.get("collectionType") ?? undefined,
     ItemId: `lib-${name.toLowerCase()}`,
@@ -86,6 +91,7 @@ const addMockFolderPath = (
   const folder = state.folders.find(
     (entry) => entry["Name"] === payload["Name"],
   );
+
   const pathInfo = payload["PathInfo"];
 
   if (
@@ -99,6 +105,7 @@ const addMockFolderPath = (
   const locations = Array.isArray(folder["Locations"])
     ? (folder["Locations"] as string[])
     : [];
+
   locations.push(pathInfo["Path"]);
   folder["Locations"] = locations;
 };
@@ -155,6 +162,7 @@ const handleUserAndPluginPost = (
         IsAdministrator: false,
       },
     };
+
     state.users.push(created);
     return { handled: true, result: structuredClone(created) };
   }
@@ -225,6 +233,7 @@ const handlePost = (
 const handleDelete = (state: MockState, endpoint: string): undefined => {
   if (endpoint.startsWith("Library/VirtualFolders/Paths?")) {
     const parameters = new URLSearchParams(endpoint.split("?", 2)[1]);
+
     const folder = state.folders.find(
       (entry) => entry["Name"] === parameters.get("name"),
     );
@@ -271,112 +280,126 @@ test("reconcilers converge system, encoding, branding, libraries, users, and plu
     path.join(os.tmpdir(), "jellyfin-reconcile-"),
   );
 
-  try {
-    const fieldName = "secret";
-    writeFileSync(
-      path.join(credentialsDirectory, "user_yi"),
-      `username=yi\n${fieldName}=sample-value\n`,
-    );
+  await withCleanup(
+    async () => {
+      const fieldName = "secret";
+      writeFileSync(
+        path.join(credentialsDirectory, "user_yi"),
+        `username=yi\n${fieldName}=sample-value\n`,
+      );
 
-    const state: MockState = {
-      branding: { SplashscreenEnabled: false },
-      encoding: {
-        AllowHevcEncoding: false,
-        EnableHardwareEncoding: false,
-        HardwareAccelerationType: "none",
-        HardwareDecodingCodecs: ["h264"],
-      },
-      folders: [
-        {
-          CollectionType: "movies",
-          ItemId: "lib-movies",
-          LibraryOptions: {
-            PathInfos: [{ Path: "/wrong/movies" }],
-            SubtitleDownloadLanguages: [],
-          },
-          Locations: ["/wrong/movies"],
-          Name: "Movies",
+      const state: MockState = {
+        branding: { SplashscreenEnabled: false },
+        encoding: {
+          AllowHevcEncoding: false,
+          EnableHardwareEncoding: false,
+          HardwareAccelerationType: "none",
+          HardwareDecodingCodecs: ["h264"],
         },
-      ],
-      pluginConfigs: {},
-      plugins: [],
-      system: {
-        EnableMetrics: false,
-        IsStartupWizardCompleted: true,
-        ServerName: "old",
-      },
-      users: [],
-    };
+        folders: [
+          {
+            CollectionType: "movies",
+            ItemId: "lib-movies",
+            LibraryOptions: {
+              PathInfos: [{ Path: "/wrong/movies" }],
+              SubtitleDownloadLanguages: [],
+            },
+            Locations: ["/wrong/movies"],
+            Name: "Movies",
+          },
+        ],
+        pluginConfigs: {},
+        plugins: [],
+        system: {
+          EnableMetrics: false,
+          IsStartupWizardCompleted: true,
+          ServerName: "old",
+        },
+        users: [],
+      };
 
-    const client = createMockClient(state);
+      const client = createMockClient(state);
 
-    const systemDesired = { EnableMetrics: true, ServerName: "yifuwuqi" };
-    const encodingDesired = {
-      AllowHevcEncoding: true,
-      EnableHardwareEncoding: true,
-      HardwareAccelerationType: "vaapi",
-      HardwareDecodingCodecs: ["h264", "hevc", "vp9", "av1"],
-    };
-    const brandingDesired = { SplashscreenEnabled: false };
-    const librariesDesired = [
-      {
-        collectionType: "movies",
-        name: "Movies",
-        options: { SubtitleDownloadLanguages: ["en", "pt-br"] },
-        paths: ["/persist/media/movies/"],
-      },
-      {
-        collectionType: "tvshows",
-        name: "Shows",
-        options: { SubtitleDownloadLanguages: ["en", "pt-br"] },
-        paths: ["/persist/media/tv"],
-      },
-    ];
-    const usersDesired = [
-      {
-        configuration: { SubtitleLanguagePreference: "en" },
-        name: "yi",
-        passwordCredential: "user_yi",
-        passwordKey: fieldName,
-        policy: { EnableAllFolders: true, IsAdministrator: true },
-      },
-    ];
-    const pluginsDesired = [
-      { configuration: { Enabled: true }, name: "Fanart" },
-    ];
+      const systemDesired = { EnableMetrics: true, ServerName: "yifuwuqi" };
 
-    const firstSystem = await reconcileSystem(client, systemDesired);
-    assert.deepEqual(firstSystem, { changed: 1, needsRestart: true });
-    assert.equal(state.system["IsStartupWizardCompleted"], true);
+      const encodingDesired = {
+        AllowHevcEncoding: true,
+        EnableHardwareEncoding: true,
+        HardwareAccelerationType: "vaapi",
+        HardwareDecodingCodecs: ["h264", "hevc", "vp9", "av1"],
+      };
 
-    assert.equal(await reconcileEncoding(client, encodingDesired), 1);
-    assert.equal(await reconcileBranding(client, brandingDesired), 0);
-    assert.equal(await reconcileLibraries(client, librariesDesired, false), 4);
-    assert.equal(
-      await reconcileUsers(client, usersDesired, credentialsDirectory),
-      3,
-    );
-    assert.equal(await installMissingPlugins(client, pluginsDesired), 1);
-    assert.equal(await reconcilePluginConfigs(client, pluginsDesired), 1);
+      const brandingDesired = { SplashscreenEnabled: false };
 
-    // Second pass must be completely idempotent (0 changes, no restart),
-    // including trailing-slash library paths.
-    assert.deepEqual(await reconcileSystem(client, systemDesired), {
-      changed: 0,
-      needsRestart: false,
-    });
-    assert.equal(await reconcileEncoding(client, encodingDesired), 0);
-    assert.equal(await reconcileBranding(client, brandingDesired), 0);
-    assert.equal(await reconcileLibraries(client, librariesDesired, false), 0);
-    assert.equal(
-      await reconcileUsers(client, usersDesired, credentialsDirectory),
-      0,
-    );
-    assert.equal(await installMissingPlugins(client, pluginsDesired), 0);
-    assert.equal(await reconcilePluginConfigs(client, pluginsDesired), 0);
-  } finally {
-    rmSync(credentialsDirectory, { force: true, recursive: true });
-  }
+      const librariesDesired = [
+        {
+          collectionType: "movies",
+          name: "Movies",
+          options: { SubtitleDownloadLanguages: ["en", "pt-br"] },
+          paths: ["/persist/media/movies/"],
+        },
+        {
+          collectionType: "tvshows",
+          name: "Shows",
+          options: { SubtitleDownloadLanguages: ["en", "pt-br"] },
+          paths: ["/persist/media/tv"],
+        },
+      ];
+
+      const usersDesired = [
+        {
+          configuration: { SubtitleLanguagePreference: "en" },
+          name: "yi",
+          passwordCredential: "user_yi",
+          passwordKey: fieldName,
+          policy: { EnableAllFolders: true, IsAdministrator: true },
+        },
+      ];
+
+      const pluginsDesired = [
+        { configuration: { Enabled: true }, name: "Fanart" },
+      ];
+
+      const firstSystem = await reconcileSystem(client, systemDesired);
+      assert.deepEqual(firstSystem, { changed: 1, needsRestart: true });
+      assert.equal(state.system["IsStartupWizardCompleted"], true);
+
+      assert.equal(await reconcileEncoding(client, encodingDesired), 1);
+      assert.equal(await reconcileBranding(client, brandingDesired), 0);
+      assert.equal(
+        await reconcileLibraries(client, librariesDesired, false),
+        4,
+      );
+      assert.equal(
+        await reconcileUsers(client, usersDesired, credentialsDirectory),
+        3,
+      );
+      assert.equal(await installMissingPlugins(client, pluginsDesired), 1);
+      assert.equal(await reconcilePluginConfigs(client, pluginsDesired), 1);
+
+      // Second pass must be completely idempotent (0 changes, no restart),
+      // including trailing-slash library paths.
+      assert.deepEqual(await reconcileSystem(client, systemDesired), {
+        changed: 0,
+        needsRestart: false,
+      });
+      assert.equal(await reconcileEncoding(client, encodingDesired), 0);
+      assert.equal(await reconcileBranding(client, brandingDesired), 0);
+      assert.equal(
+        await reconcileLibraries(client, librariesDesired, false),
+        0,
+      );
+      assert.equal(
+        await reconcileUsers(client, usersDesired, credentialsDirectory),
+        0,
+      );
+      assert.equal(await installMissingPlugins(client, pluginsDesired), 0);
+      assert.equal(await reconcilePluginConfigs(client, pluginsDesired), 0);
+    },
+    () => {
+      rmSync(credentialsDirectory, { force: true, recursive: true });
+    },
+  );
 });
 
 test("edge-case guards: unknown branding key rejects; GUID-set order/dashes are idempotent", async () => {
@@ -417,6 +440,7 @@ test("edge-case guards: unknown branding key rejects; GUID-set order/dashes are 
       },
     ],
   };
+
   const client = createMockClient(state);
 
   await assert.rejects(

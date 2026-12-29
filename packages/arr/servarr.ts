@@ -11,6 +11,7 @@ import {
   stripTrailingSlashes,
 } from "./fields.ts";
 import { isRecord } from "./guards.ts";
+import { fromAsync } from "./outcome.ts";
 
 export interface Client {
   req(
@@ -37,6 +38,7 @@ export class ServarrClient implements Client {
     timeoutSec = 10,
   ): Promise<unknown> {
     const url = `${this.base}/${path.replace(/^\/+/, "")}`;
+
     const response = await fetch(url, {
       // Conditional spread: exactOptionalPropertyTypes forbids an explicit
       // body: undefined on RequestInit.
@@ -45,6 +47,7 @@ export class ServarrClient implements Client {
       method,
       signal: AbortSignal.timeout(timeoutSec * 1000),
     });
+
     const raw = await response.text();
 
     if (!response.ok) {
@@ -68,20 +71,22 @@ const readyFailure = async (
   client: Client,
   authGrace: number,
 ): Promise<string | undefined> => {
-  try {
-    await client.req("GET", "system/status", undefined, 3);
-    return undefined;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  const probe = await fromAsync(() =>
+    client.req("GET", "system/status", undefined, 3),
+  );
 
-    // Servarr daemons reject keys for a while after SOPS rotation; only
-    // a 401/403 surviving the grace period is fatal.
-    if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
-      throw error;
-    }
+  if (probe.ok) return undefined;
 
-    return `${name}: ${message}`;
+  const message =
+    probe.error instanceof Error ? probe.error.message : String(probe.error);
+
+  // Servarr daemons reject keys for a while after SOPS rotation; only
+  // a 401/403 surviving the grace period is fatal.
+  if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
+    throw probe.error;
   }
+
+  return `${name}: ${message}`;
 };
 
 export const waitReady = async (
@@ -136,10 +141,12 @@ export const upsertRecord = async (
 ): Promise<number> => {
   if (current !== undefined) {
     const updated = patchFunction(structuredClone(current), false);
+
     const isDrifted = !isDeepStrictEqual(
       stripMasked(updated),
       stripMasked(current),
     );
+
     if (!isDrifted && !isForcePut) return 0;
     await client.req(
       "PUT",
@@ -207,6 +214,7 @@ export const upsert = async (
       ? (schema: Record<string, unknown>) =>
           implementationOf(schema) === schemaMatch.toLowerCase()
       : schemaMatch;
+
   const schema = asRecords(await client.req("GET", `${endpoint}/schema`)).find(
     (entry) => predicate(entry),
   );
@@ -243,10 +251,12 @@ export const reconcileSingleton = async (
   const { changed, next } = patchRecord(current, desired);
   if (!changed) return 0;
   const id = current["id"];
+
   const target =
     typeof id === "number" || typeof id === "string"
       ? `${endpoint}/${String(id)}`
       : endpoint;
+
   await client.req("PUT", target, next);
   return 1;
 };

@@ -9,6 +9,7 @@ import { handoff } from "./handoff.ts";
 
 const read = (file: string) =>
   readFileSync(path.join(import.meta.dirname, file), "utf8").trim();
+
 const research = read("prompts/research.md");
 const repair = read("prompts/auto-maintenance.md");
 

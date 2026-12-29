@@ -12,6 +12,7 @@ import {
   mergePatch,
   normalizeMediaPath,
 } from "./merge.ts";
+import { withSyncCleanup } from "./outcome.ts";
 
 // Deterministic PRNG (Mulberry32) so property tests are 100% reproducible.
 const createPrng = (seed: number): (() => number) => {
@@ -164,10 +165,12 @@ test("mergePatch skips undefined and ignores prototype-polluting keys", () => {
     HardwareDecodingCodecs: ["h264", "vc1"],
     VaapiDevice: "/dev/dri/renderD128",
   };
+
   const desired = JSON.parse('{"__proto__":{"polluted":true}}') as Record<
     string,
     unknown
   >;
+
   const merged = mergePatch(current, {
     ...desired,
     HardwareDecodingCodecs: ["h264", "hevc", "vp9", "av1"],
@@ -183,6 +186,7 @@ test("mergePatch skips undefined and ignores prototype-polluting keys", () => {
 
 test("property: diffMediaPaths converges in one step and is invariant to trailing slashes (300 cases)", () => {
   const next = createPrng(0x9a_bc_de_f0);
+
   const pool = [
     "/persist/media/movies",
     "/persist/media/tv",
@@ -199,12 +203,14 @@ test("property: diffMediaPaths converges in one step and is invariant to trailin
     const current = pool
       .filter(() => next() < 0.5)
       .map((entry) => withRandomSlashes(entry));
+
     const desired = pool
       .filter(() => next() < 0.5)
       .map((entry) => withRandomSlashes(entry));
 
     const firstDiff = diffMediaPaths(current, desired);
     const removeSet = new Set(firstDiff.toRemove);
+
     const afterApply = [
       ...current.filter((entry) => !removeSet.has(entry)),
       ...firstDiff.toAdd,
@@ -233,6 +239,7 @@ test("property: isSameGuidSet is invariant to order, casing, and dashes (300 cas
       next() < 0.5
         ? `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20)}`
         : raw;
+
     return next() < 0.5 ? dashed.toUpperCase() : dashed.toLowerCase();
   };
 
@@ -261,21 +268,27 @@ test("readSecretFile handles raw secrets and key=value credential files", () => 
     path.join(os.tmpdir(), "jellyfin-guards-"),
   );
 
-  try {
-    const rawFile = path.join(temporaryDirectory, "api_key");
-    writeFileSync(rawFile, "deadbeef0123456789\r\n");
-    assert.equal(readSecretFile(rawFile), "deadbeef0123456789");
+  withSyncCleanup(
+    () => {
+      const rawFile = path.join(temporaryDirectory, "api_key");
+      writeFileSync(rawFile, "deadbeef0123456789\r\n");
+      assert.equal(readSecretFile(rawFile), "deadbeef0123456789");
 
-    const kvFile = path.join(temporaryDirectory, "samba");
-    const sampleField = "tok";
-    writeFileSync(kvFile, `username=yi\r\n${sampleField}=val=ue!\r\n`);
-    assert.equal(readSecretFile(kvFile, sampleField), "val=ue!");
-    assert.throws(() => readSecretFile(kvFile, "missing"), /missing missing=/);
+      const kvFile = path.join(temporaryDirectory, "samba");
+      const sampleField = "tok";
+      writeFileSync(kvFile, `username=yi\r\n${sampleField}=val=ue!\r\n`);
+      assert.equal(readSecretFile(kvFile, sampleField), "val=ue!");
+      assert.throws(
+        () => readSecretFile(kvFile, "missing"),
+        /missing missing=/,
+      );
 
-    const multilineFile = path.join(temporaryDirectory, "bad");
-    writeFileSync(multilineFile, "line1\nline2\n");
-    assert.throws(() => readSecretFile(multilineFile), /invalid single-line/);
-  } finally {
-    rmSync(temporaryDirectory, { force: true, recursive: true });
-  }
+      const multilineFile = path.join(temporaryDirectory, "bad");
+      writeFileSync(multilineFile, "line1\nline2\n");
+      assert.throws(() => readSecretFile(multilineFile), /invalid single-line/);
+    },
+    () => {
+      rmSync(temporaryDirectory, { force: true, recursive: true });
+    },
+  );
 });

@@ -91,30 +91,26 @@ test("parseTargets normalizes trailing slashes and fails closed on invalid input
   );
 });
 
-test("readCredential strips one trailing newline pair and rejects empty or multi-line secrets", () => {
+test("readCredential strips one trailing newline pair and rejects empty or multi-line secrets", (context) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "digarr-cred-"));
-
-  try {
-    writeFileSync(path.join(directory, "plain"), "secret-key");
-    writeFileSync(path.join(directory, "lf"), "secret-key\n");
-    writeFileSync(path.join(directory, "crlf"), "secret-key\r\n");
-    writeFileSync(path.join(directory, "empty"), "\n");
-    writeFileSync(path.join(directory, "multiline"), "line-1\nline-2\n");
-
-    assert.equal(readCredential(directory, "plain"), "secret-key");
-    assert.equal(readCredential(directory, "lf"), "secret-key");
-    assert.equal(readCredential(directory, "crlf"), "secret-key");
-    assert.throws(
-      () => readCredential(directory, "empty"),
-      /invalid credential/,
-    );
-    assert.throws(
-      () => readCredential(directory, "multiline"),
-      /invalid credential/,
-    );
-  } finally {
+  context.after(() => {
     rmSync(directory, { force: true, recursive: true });
-  }
+  });
+
+  writeFileSync(path.join(directory, "plain"), "secret-key");
+  writeFileSync(path.join(directory, "lf"), "secret-key\n");
+  writeFileSync(path.join(directory, "crlf"), "secret-key\r\n");
+  writeFileSync(path.join(directory, "empty"), "\n");
+  writeFileSync(path.join(directory, "multiline"), "line-1\nline-2\n");
+
+  assert.equal(readCredential(directory, "plain"), "secret-key");
+  assert.equal(readCredential(directory, "lf"), "secret-key");
+  assert.equal(readCredential(directory, "crlf"), "secret-key");
+  assert.throws(() => readCredential(directory, "empty"), /invalid credential/);
+  assert.throws(
+    () => readCredential(directory, "multiline"),
+    /invalid credential/,
+  );
 });
 
 test("Jellyfin user and music library resolution prefers exact name match and fails closed on absence", () => {
@@ -122,6 +118,7 @@ test("Jellyfin user and music library resolution prefers exact name match and fa
     { Id: "u-other", Name: "Guest" },
     { Id: "u-yi", Name: "Yi" },
   ];
+
   assert.equal(findJellyfinUserId(users, "yi"), "u-yi");
   assert.equal(findJellyfinUserId(users, "missing"), undefined);
 
@@ -133,6 +130,7 @@ test("Jellyfin user and music library resolution prefers exact name match and fa
       { CollectionType: "music", Id: "lib-music", Name: "Music" },
     ],
   };
+
   assert.equal(findJellyfinMusicLibraryId(multiMusic, "music"), "lib-music");
 
   // Several music libraries without a name match are ambiguous.
@@ -195,7 +193,9 @@ const buildRandomSettingsCase = (
     "jellyfinUserId",
     "lidarrUrl",
   ] as const;
+
   const preferencesRoll = random();
+
   const current: Record<string, unknown> = {
     ...(preferencesRoll < 0.7 && {
       preferences:
@@ -203,6 +203,7 @@ const buildRandomSettingsCase = (
     }),
     unmanaged: `u-${index}`,
   };
+
   const desired: Record<string, unknown> = {};
   const desiredPreferences: Record<string, unknown> = {};
   const secrets: Record<string, string> = {};
@@ -233,9 +234,11 @@ const applySettingsPatch = (
   const existingPreferences = isRecord(current["preferences"])
     ? current["preferences"]
     : {};
+
   const patchPreferences = isRecord(patch["preferences"])
     ? patch["preferences"]
     : undefined;
+
   const applied: Record<string, unknown> = {
     ...current,
     ...patch,
@@ -259,6 +262,7 @@ test("property: diffSettings is idempotent across missing/corrupt preferences an
   for (let index = 0; index < 200; index += 1) {
     const { current, desired, desiredPreferences, secrets } =
       buildRandomSettingsCase(random, index);
+
     const first = diffSettings(current, desired, secrets, desiredPreferences);
     const applied = applySettingsPatch(current, first.patch, secrets);
 
@@ -388,7 +392,9 @@ test("property: diffTarget converges to drifted=false for lidarr, slskd, and jel
 
     const patchConfig = first.payload?.["config"] as
       Record<string, unknown> | undefined;
+
     const matched = rows.find((row) => row.id === 42);
+
     const storedConfig: Record<string, unknown> =
       hasMatch && matched !== undefined
         ? { ...matched.config, ...patchConfig }
@@ -414,6 +420,7 @@ test("property: diffTarget converges to drifted=false for lidarr, slskd, and jel
         userId: 1,
       },
     ];
+
     const second = diffTarget(convergedRows, desired, 1);
     assert.equal(second.drifted, false);
     assert.equal(second.existingId, 42);
@@ -423,9 +430,11 @@ test("property: diffTarget converges to drifted=false for lidarr, slskd, and jel
       assert.equal(second.payload, undefined);
     } else {
       assert.equal(second.action, "update");
+
       const expectedSecrets = Object.fromEntries(
         desired.secretKeys.map((key) => [key, desired.config[key]]),
       );
+
       assert.deepEqual(second.payload, { config: expectedSecrets });
     }
   }
@@ -444,6 +453,7 @@ test("property: findMatchingTarget requires ownership and exact name match (neve
       type: "lidarr",
       userId: 99,
     };
+
     const explicitNotOwnedSameUser: TargetRow = {
       config: {},
       enabled: true,
@@ -453,6 +463,7 @@ test("property: findMatchingTarget requires ownership and exact name match (neve
       type: "lidarr",
       userId: 1,
     };
+
     const otherOwned: TargetRow = {
       config: {},
       enabled: true,
@@ -462,6 +473,7 @@ test("property: findMatchingTarget requires ownership and exact name match (neve
       type: "lidarr",
       userId: 1,
     };
+
     const exactOwned: TargetRow = {
       config: {},
       enabled: true,
@@ -471,6 +483,7 @@ test("property: findMatchingTarget requires ownership and exact name match (neve
       type: "lidarr",
       userId: 1,
     };
+
     const unflaggedByUser: TargetRow = {
       config: {},
       enabled: true,
@@ -505,6 +518,7 @@ test("property: findMatchingTarget requires ownership and exact name match (neve
       random() < 0.5
         ? [foreign, explicitNotOwnedSameUser, otherOwned, exactOwned]
         : [exactOwned, foreign, otherOwned, explicitNotOwnedSameUser];
+
     assert.equal(findMatchingTarget(rows, "lidarr", "Lidarr", 1)?.id, 3);
   }
 });

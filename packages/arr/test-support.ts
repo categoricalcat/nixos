@@ -17,6 +17,7 @@ import type { Targets } from "./targets.ts";
 
 import { isApiKeyField } from "./fields.ts";
 import { isRecord } from "./guards.ts";
+import { withCleanup } from "./outcome.ts";
 import { asRecords, type Client } from "./servarr.ts";
 
 export const testTargets = {
@@ -353,13 +354,15 @@ export const captureLogs = async <T>(
   body: () => Promise<T>,
 ): Promise<{ lines: string[]; result: T }> => {
   const lines: string[] = [];
+
   const log = mock.method(console, "log", (...arguments_: unknown[]) => {
     lines.push(arguments_.map(String).join(" "));
   });
 
-  try {
-    return { lines, result: await body() };
-  } finally {
-    log.mock.restore();
-  }
+  return await withCleanup(
+    async () => ({ lines, result: await body() }),
+    () => {
+      log.mock.restore();
+    },
+  );
 };

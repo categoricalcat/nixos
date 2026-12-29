@@ -64,6 +64,21 @@
         },
         "version": "1.0.0"
     },
+    "effect": {
+        "cargoLock": null,
+        "date": null,
+        "extract": null,
+        "name": "effect",
+        "passthru": null,
+        "pinned": false,
+        "src": {
+            "name": null,
+            "sha256": "sha256-NHsDpsijrdRFJvnaZgBjR4tKn1L75K6Yt8/AvmRLPaA=",
+            "type": "url",
+            "url": "https://registry.npmjs.org/effect/-/effect-4.2.2.tgz"
+        },
+        "version": "4.2.2"
+    },
     "faudio": {
         "cargoLock": null,
         "date": null,
@@ -150,11 +165,11 @@
             "arch": "amd64",
             "finalImageName": null,
             "finalImageTag": null,
-            "imageDigest": "sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5",
+            "imageDigest": "sha256:bd8ae0ca680050c08d3497cbb1a95b486257d3c1266baf0f67cbbf42c3742f14",
             "imageName": "library/rabbitmq",
             "imageTag": "4-management",
             "os": null,
-            "sha256": "sha256-ZMJ9bCBTHguMA9Gu7l8XgFtXeSwG3NwujNh3UJ+EANM=",
+            "sha256": "sha256-lvboPWK7ySvsAhWvhX+hHO6YYa6KTILLIxM/thCEKcU=",
             "tlsVerify": null
         },
         "version": "4-management"
@@ -188,11 +203,11 @@
         "pinned": false,
         "src": {
             "name": null,
-            "sha256": "sha256-dvAbPgu1D50DORgfcWpkOFf/jHZCi7fCb7gNefQSGpk=",
+            "sha256": "sha256-LeggrhCXkIrH5a3VySBTK7eM/Oa5npYwPKgx4q5IGm4=",
             "type": "url",
-            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.24436/appimage"
+            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.220037/appimage"
         },
-        "version": "2026.1228.24436"
+        "version": "2026.1228.220037"
     },
     "free-midi-chords": {
         "cargoLock": null,
@@ -235,11 +250,11 @@
             "arch": "amd64",
             "finalImageName": null,
             "finalImageTag": null,
-            "imageDigest": "sha256:1f3af7a5787debc28a72b739caf1e8602f71241b95da3878372aaf050ce39b95",
+            "imageDigest": "sha256:8ea349fb19289cb48f47b2a29d780117bfeef6f8885e6c9d4115cd36d5353d29",
             "imageName": "qmcgaw/gluetun",
             "imageTag": "latest",
             "os": null,
-            "sha256": "sha256-fivSYB/KNhUQwF2FsTlA5+KeNdNJVpYWiAlmFXDflOk=",
+            "sha256": "sha256-ZMO4GHrmtWuvJVrAhCK6VHkVFhiePIx5/SB17xX6zFA=",
             "tlsVerify": null
         },
         "version": "latest"

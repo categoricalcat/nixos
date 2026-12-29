@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { fromThrowable } from "./outcome.ts";
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -53,17 +55,12 @@ const stripSingleLineEnding = (raw: string, filePath: string): string => {
 // Read a systemd LoadCredential file: either a single-line raw secret or a
 // key=value credentials file (such as samba/credentials/yi).
 export const readSecretFile = (filePath: string, keyName?: string): string => {
-  let raw: string;
-
-  try {
-    raw = readFileSync(filePath, "utf8");
-  } catch {
-    throw new Error(`missing credential file: ${filePath}`);
-  }
+  const file = fromThrowable(() => readFileSync(filePath, "utf8"));
+  if (!file.ok) throw new Error(`missing credential file: ${filePath}`);
 
   return keyName === undefined
-    ? stripSingleLineEnding(raw, filePath)
-    : extractKeyValue(raw, filePath, keyName);
+    ? stripSingleLineEnding(file.value, filePath)
+    : extractKeyValue(file.value, filePath, keyName);
 };
 
 export const readCredential = (

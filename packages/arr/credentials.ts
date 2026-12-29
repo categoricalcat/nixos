@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { fromThrowable } from "./outcome.ts";
+
 // systemd LoadCredential files: exactly one line with at most one trailing
 // newline pair — a stray newline would become part of the API key and fail
 // every request.
@@ -11,13 +13,15 @@ export const loadCredentials = (
   const keys: Record<string, string> = {};
 
   for (const name of names) {
-    let key: string;
+    const read = fromThrowable(() =>
+      readFileSync(path.join(credentialsDirectory, name), "utf8"),
+    );
 
-    try {
-      key = readFileSync(path.join(credentialsDirectory, name), "utf8");
-    } catch {
+    if (!read.ok) {
       throw new Error(`missing credential: ${name}`);
     }
+
+    let key = read.value;
 
     if (key.endsWith("\n")) key = key.slice(0, -1);
     if (key.endsWith("\r")) key = key.slice(0, -1);

@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { withSyncCleanup } from "./outcome.ts";
 import { seerrTestTargets } from "./test-support.ts";
 
 const overlayScript = path.join(import.meta.dirname, "seerr-overlay.ts");
@@ -45,23 +46,34 @@ const workdir = () => {
   return { badCreds, creds, settings, targets, work };
 };
 
-test("usage and missing-target behavior", () => {
-  const { creds, settings, targets, work } = workdir();
+const withWorkdir =
+  (body: (context: ReturnType<typeof workdir>) => void): (() => void) =>
+  () => {
+    const context = workdir();
 
-  try {
+    withSyncCleanup(
+      () => {
+        body(context);
+      },
+      () => {
+        rmSync(context.work, { force: true, recursive: true });
+      },
+    );
+  };
+
+test(
+  "usage and missing-target behavior",
+  withWorkdir(({ creds, settings, targets }) => {
     assert.equal(run().status, 2);
     // Missing target is a no-op: the setup wizard has not run yet.
     assert.equal(run(settings, targets, creds).status, 0);
     assert.equal(existsSync(settings), false);
-  } finally {
-    rmSync(work, { force: true, recursive: true });
-  }
-});
+  }),
+);
 
-test("broken symlinks, non-ENOENT stat errors, invalid JSON, and bad creds fail closed", () => {
-  const { badCreds, creds, settings, targets, work } = workdir();
-
-  try {
+test(
+  "broken symlinks, non-ENOENT stat errors, invalid JSON, and bad creds fail closed",
+  withWorkdir(({ badCreds, creds, settings, targets, work }) => {
     symlinkSync(path.join(work, "missing.json"), settings);
     assert.equal(run(settings, targets, creds).status, 1);
     assert.equal(lstatSync(settings).isSymbolicLink(), true);
@@ -117,15 +129,12 @@ test("broken symlinks, non-ENOENT stat errors, invalid JSON, and bad creds fail 
       assert.equal(run(settings, targets, badCreds).status, 1);
       assert.equal(readFileSync(settings, "utf8"), sentinel);
     }
-  } finally {
-    rmSync(work, { force: true, recursive: true });
-  }
-});
+  }),
+);
 
-test("overlay pins servers, preserves unrelated fields, and is idempotent", () => {
-  const { creds, settings, targets, work } = workdir();
-
-  try {
+test(
+  "overlay pins servers, preserves unrelated fields, and is idempotent",
+  withWorkdir(({ creds, settings, targets }) => {
     const richSettings = {
       jellyfin: {
         apiKey: "jf-key",
@@ -168,6 +177,7 @@ test("overlay pins servers, preserves unrelated fields, and is idempotent", () =
         },
       ],
     };
+
     writeFileSync(settings, `${JSON.stringify(richSettings, null, 2)}\n`);
     assert.equal(run(settings, targets, creds).status, 0);
     assert.equal(statMode(settings), 0o600);
@@ -197,15 +207,12 @@ test("overlay pins servers, preserves unrelated fields, and is idempotent", () =
     const firstPass = readFileSync(settings, "utf8");
     assert.equal(run(settings, targets, creds).status, 0);
     assert.equal(readFileSync(settings, "utf8"), firstPass);
-  } finally {
-    rmSync(work, { force: true, recursive: true });
-  }
-});
+  }),
+);
 
-test("absent jellyfin stays absent; omitted jellyfin target stays untouched", () => {
-  const { creds, settings, targets, work } = workdir();
-
-  try {
+test(
+  "absent jellyfin stays absent; omitted jellyfin target stays untouched",
+  withWorkdir(({ creds, settings, targets, work }) => {
     writeFileSync(
       settings,
       '{"radarr":[{"id":0,"hostname":"radarr.aset.love"}]}\n',
@@ -234,7 +241,5 @@ test("absent jellyfin stays absent; omitted jellyfin target stays untouched", ()
       ip: "jellyfin.aset.love",
       port: 443,
     });
-  } finally {
-    rmSync(work, { force: true, recursive: true });
-  }
-});
+  }),
+);

@@ -132,11 +132,13 @@ const parseJellyfin = (value: unknown): JellyfinTarget => {
 
 const parseSlskd = (value: unknown): SlskdTarget => {
   if (!isRecord(value)) throw new Error("invalid slskd: expected object");
+
   const lidarrDownloadPath = optionalString(
     value,
     "lidarrDownloadPath",
     "slskd",
   );
+
   return {
     apiKeyCredential: requireString(value, "apiKeyCredential", "slskd"),
     ...(lidarrDownloadPath !== undefined && { lidarrDownloadPath }),
@@ -209,6 +211,7 @@ export const findJellyfinMusicLibraryId = (
       typeof entry["CollectionType"] === "string"
         ? entry["CollectionType"].toLowerCase()
         : undefined;
+
     const isMusicType = collectionType === "music";
 
     if (
@@ -247,6 +250,7 @@ export const diffSettings = (
   const currentPreferences = isRecord(current["preferences"])
     ? current["preferences"]
     : {};
+
   const preferencesPatch: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(desiredPreferences)) {

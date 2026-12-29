@@ -48,6 +48,7 @@ export const withTag = (
   const current = Array.isArray(item["tags"])
     ? item["tags"].filter((value): value is number => typeof value === "number")
     : [];
+
   const unique = [...new Set(current)];
   return unique.includes(tagId) ? unique : [...unique, tagId];
 };
@@ -107,11 +108,13 @@ const resolveIndexerSchema = async (
   cache: { schemas?: Record<string, unknown>[] },
 ): Promise<Record<string, unknown> | undefined> => {
   cache.schemas ??= asRecords(await prowlarr.req("GET", "indexer/schema"));
+
   const schema = cache.schemas.find((entry) =>
     doesMatchIndexerSchema(entry, target),
   );
 
   if (schema !== undefined) return schema;
+
   const identifier =
     target.definitionName ?? target.schemaName ?? target.implementation;
 
@@ -222,6 +225,7 @@ const reconcileProwlarrApps = async (
 
 const resolveAppProfileId = async (prowlarr: Client): Promise<number> => {
   const appProfiles = asRecords(await prowlarr.req("GET", "appprofile"));
+
   const appProfile =
     appProfiles.find((profile) => profile["name"] === "Standard") ??
     appProfiles[0];
@@ -240,11 +244,13 @@ const reconcileIndexers = async (
   flareTagId: number,
 ): Promise<number> => {
   const profileId = await resolveAppProfileId(prowlarr);
+
   const pruned = await pruneRemovedIndexers(
     prowlarr,
     asRecords(await prowlarr.req("GET", "indexer")),
     removedIdentifiers,
   );
+
   let existing = pruned.remaining;
   let changes = pruned.changes;
   const schemaCache: { schemas?: Record<string, unknown>[] } = {};
@@ -265,10 +271,12 @@ const reconcileIndexers = async (
     const current = existing.find((indexer) =>
       doesMatchIndexerTarget(indexer, target),
     );
+
     const schema =
       current === undefined
         ? await resolveIndexerSchema(prowlarr, target, schemaCache)
         : undefined;
+
     if (current === undefined && schema === undefined) continue;
 
     changes += await upsertRecord(
@@ -284,6 +292,7 @@ const reconcileIndexers = async (
           name: target.name,
           ...(target.flaresolverr && { tags: withTag(item, flareTagId) }),
         };
+
         return target.fields === undefined
           ? base
           : setFields(base, target.fields, isCreating);
@@ -301,6 +310,7 @@ export const reconcileProwlarr = async (
   keys: Record<string, string>,
 ): Promise<number> => {
   const flareTagId = await ensureTag(prowlarr, FLARESOLVERR_TAG);
+
   const proxyChanges = await upsert(
     prowlarr,
     "indexerproxy",
@@ -318,12 +328,15 @@ export const reconcileProwlarr = async (
     "FlareSolverr",
     false,
   );
+
   const appChanges = await reconcileProwlarrApps(prowlarr, targets, keys);
+
   const indexerChanges = await reconcileIndexers(
     prowlarr,
     targets.prowlarrIndexers,
     targets.removedProwlarrIndexers ?? [],
     flareTagId,
   );
+
   return proxyChanges + appChanges + indexerChanges;
 };

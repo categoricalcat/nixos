@@ -12,6 +12,7 @@ import {
   requireArray,
   stringifyJson,
 } from "./json.ts";
+import { fromThrowable } from "./outcome.ts";
 
 const COMMUNITY_KEYS = [
   "assistant_impersonation",
@@ -108,13 +109,16 @@ export const mergeCommunityPreset = (
 
   const name = preset["bias_preset_selected"] ?? "";
   const nix = isRecord(overlay["oai_settings"]) ? overlay["oai_settings"] : {};
+
   const presets = {
     ...(bias !== null && resolveCommunityBias(name, bias)),
     ...(isRecord(nix["bias_presets"]) && nix["bias_presets"]),
   };
+
   const isSelectable = (key: unknown): boolean =>
     isNonEmptyString(key) &&
     (isBuiltInBias(key) || Array.isArray(presets[key]));
+
   const selected =
     nix["bias_preset_selected"] ??
     (isSelectable(name) ? name : "Default (none)");
@@ -146,7 +150,7 @@ if (import.meta.main) {
     presetFile !== undefined &&
     (process.argv.length === 4 || process.argv.length === 5)
   ) {
-    try {
+    const outcome = fromThrowable(() => {
       const bias =
         biasFile === undefined
           ? null
@@ -154,14 +158,18 @@ if (import.meta.main) {
               readJsonFile(biasFile, "community bias"),
               "community bias",
             );
+
       const merged = mergeCommunityPreset(
         readObjectFile(overlayFile, "overlay"),
         readObjectFile(presetFile, "community preset"),
         bias,
       );
+
       writeFileSync(1, stringifyJson(merged));
-    } catch (error) {
-      fail("sillytavern-community-preset", error);
+    });
+
+    if (!outcome.ok) {
+      fail("sillytavern-community-preset", outcome.error);
     }
   } else {
     usage(

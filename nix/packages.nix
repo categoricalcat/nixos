@@ -26,6 +26,7 @@
         fluxer = pkgs.callPackage ../packages/fluxer { };
         firecrawl-mcp = pkgs.callPackage ../packages/firecrawl-mcp { };
         sillytavern = pkgs.callPackage ../packages/sillytavern { };
+        ts-lib = pkgs.callPackage ../packages/ts-lib { };
         eslint-env = pkgs.callPackage ../packages/eslint { };
         secrets = pkgs.callPackage ../secrets { };
         update-hashes = pkgs.callPackage ../packages/update-hashes { };

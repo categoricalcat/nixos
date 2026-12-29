@@ -11,7 +11,7 @@ ______________________________________________________________________
 | **Role**                   | Windows-hosted Linux Development Environment, GPU Compute Client   |
 | **Architecture**           | `x86_64-linux` (WSL2 Hypervisor)                                   |
 | **WSL Integration**        | `nixos-wsl` flake module (`inputs.nixos-wsl.nixosModules.default`) |
-| **Compute / Acceleration** | AMD ROCm support enabled (`rocmSupport = true`)                    |
+| **Compute / Acceleration** | CPU / host-managed (`cudaSupport = false`, `rocmSupport = false`)  |
 | **Default User**           | `yi` (with Home Manager profile `yijia`)                           |
 | **Secrets Integration**    | Sops-nix with PQ age identity (`/persist/keys/sops/age-pq.key`)    |
 

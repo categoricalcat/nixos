@@ -3,7 +3,7 @@
 // zero-collateral inode invariant in qBittorrent, and clears Seerr state. Also
 // supports --orphan-torrent <hash-or-name> for unlinked seeding torrents.
 
-import { readFileSync, realpathSync } from "node:fs";
+import { readFile, realpath } from "node:fs/promises";
 
 import { isRecord } from "./guards.ts";
 import {
@@ -22,6 +22,7 @@ import {
   type MediaCliSeerrConfig,
   readSecretFile,
 } from "./media-io.ts";
+import { fromAsync, fromPromise } from "./outcome.ts";
 import { asRecords, ServarrClient } from "./servarr.ts";
 
 interface ParsedFlags {
@@ -122,21 +123,21 @@ const parseFlags = (argv: readonly string[]): ParsedFlags | undefined => {
   };
 };
 
-const readSeerrApiKey = (settingsPath: string): string | undefined => {
-  let raw: string;
+const readSeerrApiKey = async (
+  settingsPath: string,
+): Promise<string | undefined> => {
+  const read = await fromPromise(readFile(settingsPath, "utf8"));
 
-  try {
-    raw = readFileSync(settingsPath, "utf8");
-  } catch (error) {
-    const code = isRecord(error) ? error["code"] : undefined;
+  if (!read.ok) {
+    const code = isRecord(read.error) ? read.error["code"] : undefined;
     if (code === "ENOENT") return undefined;
     const hint = code === "EACCES" ? " (run via `su -`)" : "";
     throw new Error(`cannot read Seerr settings ${settingsPath}${hint}`, {
-      cause: error,
+      cause: read.error,
     });
   }
 
-  const parsed: unknown = JSON.parse(raw);
+  const parsed: unknown = JSON.parse(read.value);
 
   return !isRecord(parsed) ||
     !isRecord(parsed["main"]) ||
@@ -171,12 +172,13 @@ const findSeerrMedia = async (
   tvdbId: number | undefined,
 ): Promise<SeerrMatch | undefined> => {
   if (tmdbId === undefined && tvdbId === undefined) return undefined;
-  const apiKey = readSeerrApiKey(seerr.settingsPath);
+  const apiKey = await readSeerrApiKey(seerr.settingsPath);
   if (apiKey === undefined) return undefined;
   const pageSize = 100;
 
   for (let skip = 0; skip < 10_000; skip += pageSize) {
     const url = `${seerr.url}/api/v1/media?take=${String(pageSize)}&skip=${String(skip)}`;
+
     const response = await fetch(url, {
       headers: { "X-Api-Key": apiKey },
       signal: AbortSignal.timeout(10_000),
@@ -202,6 +204,7 @@ const findSeerrMedia = async (
 
 const deleteSeerrMedia = async (match: SeerrMatch): Promise<void> => {
   const url = `${match.url}/api/v1/media/${String(match.id)}`;
+
   const response = await fetch(url, {
     headers: { "X-Api-Key": match.apiKey },
     method: "DELETE",
@@ -231,10 +234,13 @@ const toServarrMatch = (
 ): ServarrMatch | undefined => {
   const id = item["id"];
   if (typeof id !== "number") return undefined;
+
   const tmdbId =
     typeof item["tmdbId"] === "number" ? item["tmdbId"] : undefined;
+
   const tvdbId =
     typeof item["tvdbId"] === "number" ? item["tvdbId"] : undefined;
+
   return {
     id,
     path: itemPath,
@@ -293,10 +299,12 @@ const printPathPlan = (
   seerrMatch: SeerrMatch | undefined,
 ): void => {
   const mode = flags.isApply ? "APPLY" : "DRY-RUN";
+
   const seerrLabel =
     seerrMatch === undefined
       ? "none"
       : `id=${String(seerrMatch.id)} (${seerrMatch.mediaType})`;
+
   const reclaimed = flags.isKeepingTorrents ? 0 : plan.reclaimedBytes;
 
   console.log(
@@ -357,14 +365,16 @@ const runOrphanRemoval = async (
   console.log("Deleted orphan torrent and files from qBittorrent.");
 };
 
-const resolveCanonicalPath = (rawTargetPath: string): string => {
-  try {
-    return normalizePosixPath(realpathSync(rawTargetPath));
-  } catch (error) {
+const resolveCanonicalPath = async (rawTargetPath: string): Promise<string> => {
+  const resolved = await fromPromise(realpath(rawTargetPath));
+
+  if (!resolved.ok) {
     throw new Error(`target path does not exist: ${rawTargetPath}`, {
-      cause: error,
+      cause: resolved.error,
     });
   }
+
+  return normalizePosixPath(resolved.value);
 };
 
 const runPathRemoval = async (
@@ -372,7 +382,7 @@ const runPathRemoval = async (
   flags: ParsedFlags,
   rawTargetPath: string,
 ): Promise<void> => {
-  const canonicalPath = resolveCanonicalPath(rawTargetPath);
+  const canonicalPath = await resolveCanonicalPath(rawTargetPath);
   const snapshot = await collectSnapshot(config);
   const result = planPathRemoval(snapshot, canonicalPath);
 
@@ -389,16 +399,20 @@ const runPathRemoval = async (
 
   const apiKey = readSecretFile(appConfig.apiKeyFile, plan.app);
   const client = new ServarrClient(appConfig.url, appConfig.apiVersion, apiKey);
+
   const servarrItem = await findServarrItem(
     client,
     appConfig.itemEndpoint,
     plan.targetPath,
   );
+
   const mediaType = resolveMediaType(plan.app);
+
   const shouldCheckSeerr =
     !flags.isSkippingSeerr &&
     mediaType !== undefined &&
     config.seerr !== undefined;
+
   const seerrMatch =
     shouldCheckSeerr && mediaType !== undefined && config.seerr !== undefined
       ? await findSeerrMedia(
@@ -408,6 +422,7 @@ const runPathRemoval = async (
           servarrItem.tvdbId,
         )
       : undefined;
+
   const torrentsToDelete = flags.isKeepingTorrents ? [] : plan.deleteTorrents;
 
   printPathPlan(flags, plan, servarrItem, torrentsToDelete, seerrMatch);
@@ -452,11 +467,11 @@ export const main = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-  try {
-    await main();
-  } catch (error) {
+  const outcome = await fromAsync(main);
+
+  if (!outcome.ok) {
     console.error(
-      `media-rm: ${error instanceof Error ? error.message : String(error)}`,
+      `media-rm: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
     );
     process.exitCode = 1;
   }

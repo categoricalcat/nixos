@@ -24,6 +24,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { compareCodeUnit } from "./common.ts";
+import { fromThrowable, withSyncCleanup } from "./outcome.ts";
 
 export interface CacheSyncStats {
   refs: number;
@@ -107,21 +108,20 @@ export const ensureGcRoots = (
 
   for (const [name, target] of desired) {
     const linkPath = path.join(gcRootsDirectory, name);
-    let isNeedsCreate = true;
 
-    try {
+    // Link absent or mismatched; recreate below.
+    const linkCheck = fromThrowable(() => {
       const stat = lstatSync(linkPath);
 
       if (stat.isSymbolicLink() && readlinkSync(linkPath) === target) {
-        isNeedsCreate = false;
-      } else {
-        unlinkSync(linkPath);
+        return true;
       }
-    } catch {
-      // Link absent; create below.
-    }
 
-    if (isNeedsCreate) symlinkSync(target, linkPath);
+      unlinkSync(linkPath);
+      return false;
+    });
+
+    if (!linkCheck.ok || !linkCheck.value) symlinkSync(target, linkPath);
   }
 
   return desired.size;
@@ -158,43 +158,114 @@ export const queryValidStorePaths = (
   const uniqueCandidates = [...new Set(candidatePaths)].filter((candidate) =>
     existsSync(candidate),
   );
+
   if (uniqueCandidates.length === 0) return new Set();
 
   const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
 
-  try {
-    source.exec("PRAGMA busy_timeout = 5000");
-    source.exec(
-      "CREATE TEMP TABLE IF NOT EXISTS _check (path TEXT PRIMARY KEY); DELETE FROM _check;",
-    );
-    const insertCandidate = source.prepare(
-      "INSERT OR IGNORE INTO _check(path) VALUES (?)",
-    );
+  return withSyncCleanup(
+    () => {
+      source.exec("PRAGMA busy_timeout = 5000");
+      source.exec(
+        "CREATE TEMP TABLE IF NOT EXISTS _check (path TEXT PRIMARY KEY); DELETE FROM _check;",
+      );
 
-    for (const candidate of uniqueCandidates) insertCandidate.run(candidate);
+      const insertCandidate = source.prepare(
+        "INSERT OR IGNORE INTO _check(path) VALUES (?)",
+      );
 
-    const rows = source
-      .prepare(
-        "SELECT v.path FROM ValidPaths v INNER JOIN _check c ON v.path = c.path",
-      )
-      .all() as { path: string }[];
-    return new Set(rows.map((row) => row.path));
-  } finally {
-    source.close();
-  }
+      for (const candidate of uniqueCandidates) insertCandidate.run(candidate);
+
+      const rows = source
+        .prepare(
+          "SELECT v.path FROM ValidPaths v INNER JOIN _check c ON v.path = c.path",
+        )
+        .all() as { path: string }[];
+
+      return new Set(rows.map((row) => row.path));
+    },
+    () => {
+      source.close();
+    },
+  );
 };
 
 export const initEmptyCacheDatabase = (cacheDatabasePath: string): void => {
   mkdirSync(path.dirname(cacheDatabasePath), { recursive: true });
   const database = new DatabaseSync(cacheDatabasePath);
 
-  try {
-    database.exec(CACHE_SCHEMA_SQL);
-  } finally {
-    database.close();
-  }
+  withSyncCleanup(
+    () => {
+      database.exec(CACHE_SCHEMA_SQL);
+    },
+    () => {
+      database.close();
+    },
+  );
 
   chmodSync(cacheDatabasePath, 0o644);
+};
+
+const writeCacheTables = (
+  target: DatabaseSync,
+  validRows: readonly ValidPathRow[],
+  referenceRows: readonly ReferenceRow[],
+  derivationOutputRows: readonly DerivationOutputRow[],
+): void => {
+  const insertValid = target.prepare(
+    "INSERT INTO ValidPaths " +
+      "(id, path, hash, registrationTime, deriver, narSize, ultimate, sigs, ca) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+
+  const insertReference = target.prepare(
+    "INSERT INTO Refs (referrer, reference) VALUES (?, ?)",
+  );
+
+  const insertDerivationOutput = target.prepare(
+    "INSERT INTO DerivationOutputs (drv, id, path) VALUES (?, ?, ?)",
+  );
+
+  target.exec("BEGIN IMMEDIATE");
+
+  const commitOutcome = fromThrowable(() => {
+    target.exec(
+      "DELETE FROM DerivationOutputs; DELETE FROM Refs; DELETE FROM ValidPaths;",
+    );
+
+    for (const row of validRows) {
+      insertValid.run(
+        row.id,
+        row.path,
+        row.hash,
+        row.registrationTime,
+        row.deriver,
+        row.narSize,
+        row.ultimate,
+        row.sigs,
+        row.ca,
+      );
+    }
+
+    for (const row of referenceRows) {
+      insertReference.run(row.referrer, row.reference);
+    }
+
+    for (const row of derivationOutputRows) {
+      insertDerivationOutput.run(row.drv, row.id, row.path);
+    }
+
+    target.exec("COMMIT");
+  });
+
+  if (commitOutcome.ok) {
+    return;
+  }
+
+  fromThrowable(() => {
+    target.exec("ROLLBACK");
+  });
+  throw commitOutcome.error;
 };
 
 export const syncIsolatedCacheDatabase = (
@@ -211,108 +282,68 @@ export const syncIsolatedCacheDatabase = (
   const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
   const target = new DatabaseSync(cacheDatabasePath);
 
-  try {
-    source.exec("PRAGMA busy_timeout = 5000");
-    target.exec(CACHE_SCHEMA_SQL);
+  return withSyncCleanup(
+    () => {
+      source.exec("PRAGMA busy_timeout = 5000");
+      target.exec(CACHE_SCHEMA_SQL);
 
-    source.exec(
-      "CREATE TEMP TABLE IF NOT EXISTS _roots (path TEXT PRIMARY KEY); DELETE FROM _roots;",
-    );
-    const insertRoot = source.prepare(
-      "INSERT OR IGNORE INTO _roots(path) VALUES (?)",
-    );
-
-    for (const rootPath of existingRoots) insertRoot.run(rootPath);
-
-    source.exec(`
-      CREATE TEMP TABLE IF NOT EXISTS _closure (id INTEGER PRIMARY KEY);
-      DELETE FROM _closure;
-      INSERT OR IGNORE INTO _closure(id)
-      WITH RECURSIVE closure(id) AS (
-        SELECT v.id FROM ValidPaths v INNER JOIN _roots r ON v.path = r.path
-        UNION
-        SELECT rf.reference FROM Refs rf INNER JOIN closure c ON rf.referrer = c.id
-      )
-      SELECT id FROM closure;
-    `);
-
-    const validRows = source
-      .prepare(
-        "SELECT v.id, v.path, v.hash, v.registrationTime, v.deriver, " +
-          "v.narSize, v.ultimate, v.sigs, v.ca " +
-          "FROM ValidPaths v INNER JOIN _closure c ON v.id = c.id",
-      )
-      .all() as unknown as ValidPathRow[];
-    const referenceRows = source
-      .prepare(
-        "SELECT r.referrer, r.reference FROM Refs r " +
-          "INNER JOIN _closure c1 ON r.referrer = c1.id " +
-          "INNER JOIN _closure c2 ON r.reference = c2.id",
-      )
-      .all() as unknown as ReferenceRow[];
-    const derivationOutputRows = source
-      .prepare(
-        "SELECT d.drv, d.id, d.path FROM DerivationOutputs d " +
-          "INNER JOIN _closure c ON d.drv = c.id",
-      )
-      .all() as unknown as DerivationOutputRow[];
-
-    const insertValid = target.prepare(
-      "INSERT INTO ValidPaths " +
-        "(id, path, hash, registrationTime, deriver, narSize, ultimate, sigs, ca) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    );
-    const insertReference = target.prepare(
-      "INSERT INTO Refs (referrer, reference) VALUES (?, ?)",
-    );
-    const insertDerivationOutput = target.prepare(
-      "INSERT INTO DerivationOutputs (drv, id, path) VALUES (?, ?, ?)",
-    );
-
-    target.exec("BEGIN IMMEDIATE");
-
-    try {
-      target.exec(
-        "DELETE FROM DerivationOutputs; DELETE FROM Refs; DELETE FROM ValidPaths;",
+      source.exec(
+        "CREATE TEMP TABLE IF NOT EXISTS _roots (path TEXT PRIMARY KEY); DELETE FROM _roots;",
       );
 
-      for (const row of validRows) {
-        insertValid.run(
-          row.id,
-          row.path,
-          row.hash,
-          row.registrationTime,
-          row.deriver,
-          row.narSize,
-          row.ultimate,
-          row.sigs,
-          row.ca,
-        );
-      }
+      const insertRoot = source.prepare(
+        "INSERT OR IGNORE INTO _roots(path) VALUES (?)",
+      );
 
-      for (const row of referenceRows) {
-        insertReference.run(row.referrer, row.reference);
-      }
+      for (const rootPath of existingRoots) insertRoot.run(rootPath);
 
-      for (const row of derivationOutputRows) {
-        insertDerivationOutput.run(row.drv, row.id, row.path);
-      }
+      source.exec(`
+        CREATE TEMP TABLE IF NOT EXISTS _closure (id INTEGER PRIMARY KEY);
+        DELETE FROM _closure;
+        INSERT OR IGNORE INTO _closure(id)
+        WITH RECURSIVE closure(id) AS (
+          SELECT v.id FROM ValidPaths v INNER JOIN _roots r ON v.path = r.path
+          UNION
+          SELECT rf.reference FROM Refs rf INNER JOIN closure c ON rf.referrer = c.id
+        )
+        SELECT id FROM closure;
+      `);
 
-      target.exec("COMMIT");
-    } catch (error) {
-      target.exec("ROLLBACK");
-      throw error;
-    }
+      const validRows = source
+        .prepare(
+          "SELECT v.id, v.path, v.hash, v.registrationTime, v.deriver, " +
+            "v.narSize, v.ultimate, v.sigs, v.ca " +
+            "FROM ValidPaths v INNER JOIN _closure c ON v.id = c.id",
+        )
+        .all() as unknown as ValidPathRow[];
 
-    chmodSync(cacheDatabasePath, 0o644);
+      const referenceRows = source
+        .prepare(
+          "SELECT r.referrer, r.reference FROM Refs r " +
+            "INNER JOIN _closure c1 ON r.referrer = c1.id " +
+            "INNER JOIN _closure c2 ON r.reference = c2.id",
+        )
+        .all() as unknown as ReferenceRow[];
 
-    return {
-      refs: referenceRows.length,
-      roots: existingRoots.length,
-      valid_paths: validRows.length,
-    };
-  } finally {
-    target.close();
-    source.close();
-  }
+      const derivationOutputRows = source
+        .prepare(
+          "SELECT d.drv, d.id, d.path FROM DerivationOutputs d " +
+            "INNER JOIN _closure c ON d.drv = c.id",
+        )
+        .all() as unknown as DerivationOutputRow[];
+
+      writeCacheTables(target, validRows, referenceRows, derivationOutputRows);
+      chmodSync(cacheDatabasePath, 0o644);
+
+      return {
+        refs: referenceRows.length,
+        roots: existingRoots.length,
+        valid_paths: validRows.length,
+      };
+    },
+    () => {
+      target.close();
+      source.close();
+    },
+  );
 };

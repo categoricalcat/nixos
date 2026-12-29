@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 import { isRecord } from "./guards.ts";
+import { withCleanup } from "./outcome.ts";
 import {
   callTool,
   expectToolError,
@@ -29,6 +30,7 @@ const searchCategoryItems = (
   const categories = schemaProperties(
     tools.find((tool) => tool.name === "search")?.inputSchema,
   )["categories"];
+
   assert.ok(isRecord(categories));
   const items = categories["items"];
   assert.ok(isRecord(items));
@@ -48,7 +50,7 @@ test("tools/list leaves category items unconstrained when /config is unavailable
   const tools = await listTools();
   assert.deepEqual(
     tools.map((tool) => tool.name).toSorted((a, b) => a.localeCompare(b)),
-    ["map", "scrape", "search"],
+    ["job", "map", "scrape", "search"],
   );
   assert.equal(searchCategoryItems(tools)["enum"], undefined);
 });
@@ -66,32 +68,20 @@ test("tools/call rejects unlisted search arguments without fetching /config", as
 });
 
 test("tools/list fills the categories enum from /config, retrying cold connect errors", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
   let attempts = 0;
 
-  try {
-    mockState.handler = (url) => {
-      assert.equal(url, `${SEARXNG}/config`);
-      attempts += 1;
+  mockState.handler = (url) => {
+    assert.equal(url, `${SEARXNG}/config`);
+    attempts += 1;
+    if (attempts < 3) throw new TypeError("fetch failed");
+    return jsonResponse(fixtureConfig);
+  };
 
-      if (attempts < 3) {
-        setImmediate(() => {
-          mock.timers.tick(500);
-        });
-        return Promise.reject(new TypeError("fetch failed"));
-      }
-
-      return jsonResponse(fixtureConfig);
-    };
-
-    assert.deepEqual(
-      searchCategoryItems(await listTools())["enum"],
-      fixtureCategories,
-    );
-    assert.equal(attempts, 3);
-  } finally {
-    mock.timers.reset();
-  }
+  assert.deepEqual(
+    searchCategoryItems(await listTools())["enum"],
+    fixtureCategories,
+  );
+  assert.equal(attempts, 3);
 });
 
 // --- example: schemas ---------------------------------------------------------
@@ -103,6 +93,7 @@ const FORBIDDEN_COMBINATORS = new Set([
   "not",
   "oneOf",
 ]);
+
 const SCALAR_TYPES = new Set([
   "boolean",
   "integer",
@@ -177,9 +168,11 @@ const flatSchemaIssues = (schema: unknown, path: string): string[] => {
 
 test("shipped schemas are flat: every property is a scalar or an array of scalars", async () => {
   const tools = await listTools();
+
   const issues = tools.flatMap((tool) =>
     flatSchemaIssues(tool.inputSchema, tool.name),
   );
+
   assert.deepEqual(issues, [], `flat-schema violations:\n${issues.join("\n")}`);
 });
 
@@ -193,6 +186,7 @@ test("every integer-typed schema property is rejected at runtime when fractional
     scrape: { url: "https://example.com" },
     search: { query: "q" },
   };
+
   const integral: string[] = [];
   const tools = await listTools();
 
@@ -230,6 +224,7 @@ test("initialize echoes the requested protocolVersion", async () => {
   const response = await request("initialize", {
     protocolVersion: "2025-06-18",
   });
+
   assert.ok("result" in response, JSON.stringify(response));
   const result = response.result as { protocolVersion: string };
   assert.equal(result.protocolVersion, "2025-06-18");
@@ -302,10 +297,12 @@ test("stdio framing ignores null, non-objects, notifications, and bad ids withou
   });
 
   const nonStringMethod = await handleLine('{"id":2,"method":["ping"]}');
+
   const parsed = JSON.parse(nonStringMethod ?? "") as {
     error?: { code: number };
     id: number;
   };
+
   assert.equal(parsed.id, 2);
   assert.equal(parsed.error?.code, -32_601);
 });
@@ -315,51 +312,57 @@ test("tools/list refreshes /config after TTL and keeps last-good listing on refr
   const expired = Date.now() + 60_001;
   mock.timers.enable({ apis: ["Date"], now: expired });
 
-  try {
-    // Refresh failure must attempt /config and keep the last-good fixture enum.
-    mockState.fetchCount = 0;
+  await withCleanup(
+    async () => {
+      // Refresh failure must attempt /config and keep the last-good fixture enum.
+      mockState.fetchCount = 0;
 
-    mockState.handler = (url) => {
-      assert.equal(url, `${SEARXNG}/config`);
-      return jsonResponse("{}", 503);
-    };
+      mockState.handler = (url) => {
+        assert.equal(url, `${SEARXNG}/config`);
+        return jsonResponse("{}", 503);
+      };
 
-    assert.deepEqual(
-      searchCategoryItems(await listTools())["enum"],
-      fixtureCategories,
-    );
-    assert.equal(mockState.fetchCount, 1);
+      assert.deepEqual(
+        searchCategoryItems(await listTools())["enum"],
+        fixtureCategories,
+      );
+      assert.equal(mockState.fetchCount, 1);
 
-    // Next call retries immediately and adopts the updated listing (adding "zh").
-    const updatedCategories = [...fixtureCategories, "zh"];
-    const updatedConfig = JSON.stringify({
-      ...JSON.parse(fixtureConfig),
-      categories: updatedCategories,
-    });
+      // Next call retries immediately and adopts the updated listing (adding "zh").
+      const updatedCategories = [...fixtureCategories, "zh"];
 
-    mockState.fetchCount = 0;
+      const updatedConfig = JSON.stringify({
+        ...JSON.parse(fixtureConfig),
+        categories: updatedCategories,
+      });
 
-    mockState.handler = (url) => {
-      if (url === `${SEARXNG}/config`) return jsonResponse(updatedConfig);
-      assert.ok(url.startsWith(`${SEARXNG}/search?`), url);
-      return jsonResponse(searxBody({}));
-    };
+      mockState.fetchCount = 0;
 
-    assert.deepEqual(
-      searchCategoryItems(await listTools())["enum"],
-      updatedCategories,
-    );
-    assert.equal(mockState.fetchCount, 1);
+      mockState.handler = (url) => {
+        if (url === `${SEARXNG}/config`) return jsonResponse(updatedConfig);
+        assert.ok(url.startsWith(`${SEARXNG}/search?`), url);
+        return jsonResponse(searxBody({}));
+      };
 
-    // Within TTL, search reuses the refreshed listing with 0 extra /config fetches.
-    mockState.fetchCount = 0;
-    const result = await callTool("search", {
-      categories: ["zh"],
-      query: "nixos",
-    });
-    assert.equal(result.isError, undefined);
-    assert.equal(mockState.fetchCount, 1);
-  } finally {
-    mock.timers.reset();
-  }
+      assert.deepEqual(
+        searchCategoryItems(await listTools())["enum"],
+        updatedCategories,
+      );
+      assert.equal(mockState.fetchCount, 1);
+
+      // Within TTL, search reuses the refreshed listing with 0 extra /config fetches.
+      mockState.fetchCount = 0;
+
+      const result = await callTool("search", {
+        categories: ["zh"],
+        query: "nixos",
+      });
+
+      assert.equal(result.isError, undefined);
+      assert.equal(mockState.fetchCount, 1);
+    },
+    () => {
+      mock.timers.reset();
+    },
+  );
 });

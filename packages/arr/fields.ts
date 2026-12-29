@@ -140,12 +140,14 @@ export const prowlarrHosts = (
 ): ReadonlySet<string> => {
   const parsed = parseUrl(prowlarrUrl);
   const domain = prowlarrDomain.toLowerCase();
+
   const hosts = new Set<string>([
     `${domain}:80`,
     `${domain}:443`,
     domain,
     parsed.netloc.toLowerCase(),
   ]);
+
   const portMatch = /:(\d+)$/.exec(parsed.netloc);
 
   if (portMatch !== null) {
@@ -186,6 +188,7 @@ export const normalizeProwlarrUrl = (
     (parsed.path === prefix || parsed.path.startsWith(`${prefix}/`))
       ? parsed.path.slice(prefix.length)
       : parsed.path;
+
   return `${targetBase}${relativePath === "" ? "/" : relativePath}`;
 };
 
@@ -211,6 +214,7 @@ export const rootFolderPayload = (
 ): null | Record<string, unknown> => {
   if (hasRootFolder(existing, targetPath)) return null;
   if (apiVersion === "v3") return { path: targetPath };
+
   const qp =
     qualityProfiles.find(
       (profile) => isRecord(profile) && profile["name"] === "All-in-One",
@@ -219,6 +223,7 @@ export const rootFolderPayload = (
       (profile) => isRecord(profile) && profile["name"] === "Standard",
     ) ??
     qualityProfiles[0];
+
   const mp =
     metadataProfiles.find(
       (profile) => isRecord(profile) && profile["name"] === "Standard",

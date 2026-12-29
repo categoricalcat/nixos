@@ -71,6 +71,7 @@ test("usage exits 2", () => {
 
 test("seeds defaults, strips Nix metadata, and stays idempotent", () => {
   const seeded = overlaySettings(defaults, overlay, true);
+
   const manager = seeded["extension_settings"] as {
     connectionManager: {
       profiles: Record<string, unknown>[];
@@ -78,6 +79,7 @@ test("seeds defaults, strips Nix metadata, and stays idempotent", () => {
     };
     sd: { model: string };
   };
+
   assert.equal(seeded["main_api"], "openai");
   assert.equal(seeded["seedPowerUser"], undefined);
   assert.equal(manager.sd.model, "noobai");
@@ -101,6 +103,7 @@ test("preserves user profiles and non-Nix settings", () => {
   current["customUserPref"] = "keep-me";
   current["main_api"] = "textgenerationwebui";
   (current["oai_settings"] as Record<string, unknown>)["custom_model"] = "user";
+
   const manager = (
     current["extension_settings"] as {
       connectionManager: {
@@ -109,6 +112,7 @@ test("preserves user profiles and non-Nix settings", () => {
       };
     }
   ).connectionManager;
+
   manager.selectedProfile = "user-uuid-1";
   manager.profiles.push(
     { id: "user-uuid-1", name: "User" },
@@ -116,6 +120,7 @@ test("preserves user profiles and non-Nix settings", () => {
   );
 
   const next = overlaySettings(current, overlay, false);
+
   const nextManager = (
     next["extension_settings"] as {
       connectionManager: {
@@ -124,6 +129,7 @@ test("preserves user profiles and non-Nix settings", () => {
       };
     }
   ).connectionManager;
+
   assert.equal(next["customUserPref"], "keep-me");
   assert.equal(next["main_api"], "textgenerationwebui");
   assert.equal(
@@ -145,9 +151,11 @@ test("injects pt-BR prompts when a pt-BR Nix profile is selected without communi
     }
   ).connectionManager.selectedProfile = "nix:yifuwuqi:starry:pt-BR";
   const next = overlaySettings(current, overlay, false);
+
   const prompts = (
     next["oai_settings"] as { prompts: { identifier: string }[] }
   ).prompts;
+
   assert.equal(prompts.at(-1)?.identifier, "nix-pt-br-language");
 });
 
@@ -159,11 +167,13 @@ test("refuses invalid JSON and leaves the target unchanged", () => {
     writeFileSync(defaultFile, JSON.stringify(defaults));
     writeFileSync(overlayFile, JSON.stringify(overlay));
     writeFileSync(target, "{broken json");
+
     const result = spawnSync(
       process.execPath,
       [script, target, defaultFile, overlayFile],
       { encoding: "utf8" },
     );
+
     assert.notEqual(result.status, 0);
     assert.equal(readFileSync(target, "utf8"), "{broken json");
   });
@@ -176,11 +186,13 @@ test("creates a 0600 settings file under a 0700 directory", () => {
     const overlayFile = path.join(work, "overlay.json");
     writeFileSync(defaultFile, JSON.stringify(defaults));
     writeFileSync(overlayFile, JSON.stringify(overlay));
+
     const result = spawnSync(
       process.execPath,
       [script, target, defaultFile, overlayFile],
       { encoding: "utf8" },
     );
+
     assert.equal(result.status, 0);
     assert.equal(statSync(path.dirname(target)).mode & 0o777, 0o700);
     assert.equal(statSync(target).mode & 0o777, 0o600);

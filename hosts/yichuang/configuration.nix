@@ -25,7 +25,7 @@ in
 
   nixpkgs.config = {
     cudaSupport = false;
-    rocmSupport = true;
+    rocmSupport = false;
   };
 
   home-manager = mkHome {

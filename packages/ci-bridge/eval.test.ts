@@ -96,6 +96,7 @@ test("selectUncachedMatrix requires drvPath AND every output to be locally valid
       out: storePath("a", "full"),
     },
   };
+
   const jobMissingOutput: EvalJobEntry = {
     attr: "job-missing-out",
     cacheStatus: "cached",
@@ -105,6 +106,7 @@ test("selectUncachedMatrix requires drvPath AND every output to be locally valid
       out: storePath("c", "miss"),
     },
   };
+
   const jobMissingDrv: EvalJobEntry = {
     attr: "job-missing-drv",
     cacheStatus: "local",
@@ -127,6 +129,7 @@ test("selectUncachedMatrix requires drvPath AND every output to be locally valid
     [jobMissingDrv, jobMissingOutput, jobFull],
     valid,
   );
+
   assert.equal(uncachedCount, 2);
   assert.equal(manifestJobs["job-full"]?.cached, true);
   assert.equal(manifestJobs["job-missing-out"]?.cached, false);
@@ -214,9 +217,11 @@ const assertMatrixInvariants = (
   result: ReturnType<typeof selectUncachedMatrix>,
 ): void => {
   const { manifestJobs, matrix, uncachedCount } = result;
+
   const cachedCount = Object.values(manifestJobs).filter(
     (entry) => entry.cached,
   ).length;
+
   assert.equal(cachedCount + uncachedCount, jobs.length);
   assert.ok(matrix.length <= uncachedCount);
 
@@ -225,9 +230,11 @@ const assertMatrixInvariants = (
       .filter(([, entry]) => !entry.cached)
       .map(([name]) => name),
   );
+
   const flattened = matrix.flatMap((item) =>
     item.after === undefined ? [item.job] : [item.job, item.after.job],
   );
+
   assert.equal(flattened.length, uncachedCount);
   assert.equal(new Set(flattened).size, uncachedCount);
   assert.deepEqual(new Set(flattened), expectedUncached);
@@ -266,10 +273,12 @@ const assertMatrixInvariants = (
   // Replay idempotence: once every scheduled job and companion becomes valid,
   // re-evaluating produces an empty matrix.
   const jobsByName = new Map(jobs.map((job) => [job.attr, job]));
+
   const builtPaths = flattened.flatMap((name) => {
     const job = jobsByName.get(name);
     return job === undefined ? [] : jobPaths(job);
   });
+
   const replay = selectUncachedMatrix(jobs, new Set([...valid, ...builtPaths]));
   assert.equal(replay.uncachedCount, 0);
   assert.deepEqual(replay.matrix, []);
@@ -277,6 +286,7 @@ const assertMatrixInvariants = (
 
 test("property: selectUncachedMatrix is order-invariant and preserves pairing, count, and replay invariants", () => {
   const random = mulberry32(0x20_26_12_26);
+
   const attributes = [
     "job-00",
     "job-01",
@@ -296,7 +306,9 @@ test("property: selectUncachedMatrix is order-invariant and preserves pairing, c
     "nixos-",
     "deploy-",
   ];
+
   const alphabet = "0123456789abcdefg";
+
   const jobs = attributes.map((attribute, index) =>
     makeJob(attribute, alphabet[index] ?? "z"),
   );
@@ -307,6 +319,7 @@ test("property: selectUncachedMatrix is order-invariant and preserves pairing, c
         .filter((job) => shouldCacheForTrial(job, trial, random))
         .flatMap((job) => jobPaths(job)),
     );
+
     const baseline = selectUncachedMatrix(jobs, valid);
     assertMatrixInvariants(jobs, valid, baseline);
     assert.deepEqual(

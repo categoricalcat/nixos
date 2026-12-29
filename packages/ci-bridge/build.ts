@@ -19,6 +19,7 @@ import {
   withSlotLock,
   writeFileAtomic,
 } from "./common.ts";
+import { fromThrowable } from "./outcome.ts";
 
 export interface BuildOptions {
   drvPath?: string;
@@ -68,6 +69,7 @@ export const parseProbeTargets = (raw: string | undefined): ProbeTarget[] => {
   if (raw === undefined || raw.trim() === "") return [];
 
   const targets: ProbeTarget[] = [];
+
   const entries = raw
     .split(",")
     .map((part) => part.trim())
@@ -110,6 +112,7 @@ export const isRemoteTransportFailure = (stderr: string): boolean => {
   const isDerivationFailure =
     /builder for '\/nix\/store\/[^']+\.drv' failed/i.test(stderr) ||
     /Reason: builder failed with exit code/i.test(stderr);
+
   return (
     !isDerivationFailure &&
     TRANSPORT_FAILURE_PATTERNS.some((pattern) => pattern.test(stderr))
@@ -158,6 +161,7 @@ export const isSshBannerReachable = (
   new Promise((resolve) => {
     let isSettled = false;
     let received = "";
+
     const socket = net.createConnection({
       host: target.host,
       port: target.port,
@@ -194,23 +198,26 @@ export const isSshBannerReachable = (
 const readProbeCache = (cachePath: string): null | ProbeCacheRecord => {
   if (!existsSync(cachePath)) return null;
 
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(cachePath, "utf8"));
+  // Ignore unreadable or corrupt cache and re-probe.
+  const loaded = fromThrowable((): unknown =>
+    JSON.parse(readFileSync(cachePath, "utf8")),
+  );
 
-    if (
-      isRecord(parsed) &&
-      typeof parsed["checkedAt"] === "number" &&
-      typeof parsed["online"] === "boolean" &&
-      typeof parsed["targetsKey"] === "string"
-    ) {
-      return {
-        checkedAt: parsed["checkedAt"],
-        online: parsed["online"],
-        targetsKey: parsed["targetsKey"],
-      };
-    }
-  } catch {
-    // Ignore corrupt cache and re-probe.
+  if (!loaded.ok) return null;
+
+  const parsed = loaded.value;
+
+  if (
+    isRecord(parsed) &&
+    typeof parsed["checkedAt"] === "number" &&
+    typeof parsed["online"] === "boolean" &&
+    typeof parsed["targetsKey"] === "string"
+  ) {
+    return {
+      checkedAt: parsed["checkedAt"],
+      online: parsed["online"],
+      targetsKey: parsed["targetsKey"],
+    };
   }
 
   return null;
@@ -228,6 +235,7 @@ export const isAnyRemoteBuilderOnline = async (
   const targetsKey = targets
     .map((target) => `${target.host}:${target.port}`)
     .join(",");
+
   const cachePath = path.join(locksDirectory, "remote-probe-cache.json");
   const lockPath = path.join(locksDirectory, "remote-probe.lock");
 
@@ -271,6 +279,7 @@ const runNixBuildStreaming = (
     const child = spawnCommand("nix", arguments_, {
       stdio: ["ignore", "pipe", "pipe"],
     });
+
     let stderrTail = "";
 
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -308,6 +317,7 @@ const printFailedDerivationLogs = async (
         ["--extra-experimental-features", "nix-command", "log", drv],
         { stdio: ["ignore", "pipe", "ignore"] },
       );
+
       let isHeaderPrinted = false;
 
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -356,6 +366,7 @@ export const runBuild = async (
   const runKey = assertRunKey(options.runKey);
   const runDirectory = path.join(options.runsDirectory, runKey);
   const manifest = loadManifest(path.join(runDirectory, "manifest.json"));
+
   const { drvPath, outputs } = resolveBuildSpec(
     manifest,
     runKey,
@@ -368,6 +379,7 @@ export const runBuild = async (
   const jobToken = safeJobToken(options.job);
   const outLink = path.join(runGcRootsDirectory, `out-${jobToken}`);
   const installable = `${drvPath}^*`;
+
   const baseArguments = [
     "--extra-experimental-features",
     "nix-command flakes",
@@ -376,6 +388,7 @@ export const runBuild = async (
     "--out-link",
     outLink,
   ];
+
   const localBuildArguments = [
     ...baseArguments,
     "--option",
@@ -389,6 +402,7 @@ export const runBuild = async (
   ];
 
   const startedAt = Date.now();
+
   const isRemoteOnline = await isAnyRemoteBuilderOnline(
     options.remoteProbes,
     options.locksDirectory,
@@ -403,16 +417,19 @@ export const runBuild = async (
 
   if (isRemoteOnline) {
     mode = "remote";
+
     const remoteResult = await runNixBuildStreaming([
       ...baseArguments,
       "--",
       installable,
     ]);
+
     exitCode = remoteResult.exitCode;
     stderrTail = remoteResult.stderrTail;
 
     if (exitCode !== 0) {
       const isTransport = isRemoteTransportFailure(stderrTail);
+
       const isStillOnline = isTransport
         ? false
         : await isAnyRemoteBuilderOnline(
@@ -428,22 +445,26 @@ export const runBuild = async (
           `ci-bridge build: remote builder drop detected for ${options.job}; retrying once locally`,
         );
         mode = "remote-fallback-local";
+
         const fallbackResult = await withSlotLock(
           options.locksDirectory,
           options.localSlots,
           () => runNixBuildStreaming(localBuildArguments),
         );
+
         exitCode = fallbackResult.exitCode;
         stderrTail = fallbackResult.stderrTail;
       }
     }
   } else {
     mode = "local";
+
     const localResult = await withSlotLock(
       options.locksDirectory,
       options.localSlots,
       () => runNixBuildStreaming(localBuildArguments),
     );
+
     exitCode = localResult.exitCode;
     stderrTail = localResult.stderrTail;
   }
@@ -462,6 +483,7 @@ export const runBuild = async (
     outputs,
     status: exitCode === 0 ? "ok" : "failed",
   };
+
   const resultPath = path.join(runDirectory, "results", `${jobToken}.json`);
   writeFileAtomic(resultPath, `${JSON.stringify(record, null, 2)}\n`, 0o644);
 

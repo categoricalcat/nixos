@@ -6,9 +6,27 @@
 // forwards only query/language/page with categories pinned by env, so it
 // cannot serve per-request filters; nothing here calls that path.
 
+import { randomInt } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
+import {
+  attemptSignal,
+  httpError,
+  readBody,
+  scheduled,
+  work,
+} from "./execution.ts";
 import { optionalInt } from "./firecrawl-api.ts";
 import { isRecord } from "./guards.ts";
+import { evidence, preferences } from "./mime.ts";
+import {
+  flatMap,
+  fromPromise,
+  fromThrowable,
+  parseJson,
+  withCleanup,
+} from "./outcome.ts";
 import {
   encodeSearchQuery,
   MAX_TIMEOUT_LIMIT,
@@ -44,58 +62,66 @@ const listingState: {
   inFlight: null,
 };
 
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const fetchConfigResponse = async (
+const fetchInstanceConfig = async (
   maxAttempts: number,
-): Promise<null | Response> => {
+): Promise<null | SearxngListing> => {
+  if (SEARXNG === "") return null;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await fetch(`${SEARXNG}/config`, {
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch {
-      if (attempt < maxAttempts) await sleep(CONFIG_RETRY_DELAY_MS);
+    const result = await fromPromise(
+      scheduled("config", "", async () => {
+        const response = await fetch(`${SEARXNG}/config`, {
+          redirect: "error",
+          signal: AbortSignal.timeout(5000),
+        });
+
+        if (!response.ok) {
+          await response.body?.cancel();
+          return null;
+        }
+
+        const body = await readBody(response, 2 * 1024 * 1024);
+
+        const listing = flatMap(parseJson(body), (json) =>
+          fromThrowable(() => parseSearxngConfig(json)),
+        );
+
+        return listing.ok ? listing.value : null;
+      }),
+    );
+
+    if (result.ok) return result.value;
+
+    // Only retry a cold fetch connection failure. Coordinator failures,
+    // oversized bodies and malformed replies must not re-enter the queue.
+    if (attempt === maxAttempts || !(result.error instanceof TypeError)) {
+      return null;
     }
+
+    await sleep(CONFIG_RETRY_DELAY_MS);
   }
 
   return null;
 };
 
-const fetchInstanceConfig = async (
-  maxAttempts: number,
-): Promise<null | SearxngListing> => {
-  if (SEARXNG === "") return null;
-  const response = await fetchConfigResponse(maxAttempts);
-  if (response === null || !response.ok) return null;
+const refreshListing = async (): Promise<null | SearxngListing> =>
+  await withCleanup(
+    async () => {
+      const fresh = await fetchInstanceConfig(
+        listingState.cached === null ? CONFIG_CONNECT_ATTEMPTS : 1,
+      );
 
-  try {
-    const json: unknown = await response.json();
-    return parseSearxngConfig(json);
-  } catch {
-    return null;
-  }
-};
+      if (fresh !== null) {
+        listingState.cached = fresh;
+        listingState.fetchedAt = Date.now();
+      }
 
-const refreshListing = async (): Promise<null | SearxngListing> => {
-  try {
-    const fresh = await fetchInstanceConfig(
-      listingState.cached === null ? CONFIG_CONNECT_ATTEMPTS : 1,
-    );
-
-    if (fresh !== null) {
-      listingState.cached = fresh;
-      listingState.fetchedAt = Date.now();
-    }
-
-    return listingState.cached;
-  } finally {
-    listingState.inFlight = null;
-  }
-};
+      return listingState.cached;
+    },
+    () => {
+      listingState.inFlight = null;
+    },
+  );
 
 export const instanceListing = async (): Promise<null | SearxngListing> => {
   if (
@@ -105,13 +131,13 @@ export const instanceListing = async (): Promise<null | SearxngListing> => {
     return listingState.cached;
   }
 
-  listingState.inFlight ??= refreshListing();
+  listingState.inFlight ??= work.exit(refreshListing);
   return await listingState.inFlight;
 };
 
 export const searchDefinition = (listing: null | SearxngListing) => ({
   description:
-    "Search the web via the local SearXNG. Every parameter maps 1:1 " +
+    "Search the web via the local SearXNG. Except mimeTypes, async and maxAge, parameters map 1:1 " +
     "to SearXNG's Search API and keeps its meaning: categories and " +
     "engines are unioned, time_range always applies, language is " +
     "'auto' or e.g. en / pt-BR, pageno >= 1, " +
@@ -156,6 +182,12 @@ export const searchDefinition = (listing: null | SearxngListing) => ({
         maximum: CACHE_MAX_AGE_MS,
         minimum: 0,
         type: "integer",
+      },
+      mimeTypes: {
+        description:
+          "Prefer likely types within engines. 1–32 exact types, type/* or */*. Returns {answer,evidence,omitted}. Hints are unverified. Paging remains upstream.",
+        items: { type: "string" },
+        type: "array",
       },
       pageno: {
         description:
@@ -208,35 +240,45 @@ const engineOf = (item: unknown): string => {
     : "";
 };
 
-const engineBuckets = (results: unknown[]): Map<string, unknown[]> => {
-  const buckets = new Map<string, unknown[]>();
+function engineBuckets(results: unknown[], types?: string[]) {
+  const buckets = new Map<string, { other: unknown[]; preferred: unknown[] }>();
 
   for (const item of results) {
     const engine = engineOf(item);
-    const bucket = buckets.get(engine) ?? [];
+    let bucket = buckets.get(engine);
 
-    if (bucket.length < PER_ENGINE_TOP) bucket.push(item);
+    if (!bucket) {
+      bucket = { other: [], preferred: [] };
+      buckets.set(engine, bucket);
+    }
 
-    buckets.set(engine, bucket);
+    if (bucket.preferred.length === PER_ENGINE_TOP) continue;
+
+    const group =
+      types && evidence(item, types).matches ? bucket.preferred : bucket.other;
+
+    if (group.length < PER_ENGINE_TOP) group.push(item);
   }
 
-  return buckets;
-};
+  return Array.from(buckets.values(), ({ other, preferred }) => [
+    ...preferred,
+    ...other,
+  ]);
+}
 
-const spreadEngineResults = (body: string): string => {
+export const spreadEngineResults = (body: string, types?: string[]): string => {
   // search() validates the envelope with parseSearxEnvelopeBody before this.
   const json: unknown = JSON.parse(body);
   if (!isRecord(json) || !Array.isArray(json["results"])) return body;
 
   const results = json["results"];
-  const buckets = engineBuckets(results);
-
+  const buckets = engineBuckets(results, types);
   const kept: unknown[] = [];
 
-  for (let round = 0; ; round += 1) {
+  for (let round = 0; round < PER_ENGINE_TOP; round += 1) {
     let added = 0;
 
-    for (const bucket of buckets.values()) {
+    for (const bucket of buckets) {
       const item = bucket[round];
 
       if (item === undefined) {
@@ -250,9 +292,18 @@ const spreadEngineResults = (body: string): string => {
     if (added === 0) break;
   }
 
+  if (types) {
+    return JSON.stringify({
+      answer: { ...json, results: kept },
+      evidence: kept.map((item) => evidence(item, types)),
+      omitted: results.length - kept.length,
+    });
+  }
+
   const isUnchanged =
     kept.length === results.length &&
     kept.every((item, index) => item === results[index]);
+
   return isUnchanged ? body : JSON.stringify({ ...json, results: kept });
 };
 
@@ -260,56 +311,118 @@ export async function search(
   arguments_: Record<string, unknown>,
 ): Promise<string> {
   if (SEARXNG === "") throw new Error("search: SEARXNG_URL is not configured");
-  const listing = await instanceListing();
-  const searchParameters = encodeSearchQuery(arguments_, listing);
+  const { mimeTypes, ...upstream } = arguments_;
+  const types = preferences(mimeTypes);
+
   const maxAge =
     optionalInt("search", arguments_, "maxAge", 0, CACHE_MAX_AGE_MS) ??
     DEFAULT_MAX_AGE_MS;
+
+  // A hit is validated against the current fresh listing (if any) and never
+  // waits for a /config refresh, which could queue behind upstream work; when
+  // the listing is expired, skip pre-cache name validation so a miss or
+  // maxAge: 0 can reload live config changes before validating.
+  const freshKnown =
+    listingState.cached !== null &&
+    Date.now() - listingState.fetchedAt < LISTING_TTL_MS
+      ? listingState.cached
+      : null;
+
+  const searchParameters = encodeSearchQuery(upstream, freshKnown);
   // encodeSearchQuery only ever .set()s names, so fromEntries cannot
   // collapse duplicates; canonicalJson's key sort canonicalizes the rest.
-  const key = cacheKey("search", Object.fromEntries(searchParameters));
-  const cached = cacheRead(key, maxAge);
+  const query = Object.fromEntries(searchParameters);
+  const key = cacheKey("search", types ? { query, ranking: 1, types } : query);
+  const entry = await cacheRead(key, maxAge);
+  const cached = entry.hit;
 
-  if (cached !== null) return cached;
+  if (cached !== null) return cached.payload;
 
-  let body = await querySearx(searchParameters);
-  let envelope = parseSearxEnvelopeBody(body);
+  const signal = work.getStore()?.signal;
+  signal?.throwIfAborted();
+  const listing = await instanceListing();
+  signal?.throwIfAborted();
+  // The encoding never depends on the listing; a refreshed one only
+  // re-validates names and engine coverage.
+  if (listing !== freshKnown) encodeSearchQuery(upstream, listing);
 
-  if (shouldRetryEnvelope(envelope)) {
-    // SearXNG round-robins its Tor SOCKS5 pool per request, so a single
-    // retry lands on fresh exit circuits when every engine hit a
-    // transient error.
-    body = await querySearx(searchParameters);
-    // The retried body passes the same shape validation (throws on malformed).
-    envelope = parseSearxEnvelopeBody(body);
-  }
-
-  const payload = spreadEngineResults(body);
+  const { body, envelope } = await queryWithRetry(searchParameters, signal);
+  const payload = spreadEngineResults(body, types);
 
   // An answer with unresponsive engines is partial; it re-queries next
   // time rather than stick.
-  if (envelope.unresponsiveEngines.length === 0)
-    cacheWrite(key, "search", payload);
+  if (envelope.unresponsiveEngines.length === 0) {
+    await cacheWrite(entry, payload);
+  }
 
   return payload;
 }
 
 async function querySearx(searchParameters: URLSearchParams): Promise<string> {
+  return scheduled("search", "", () => searchAttempt(searchParameters));
+}
+
+async function queryWithRetry(
+  searchParameters: URLSearchParams,
+  signal: AbortSignal | undefined,
+) {
+  let isRetried = false;
+  const first = await fromPromise(querySearx(searchParameters));
+  let body: string;
+
+  if (first.ok) {
+    body = first.value;
+  } else {
+    const { error } = first;
+
+    if (
+      !(error instanceof Error) ||
+      !("status" in error) ||
+      ![429, 502, 503, 504].includes(Number(error.status))
+    ) {
+      throw error;
+    }
+
+    const wait = "retryAfterMs" in error ? Number(error.retryAfterMs) : 0;
+    if (wait > 5000) throw error;
+    await sleep(Math.max(wait, 250) + randomInt(250), undefined, { signal });
+    isRetried = true;
+    body = await querySearx(searchParameters);
+  }
+
+  let envelope = parseSearxEnvelopeBody(body);
+
+  if (!isRetried && shouldRetryEnvelope(envelope)) {
+    await sleep(randomInt(100, 300), undefined, { signal });
+    body = await querySearx(searchParameters);
+    // The retried body passes the same shape validation (throws on malformed).
+    envelope = parseSearxEnvelopeBody(body);
+  }
+
+  return { body, envelope };
+}
+
+async function searchAttempt(searchParameters: URLSearchParams) {
   const response = await fetch(`${SEARXNG}/search?${searchParameters}`, {
     // Never follow external-bang redirects (!!g, !!) outside SearXNG / Tor.
     redirect: "manual",
     // SearXNG caps engine waits at max_request_timeout (15s); 20s per attempt
     // bounds a hung fetch while leaving headroom for a single retry.
-    signal: AbortSignal.timeout(20_000),
+    signal: attemptSignal(20_000),
   });
 
   if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
     throw new Error(
       `search: searxng returned redirect HTTP ${response.status} ` +
         "(external bangs are not supported)",
     );
   }
 
-  if (!response.ok) throw new Error(`searxng HTTP ${response.status}`);
-  return await response.text();
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw httpError(response, `searxng HTTP ${response.status}`);
+  }
+
+  return await readBody(response);
 }

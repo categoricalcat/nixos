@@ -62,7 +62,7 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm644 -t $out/lib/ci-bridge \
-      build.ts cache.ts cli.ts common.ts deploy-gate.ts eval.ts package.json publish.ts
+      build.ts cache.ts cli.ts common.ts deploy-gate.ts eval.ts outcome.ts package.json publish.ts
     # Silence node:sqlite ExperimentalWarning so JSON stdout/stderr stays clean.
     makeWrapper ${lib.getExe nodejs_26} $out/bin/ci-bridge \
       --suffix PATH : ${lib.makeBinPath [ util-linux ]} \

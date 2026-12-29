@@ -5,6 +5,7 @@ import {
   stripLeadingSlashes,
   stripTrailingSlashes,
 } from "./guards.ts";
+import { errorMessage, fromAsync, fromPromise } from "./outcome.ts";
 
 export interface Client {
   health(timeoutSec?: number): Promise<string>;
@@ -38,6 +39,7 @@ export class JellyfinClient implements Client {
     const response = await fetch(`${this.base}/health`, {
       signal: AbortSignal.timeout(timeoutSec * 1000),
     });
+
     const raw = await response.text();
     if (!response.ok) throw new Error(`GET /health -> HTTP ${response.status}`);
     return raw.trim();
@@ -50,6 +52,7 @@ export class JellyfinClient implements Client {
   ): Promise<unknown> {
     const { authenticated = true, payload, timeoutSec = 15 } = options;
     const url = `${this.base}/${stripLeadingSlashes(endpoint)}`;
+
     const headers: Record<string, string> = {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -67,6 +70,7 @@ export class JellyfinClient implements Client {
       method,
       signal: AbortSignal.timeout(timeoutSec * 1000),
     });
+
     const raw = await response.text();
 
     if (!response.ok) {
@@ -106,34 +110,38 @@ const pollUntil = async <T>(
   throw new Error(`timed out waiting for ${options.label}: ${lastReason}`);
 };
 
+const probePublicReady = async (
+  client: Client,
+): Promise<PollOutcome<Record<string, unknown>>> => {
+  // SetupServer serves /health as "Degraded" during migrations; only the
+  // live Jellyfin host responds "Healthy".
+  const status = await client.health(5);
+
+  if (status !== "Healthy") {
+    return { done: false, reason: `/health returned ${status}` };
+  }
+
+  const info = await client.req("GET", "System/Info/Public", {
+    authenticated: false,
+    timeoutSec: 5,
+  });
+
+  return isRecord(info)
+    ? { done: true, value: info }
+    : { done: false, reason: "non-object System/Info/Public response" };
+};
+
 export const waitPublicReady = async (
   client: Client,
   deadlineSec = 180,
 ): Promise<Record<string, unknown>> =>
   pollUntil(
     async () => {
-      try {
-        // SetupServer serves /health as "Degraded" during migrations; only the
-        // live Jellyfin host responds "Healthy".
-        const status = await client.health(5);
+      const outcome = await fromPromise(probePublicReady(client));
 
-        if (status !== "Healthy") {
-          return { done: false, reason: `/health returned ${status}` };
-        }
-
-        const info = await client.req("GET", "System/Info/Public", {
-          authenticated: false,
-          timeoutSec: 5,
-        });
-        return isRecord(info)
-          ? { done: true, value: info }
-          : { done: false, reason: "non-object System/Info/Public response" };
-      } catch (error) {
-        return {
-          done: false,
-          reason: error instanceof Error ? error.message : String(error),
-        };
-      }
+      return outcome.ok
+        ? outcome.value
+        : { done: false, reason: errorMessage(outcome.error) };
     },
     {
       deadlineSec,
@@ -152,13 +160,8 @@ export const waitRestartComplete = async (
   const shutdownDeadline = performance.now() + shutdownObserveSec * 1000;
 
   while (performance.now() < shutdownDeadline) {
-    try {
-      const status = await client.health(2);
-      if (status !== "Healthy") break;
-    } catch {
-      break;
-    }
-
+    const status = await fromAsync(() => client.health(2));
+    if (!status.ok || status.value !== "Healthy") break;
     await delay(200);
   }
 
@@ -174,18 +177,18 @@ export const waitAuthenticatedReady = async (
 
   await pollUntil<undefined>(
     async () => {
-      try {
-        await client.req("GET", "System/Configuration", { timeoutSec: 5 });
-        return { done: true, value: undefined };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+      const outcome = await fromAsync(() =>
+        client.req("GET", "System/Configuration", { timeoutSec: 5 }),
+      );
 
-        if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
-          throw error;
-        }
+      if (outcome.ok) return { done: true, value: undefined };
+      const message = errorMessage(outcome.error);
 
-        return { done: false, reason: message };
+      if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
+        throw outcome.error;
       }
+
+      return { done: false, reason: message };
     },
     {
       deadlineSec,

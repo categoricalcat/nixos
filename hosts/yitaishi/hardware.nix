@@ -29,7 +29,16 @@
   };
 
   swapDevices = [
-    { device = "/dev/disk/by-uuid/a33ec516-9670-4fd7-90ce-e94d7b245051"; }
+    {
+      device = "/dev/disk/by-uuid/a33ec516-9670-4fd7-90ce-e94d7b245051";
+      priority = 20;
+    }
+    {
+      # +30 GiB on btrfs (~81.6 GiB total); spill only after the partition fills.
+      device = "/var/lib/swapfile";
+      size = 30720;
+      priority = 10;
+    }
   ];
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";

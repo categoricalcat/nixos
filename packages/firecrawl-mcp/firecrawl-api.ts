@@ -3,7 +3,9 @@
 
 import dns from "node:dns/promises";
 
+import { attemptSignal, httpError, readBody, scheduled } from "./execution.ts";
 import { isNonEmptyString, isRecord } from "./guards.ts";
+import { fromPromise, parseJson } from "./outcome.ts";
 
 const API = (
   process.env["FIRECRAWL_API_URL"] || "http://localhost:24002"
@@ -34,44 +36,24 @@ export async function assertResolves(tool: string, url: string): Promise<void> {
   // IPv6 literals keep their brackets in URL.hostname; lookup wants them bare.
   const host = new URL(url).hostname.replaceAll(/^\[|\]$/g, "");
 
-  try {
-    await dns.lookup(host);
-  } catch (error) {
-    if (isRecord(error) && error["code"] === "ENOTFOUND") {
-      throw new Error(`${tool}: ${host} does not resolve (ENOTFOUND)`, {
-        cause: error,
-      });
-    }
+  const outcome = await fromPromise(dns.lookup(host));
+
+  if (
+    !outcome.ok &&
+    isRecord(outcome.error) &&
+    outcome.error["code"] === "ENOTFOUND"
+  ) {
+    throw new Error(`${tool}: ${host} does not resolve (ENOTFOUND)`, {
+      cause: outcome.error,
+    });
   }
 }
 
 export async function callApi(
   path: string,
-  body: unknown,
+  body: { url: string },
 ): Promise<ApiResponse> {
-  const response = await fetch(`${API}${path}`, {
-    body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    signal: AbortSignal.timeout(API_TIMEOUT_MS + 5000),
-  });
-  let json: ApiResponse = {};
-
-  try {
-    const parsed: unknown = await response.json();
-    if (isRecord(parsed)) json = parsed;
-  } catch {
-    // An empty/invalid body stays {}; property access stays safe below.
-  }
-
-  if (!response.ok || json.success === false) {
-    const error = json.error;
-    throw new Error(
-      isNonEmptyString(error) ? error : `firecrawl HTTP ${response.status}`,
-    );
-  }
-
-  return json;
+  return scheduled("web", body.url, () => post(path, body));
 }
 
 export function optionalBoolean(
@@ -113,6 +95,33 @@ export function optionalInt(
   return value;
 }
 
+async function post(path: string, body: unknown): Promise<ApiResponse> {
+  const response = await fetch(`${API}${path}`, {
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json" },
+    method: "POST",
+    redirect: "manual",
+    signal: attemptSignal(API_TIMEOUT_MS + 5000),
+  });
+
+  const raw = await readBody(response);
+  // An empty/invalid body stays {}; property access stays safe below.
+  const parsed = parseJson(raw);
+
+  const json: ApiResponse =
+    parsed.ok && isRecord(parsed.value) ? parsed.value : {};
+
+  if (!response.ok || json.success === false) {
+    const error = json.error;
+    throw httpError(
+      response,
+      isNonEmptyString(error) ? error : `firecrawl HTTP ${response.status}`,
+    );
+  }
+
+  return json;
+}
+
 const LOCAL_FILE_HINT =
   "local files are read with the file tools, never through Firecrawl";
 
@@ -139,6 +148,10 @@ export function requireUrl(
   }
 
   const parsed = new URL(url);
+
+  if (parsed.username || parsed.password) {
+    throw new Error(`${tool}: URL credentials are not allowed`);
+  }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     const fileHint = parsed.protocol === "file:" ? `; ${LOCAL_FILE_HINT}` : "";

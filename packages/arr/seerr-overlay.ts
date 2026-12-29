@@ -18,6 +18,7 @@ import path from "node:path";
 
 import { loadCredentials } from "./credentials.ts";
 import { isRecord } from "./guards.ts";
+import { fromThrowable } from "./outcome.ts";
 
 export interface OverlayTargets {
   jellyfin?: Record<string, unknown>;
@@ -29,12 +30,10 @@ const statOrMissing = (
   statFunction: (filePath: string) => Stats,
   filePath: string,
 ): null | Stats => {
-  try {
-    return statFunction(filePath);
-  } catch (error) {
-    if (isRecord(error) && error["code"] === "ENOENT") return null;
-    throw error;
-  }
+  const stat = fromThrowable(() => statFunction(filePath));
+  if (stat.ok) return stat.value;
+  if (isRecord(stat.error) && stat.error["code"] === "ENOENT") return null;
+  throw stat.error;
 };
 
 const parseTargets = (raw: string): OverlayTargets => {
@@ -118,44 +117,53 @@ const run = (
     `.settings.json.${randomBytes(6).toString("hex")}`,
   );
 
-  try {
+  const swap = fromThrowable(() => {
     writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, {
       flag: "wx",
       mode: 0o600,
     });
     renameSync(temporary, target);
-  } catch (error) {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // best effort: the temp file was never created or is already gone
-    }
+  });
 
-    throw error;
+  if (swap.ok) {
+    return;
   }
+
+  // best effort: the temp file was never created or is already gone
+  fromThrowable(() => rmSync(temporary, { force: true }));
+  throw swap.error;
 };
 
-if (import.meta.main) {
+const main = (): void => {
   const [target, targetsFile, credentialsDirectory] = process.argv.slice(2);
 
   if (
-    target !== undefined &&
-    targetsFile !== undefined &&
-    credentialsDirectory !== undefined &&
-    process.argv.length === 5
+    target === undefined ||
+    targetsFile === undefined ||
+    credentialsDirectory === undefined ||
+    process.argv.length !== 5
   ) {
-    try {
-      run(target, targetsFile, credentialsDirectory);
-    } catch (error) {
-      console.error(
-        `seerr-settings-overlay: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      process.exitCode = 1;
-    }
-  } else {
     console.error(
       `usage: ${process.argv[1] ?? "seerr-settings-overlay"} <settings.json> <targets.json> <credentials-dir>`,
     );
     process.exitCode = 2;
+    return;
   }
+
+  const outcome = fromThrowable(() =>
+    run(target, targetsFile, credentialsDirectory),
+  );
+
+  if (outcome.ok) {
+    return;
+  }
+
+  console.error(
+    `seerr-settings-overlay: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
+  );
+  process.exitCode = 1;
+};
+
+if (import.meta.main) {
+  main();
 }

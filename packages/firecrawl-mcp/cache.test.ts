@@ -1,25 +1,28 @@
 // Cache behavior across the tool surface: key canonicalization, the
 // age-based serve-vs-revalidate rule (entries themselves never expire),
 // refresh at maxAge: 0, and the never-store rules for degraded answers.
-// Runs against the shared mock transport with a per-file throwaway
-// database, cleared between tests (test-support.ts).
+// Runs against the shared mock transport with a per-file cache
+// scope, cleared between tests (test-support.ts).
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { cacheKey } from "./cache.ts";
 import { isRecord } from "./guards.ts";
+import { withCleanup } from "./outcome.ts";
 import {
   callTool,
   fixtureConfig,
   jsonResponse,
   listTools,
   mockState,
+  mulberry32,
   searxBody,
   SEARXNG,
+  shuffle,
   toolText,
 } from "./test-support.ts";
 
+const { cacheKey, cacheRead, cacheWrite } = await import("./cache.ts");
 const HOUR_MS = 3_600_000;
 
 const markdownResponse = (markdown: string) =>
@@ -27,7 +30,14 @@ const markdownResponse = (markdown: string) =>
 
 test("cache keys canonicalize record order, keep array order, and include the tool", () => {
   assert.equal(
-    cacheKey("scrape", { a: 1, b: [1, 2], c: { d: 2, e: 3 } }),
+    cacheKey(
+      "scrape",
+      Object.fromEntries([
+        ["c", { d: 2, e: 3 }],
+        ["b", [1, 2]],
+        ["a", 1],
+      ]),
+    ),
     cacheKey("scrape", { a: 1, b: [1, 2], c: { d: 2, e: 3 } }),
   );
   assert.notEqual(
@@ -42,36 +52,8 @@ test("cache keys canonicalize record order, keep array order, and include the to
 
 // --- seeded property ---------------------------------------------------------
 
-// Same dependency-free PRNG as searxng-contract.test.ts, kept local: test
-// files share only test-support.ts, and one consumer does not justify
-// moving it there.
-const mulberry32 = (seed: number) => {
-  let state = seed;
-
-  return () => {
-    state = Math.trunc(state + 0x6d_2b_79_f5);
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-};
-
 const SEED = 0x20_26_11_30;
 const CASES = 200;
-
-// Random pick-without-replacement, i.e. a uniform permutation.
-const shuffle = <T>(items: T[], random: () => number): T[] => {
-  const remaining = [...items];
-  const picked: T[] = [];
-
-  while (remaining.length > 0) {
-    const [item] = remaining.splice(Math.floor(random() * remaining.length), 1);
-    if (item !== undefined) picked.push(item);
-  }
-
-  return picked;
-};
 
 // Record-key order reshuffled at every nesting level; arrays pass through
 // untouched (their order is part of cache identity).
@@ -93,6 +75,7 @@ const shuffledRecord = (
 
 test("property: record-key order never changes a cache key; array order always does", () => {
   const random = mulberry32(SEED);
+
   const request = {
     excludeTags: ["nav"],
     formats: ["markdown", "links"],
@@ -149,54 +132,57 @@ test("age decides serve vs revalidate; a huge maxAge pins the entry", async () =
   const start = Date.now();
   mock.timers.enable({ apis: ["Date"], now: start });
 
-  try {
-    let markdown = "# old";
-    mockState.handler = () => markdownResponse(markdown);
+  await withCleanup(
+    async () => {
+      let markdown = "# old";
+      mockState.handler = () => markdownResponse(markdown);
 
-    const arguments_ = { url: "https://example.com/aging" };
-    await callTool("scrape", arguments_);
-    markdown = "# new";
-    mock.timers.tick(2 * HOUR_MS);
+      const arguments_ = { url: "https://example.com/aging" };
+      await callTool("scrape", arguments_);
+      markdown = "# new";
+      mock.timers.tick(2 * HOUR_MS);
 
-    // Younger than the default 24h: served from the store.
-    assert.match(
-      toolText(await callTool("scrape", arguments_)),
-      /^# old\n\n\[cached 2h ago/,
-    );
-    // Older than maxAge 1h: revalidated and replaced.
-    assert.equal(
-      toolText(await callTool("scrape", { ...arguments_, maxAge: HOUR_MS })),
-      "# new",
-    );
+      // Younger than the default 24h: served from the store.
+      assert.match(
+        toolText(await callTool("scrape", arguments_)),
+        /^# old\n\n\[cached 2h ago/,
+      );
+      // Older than maxAge 1h: revalidated and replaced.
+      assert.equal(
+        toolText(await callTool("scrape", { ...arguments_, maxAge: HOUR_MS })),
+        "# new",
+      );
 
-    // Entries never expire: 40 days on, a huge maxAge still serves it.
-    mock.timers.tick(40 * 24 * HOUR_MS);
-    markdown = "# never fetched";
-    assert.match(
-      toolText(
-        await callTool("scrape", {
-          ...arguments_,
-          maxAge: Number.MAX_SAFE_INTEGER,
-        }),
-      ),
-      /^# new\n\n\[cached 40d ago/,
-    );
+      // Entries never expire: 40 days on, a huge maxAge still serves it.
+      mock.timers.tick(40 * 24 * HOUR_MS);
+      markdown = "# never fetched";
+      assert.match(
+        toolText(
+          await callTool("scrape", {
+            ...arguments_,
+            maxAge: Number.MAX_SAFE_INTEGER,
+          }),
+        ),
+        /^# new\n\n\[cached 40d ago/,
+      );
 
-    // Boundary: age === maxAge still serves (the rule is <=). The "# new"
-    // entry was stored at t0+2h; this call happens exactly 40d+1h later.
-    mock.timers.tick(HOUR_MS);
-    assert.match(
-      toolText(
-        await callTool("scrape", {
-          ...arguments_,
-          maxAge: 40 * 24 * HOUR_MS + HOUR_MS,
-        }),
-      ),
-      /^# new\n\n\[cached 40d ago/,
-    );
-  } finally {
-    mock.timers.reset();
-  }
+      // Boundary: age === maxAge still serves (the rule is <=). The "# new"
+      // entry was stored at t0+2h; this call happens exactly 40d+1h later.
+      mock.timers.tick(HOUR_MS);
+      assert.match(
+        toolText(
+          await callTool("scrape", {
+            ...arguments_,
+            maxAge: 40 * 24 * HOUR_MS + HOUR_MS,
+          }),
+        ),
+        /^# new\n\n\[cached 40d ago/,
+      );
+    },
+    () => {
+      mock.timers.reset();
+    },
+  );
 });
 
 test("degraded scrapes are never stored", async () => {
@@ -221,15 +207,13 @@ test("map stores a clean answer, but never one with a warning", async () => {
     links: ["https://a"],
     success: true,
   });
+
   mockState.handler = () => jsonResponse(clean);
   mockState.fetchCount = 0;
 
   const arguments_ = { url: "https://map.example" };
   assert.equal(toolText(await callTool("map", arguments_)), clean);
-  assert.equal(
-    toolText(await callTool("map", arguments_)),
-    `${clean}\n\n[cached 0s ago; pass maxAge: 0 to revalidate]`,
-  );
+  assert.equal(toolText(await callTool("map", arguments_)), clean);
   assert.equal(mockState.fetchCount, 1);
 
   mockState.handler = () =>
@@ -250,6 +234,7 @@ test("search stores a clean envelope, but never one with unresponsive engines", 
   const clean = searxBody({
     results: [{ title: "t", url: "https://x" }],
   });
+
   mockState.handler = (url) =>
     jsonResponse(url === `${SEARXNG}/config` ? fixtureConfig : clean);
   await listTools(); // prime the /config listing
@@ -257,19 +242,38 @@ test("search stores a clean envelope, but never one with unresponsive engines", 
 
   const arguments_ = { query: "cache me" };
   assert.equal(toolText(await callTool("search", arguments_)), clean);
-  assert.equal(
-    toolText(await callTool("search", arguments_)),
-    `${clean}\n\n[cached 0s ago; pass maxAge: 0 to revalidate]`,
-  );
+  assert.equal(toolText(await callTool("search", arguments_)), clean);
   assert.equal(mockState.fetchCount, 1);
 
   const partial = searxBody({
     results: [{ title: "t", url: "https://x" }],
     unresponsive_engines: [["brave", "timeout"]],
   });
+
   mockState.handler = () => jsonResponse(partial);
   const degraded = { query: "partial answer" };
   await callTool("search", degraded);
   await callTool("search", degraded);
   assert.equal(mockState.fetchCount, 3);
+});
+
+test("a stored JSON scrape is served as valid JSON without a cache note", async () => {
+  const arguments_ = { formats: ["html"], url: "https://example.org/doc" };
+  const data = { html: "<p>test</p>" };
+  mockState.handler = () =>
+    jsonResponse(JSON.stringify({ data, success: true }));
+
+  for (let index = 0; index < 2; index++) {
+    const result = await callTool("scrape", arguments_);
+    assert.deepEqual(JSON.parse(toolText(result)), data);
+  }
+});
+
+test("a stale refresh cannot overwrite a later generation", async () => {
+  const first = await cacheRead("race", 0);
+  const next = await cacheRead("race", 0);
+  await cacheWrite(next, "new");
+  await cacheWrite(first, "old");
+  const latest = await cacheRead("race", 60_000);
+  assert.equal(latest.hit?.payload, "new");
 });
