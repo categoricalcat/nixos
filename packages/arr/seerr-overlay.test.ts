@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { withSyncCleanup } from "./outcome.ts";
+import { withSyncCleanup } from "../ts-lib/outcome.ts";
 import { seerrTestTargets } from "./test-support.ts";
 
 const overlayScript = path.join(import.meta.dirname, "seerr-overlay.ts");

@@ -4,10 +4,10 @@
 
 import { writeFileSync } from "node:fs";
 
-import { fail, usage } from "./cli.ts";
-import { isRecord } from "./guards.ts";
-import { readObjectFile, stringifyJson } from "./json.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { readObjectFile } from "./json.ts";
 
 export const PT_BR_PRESET_SUFFIX = " (pt-BR)";
 export const PT_BR_LANG_ID = "nix-pt-br-language";
@@ -99,14 +99,10 @@ if (import.meta.main) {
   const [file] = process.argv.slice(2);
 
   if (file !== undefined && process.argv.length === 3) {
-    const outcome = fromThrowable(() => {
+    await runCli("sillytavern-pt-br-preset", () => {
       const next = injectPtBr(readObjectFile(file, "preset"));
       writeFileSync(1, stringifyJson(next));
     });
-
-    if (!outcome.ok) {
-      fail("sillytavern-pt-br-preset", outcome.error);
-    }
   } else {
     usage(
       `usage: ${process.argv[1] ?? "sillytavern-pt-br-preset"} <preset.json>`,

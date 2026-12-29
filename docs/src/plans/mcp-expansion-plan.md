@@ -1,6 +1,6 @@
 # Firecrawl MCP expansion
 
-Status: Partial. The user reported a passing `nix flake check` and switched `yifuwuqi` after the shared preset move. Live peer mapping and proxy session isolation remain unverified. Keep segment retrieval disabled and bridge requests synchronous.
+Status: Partial. The user reported a passing flake check and switched `yifuwuqi` before the Firecrawl shared-library migration. The migrated worker needs a fresh package check. Live peer mapping and proxy session isolation remain unverified. Keep segment retrieval disabled and bridge requests synchronous.
 
 ## Objective
 
@@ -8,11 +8,13 @@ Expand discovery and extraction through the existing search, scrape and map tool
 
 ## Current state
 
-The installed MCP 1.7.0 TypeScript files on yitaishi matched the checkout byte for byte. Node 26 runs the sources. `default.nix` uses `importNpmLock.buildNodeModules` with `package-lock.json` for fflate, saxes and xmlchars. Its check phase starts a disposable PostgreSQL 18 cluster.
+Before this migration, the installed MCP 1.7.0 TypeScript files on yitaishi matched the checkout byte for byte. Node 26 runs the sources. `default.nix` uses `importNpmLock.buildNodeModules` with `package-lock.json` for fflate, saxes and xmlchars. Its check phase starts a disposable PostgreSQL 18 cluster.
 
-The user-reported flake check covers `package-firecrawl-mcp` through `nix/packages.nix`. Its package check runs `*.test.ts` against a disposable PostgreSQL 18 cluster. The earlier standalone Node run lacked that cluster. Never point these tests at the deployed database.
+The earlier flake check covered `package-firecrawl-mcp` through `nix/packages.nix`. Its package check runs `*.test.ts` against a disposable PostgreSQL 18 cluster. The earlier standalone Node run lacked that cluster. Never point these tests at the deployed database.
 
-The packaged stdio worker accepted 2024-11-05, 2025-03-26 and 2025-06-18 and returned 2025-06-18 for an unknown version. Source inspection shows cancellation by request ID, disconnect on stdin close, a 30-second admission wait and a 180-second flight timeout. These are server limits. The client deadlines, actual bridge lifecycle, live SearXNG configuration and original PDF failure still need observation.
+The new shared builder preserves the PostgreSQL test cluster and parser dependencies. It adds installed JSON-RPC ping and extraction import checks. The local source worker answered ping and passed 13 offline tests. The package check must verify the installed wrapper and database-backed behavior after migration.
+
+The previously packaged stdio worker accepted 2024-11-05, 2025-03-26 and 2025-06-18 and returned 2025-06-18 for an unknown version. Source inspection shows cancellation by request ID, disconnect on stdin close, a 30-second admission wait and a 180-second flight timeout. These are server limits. The client deadlines, actual bridge lifecycle, live SearXNG configuration and original PDF failure still need observation.
 
 A direct `jobs.ts` smoke test with a deferred result gave 50 unique IDs for one execution. Cancelling one left 49 successful results. Late cancellation preserved success. A second process could not poll the ID, and disconnect cleared it. This does not establish isolation between two clients sharing one proxy process.
 

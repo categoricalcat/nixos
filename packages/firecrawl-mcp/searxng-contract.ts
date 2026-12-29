@@ -14,11 +14,8 @@
 // the instance accepts and rejects what the instance would refuse, drop
 // silently, cap silently, or run with no time budget.
 
-import { isNonEmptyString, isRecord } from "./guards.ts";
-import { parseJson } from "./outcome.ts";
-
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+import { isNonEmptyString, isRecord, isStringArray } from "../ts-lib/guards.ts";
+import { parseJson, Result } from "../ts-lib/outcome.ts";
 
 // searx/webutils.py VALID_LANGUAGE_CODE. "auto" is accepted alongside it.
 const LANGUAGE_CODE = /^[a-z]{2,3}(-[a-zA-Z]{2})?$/;
@@ -266,11 +263,11 @@ export function normalizeLanguage(value: unknown): string {
 export function parseSearxEnvelopeBody(body: string): SearxEnvelope {
   const parsed = parseJson(body);
 
-  if (!parsed.ok) {
+  if (Result.isFailure(parsed)) {
     throw new Error("search: malformed searxng response (invalid JSON)");
   }
 
-  const json = parsed.value;
+  const json = parsed.success;
 
   if (!isRecord(json)) {
     throw new Error("search: malformed searxng response (not an object)");

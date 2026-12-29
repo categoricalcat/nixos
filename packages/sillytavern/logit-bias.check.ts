@@ -8,9 +8,9 @@ import process from "node:process";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL, URL } from "node:url";
 
-import { usage } from "./cli.ts";
+import { usage } from "../ts-lib/cli.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import { readObjectFile } from "./json.ts";
-import { withCleanup } from "./outcome.ts";
 
 type Route = { endpoint: string; model: string };
 

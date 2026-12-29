@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
 import { handoff } from "./handoff.ts";
+import { readPolicy } from "./test-support.ts";
 
-const read = (file: string) =>
-  readFileSync(path.join(import.meta.dirname, file), "utf8").trim();
+const read = (file: string) => readPolicy(file).trim();
 
 const research = read("prompts/research.md");
 const repair = read("prompts/auto-maintenance.md");

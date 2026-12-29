@@ -1,11 +1,12 @@
-import { execFile } from "node:child_process";
 import { request } from "node:http";
 
+import { execFileWithStdin } from "../ts-lib/cli.ts";
+import { readStreamBytes } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { parseJson, Result, withCleanup } from "../ts-lib/outcome.ts";
 import { attemptSignal, scheduled } from "./execution.ts";
-import { isRecord } from "./guards.ts";
 import { inputLimit, OUTPUT_LIMIT } from "./limits.ts";
 import { declaredType, isHtml, isStructuredText } from "./mime.ts";
-import { parseJson, withCleanup } from "./outcome.ts";
 
 const socketPath = process.env["FIRECRAWL_RESOURCE_SOCKET"];
 const speechModel = process.env["FIRECRAWL_SPEECH_MODEL"];
@@ -123,7 +124,7 @@ export function selection(value: unknown) {
   );
 }
 
-function parse(body: Buffer, segment: Segment) {
+async function parse(body: Buffer, segment: Segment) {
   const binary = process.env["FIRECRAWL_SANDBOX"];
   const worker = process.env["FIRECRAWL_EXTRACT"];
   const limits = process.env["FIRECRAWL_PRLIMIT"];
@@ -136,36 +137,25 @@ function parse(body: Buffer, segment: Segment) {
     worker,
   });
 
-  return new Promise<Record<string, unknown>>((resolve, reject) => {
-    const child = execFile(
-      binary,
-      arguments_,
-      {
-        killSignal: "SIGKILL",
-        maxBuffer: OUTPUT_LIMIT,
-        signal: attemptSignal(110_000),
-        timeout: 110_000,
-      },
-      (error, stdout) => {
-        if (error) return reject(new Error("parser_failed"));
-        const parsed = parseJson(stdout);
-        if (!parsed.ok) return reject(parsed.error);
+  const timeout = 110_000;
 
-        if (!isRecord(parsed.value)) {
-          return reject(new Error("invalid_parser_result"));
-        }
+  const stdout = await execFileWithStdin(
+    binary,
+    arguments_,
+    body,
+    {
+      killSignal: "SIGKILL",
+      maxBuffer: OUTPUT_LIMIT,
+      signal: attemptSignal(timeout),
+      timeout,
+    },
+    "parser_failed",
+  );
 
-        resolve(parsed.value);
-      },
-    );
-
-    // Kill the child on pipe failure so execFile's callback remains the sole
-    // settlement point and permits are never released while bwrap still runs.
-    child.stdin?.on("error", () => {
-      child.kill("SIGKILL");
-    });
-    child.stdin?.end(body);
-  });
+  const parsed = parseJson(stdout);
+  if (Result.isFailure(parsed)) throw parsed.failure;
+  if (!isRecord(parsed.success)) throw new Error("invalid_parser_result");
+  return parsed.success;
 }
 
 // Only an operator-provisioned policy service may resolve URLs. No direct fallback.
@@ -232,18 +222,8 @@ async function retrieve(url: string, isMedia: boolean) {
         throw new Error("encoded_body");
       }
 
-      const limit = inputLimit(isMedia);
-      const chunks: Buffer[] = [];
-      let size = 0;
-
-      for await (const chunk of response) {
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        size += buffer.length;
-        if (size > limit) throw new Error("input_limit");
-        chunks.push(buffer);
-      }
-
-      return { body: Buffer.concat(chunks), declared, finalUrl };
+      const body = await readStreamBytes(response, inputLimit(isMedia));
+      return { body, declared, finalUrl };
     },
     () => {
       response.destroy();

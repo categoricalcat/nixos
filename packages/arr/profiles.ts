@@ -5,8 +5,8 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-import { isRecord } from "./guards.ts";
-import { asRecords, type Client } from "./servarr.ts";
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { type Client } from "./servarr.ts";
 
 export interface LidarrMetadataProfileTarget {
   name: string;

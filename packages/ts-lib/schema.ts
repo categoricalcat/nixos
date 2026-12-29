@@ -3,7 +3,15 @@
 
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import { readFileSync } from "node:fs";
+
+import { stripTrailingSlashes } from "./strings.ts";
+
+export const WithoutTrailingSlashes = Schema.decode<Schema.String>({
+  decode: SchemaGetter.transform(stripTrailingSlashes),
+  encode: SchemaGetter.passthrough(),
+});
 
 export const NonEmptyString = Schema.NonEmptyString;
 
@@ -14,7 +22,10 @@ export const NonBlankString = Schema.String.check(
 );
 
 export const Port = Schema.Int.check(
-  Schema.isBetween({ maximum: 65_535, minimum: 1 }),
+  Schema.isBetween(
+    { maximum: 65_535, minimum: 1 },
+    { message: "expected TCP port" },
+  ),
 );
 
 export const HttpUrlString = Schema.String.check(

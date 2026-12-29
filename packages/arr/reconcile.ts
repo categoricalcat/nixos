@@ -10,11 +10,12 @@
 
 import { readFileSync } from "node:fs";
 
+import { loadCredentials, mustKey } from "../ts-lib/credentials.ts";
+import { asRecords } from "../ts-lib/guards.ts";
 import { reconcileApp } from "./app.ts";
-import { loadCredentials, mustKey } from "./credentials.ts";
 import { ENABLE_FLAGS, getField, prowlarrHosts } from "./fields.ts";
 import { reconcileProwlarr } from "./prowlarr.ts";
-import { asRecords, type Client, ServarrClient, waitReady } from "./servarr.ts";
+import { type Client, ServarrClient, waitReady } from "./servarr.ts";
 import { parseTargets } from "./targets.ts";
 
 const findStaleApps = async (

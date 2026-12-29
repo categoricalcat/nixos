@@ -10,8 +10,12 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 
-import { readStreamBytes, readTextIfExists, writeFileAtomic } from "./fs.ts";
-import { withWorkdir } from "./test-support.ts";
+import {
+  readStreamBytes,
+  readTextIfExists,
+  withWorkdir,
+  writeFileAtomic,
+} from "./fs.ts";
 
 describe("fs atomic writes, optional reads, and stream byte reader", () => {
   it("writes files atomically with configurable permissions and cleans temp files on failure", () => {

@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { withCleanup, withSyncCleanup } from "../ts-lib/outcome.ts";
 import {
   extractFailedDerivations,
   isAnyRemoteBuilderOnline,
@@ -20,7 +21,6 @@ import {
   safeJobToken,
   withSlotLock,
 } from "./common.ts";
-import { withCleanup, withSyncCleanup } from "./outcome.ts";
 
 const listenLoopback = (server: net.Server): Promise<void> =>
   new Promise((resolve) => {

@@ -5,12 +5,15 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
+import { writeFileAtomic } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 import { ensureGcRoots, queryValidStorePaths } from "./cache.ts";
 import {
   assertRunKey,
-  compareCodeUnit,
+  commandExitCode,
   DEPLOY_JOB_PREFIX,
-  isRecord,
   type ManifestJob,
   NIXOS_JOB_PREFIX,
   normalizeRepository,
@@ -18,7 +21,6 @@ import {
   type RunManifest,
   STORE_PREFIX,
   withFileLock,
-  writeFileAtomic,
 } from "./common.ts";
 
 export interface EvalJobEntry {
@@ -260,7 +262,7 @@ const runCommandCaptureStdout = (
     child.once("error", reject);
     child.once("close", (code, signal) => {
       resolve({
-        exitCode: code ?? (signal === null ? 1 : 128),
+        exitCode: commandExitCode(code, signal),
         stdout: Buffer.concat(chunks).toString("utf8"),
       });
     });
@@ -277,7 +279,7 @@ const runCommandInherit = (
 
     child.once("error", reject);
     child.once("close", (code, signal) => {
-      resolve(code ?? (signal === null ? 1 : 128));
+      resolve(commandExitCode(code, signal));
     });
   });
 
@@ -416,11 +418,7 @@ export const runEval = async (options: EvalOptions): Promise<EvalSummary> => {
     };
 
     const manifestPath = path.join(runDirectory, "manifest.json");
-    writeFileAtomic(
-      manifestPath,
-      `${JSON.stringify(manifest, null, 2)}\n`,
-      0o644,
-    );
+    writeFileAtomic(manifestPath, stringifyJson(manifest));
 
     return {
       cachedCount: jobs.length - uncachedCount,

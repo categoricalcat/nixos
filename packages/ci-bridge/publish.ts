@@ -12,6 +12,11 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import { writeFileAtomic } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { decodeJson } from "../ts-lib/schema.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 import {
   type CacheSyncStats,
   ensureGcRoots,
@@ -22,10 +27,8 @@ import {
 import {
   assertRunKey,
   type BuildResultRecord,
-  type CacheLedger,
-  compareCodeUnit,
+  CacheLedger,
   isHostJob,
-  isRecord,
   type LedgerJobRecord,
   type LedgerJobStatus,
   type LedgerRunRecord,
@@ -36,7 +39,6 @@ import {
   safeJobToken,
   STORE_PREFIX,
   withFileLock,
-  writeFileAtomic,
 } from "./common.ts";
 
 export interface PublishOptions {
@@ -156,58 +158,15 @@ export const collectRetainedRootPaths = (
   return roots;
 };
 
-const VALID_JOB_STATUSES = new Set(["failed", "missing", "ok"]);
-
-const isLedgerJobRecord = (value: unknown): value is LedgerJobRecord => {
-  if (!isRecord(value)) return false;
-
-  const status = value["status"];
-  const drvPath = value["drvPath"];
-  const outputs = value["outputs"];
-
-  return (
-    typeof status === "string" &&
-    VALID_JOB_STATUSES.has(status) &&
-    typeof drvPath === "string" &&
-    isRecord(outputs) &&
-    Object.values(outputs).every((entry) => typeof entry === "string")
-  );
-};
-
-const isLedgerRunRecord = (value: unknown): value is LedgerRunRecord => {
-  if (!isRecord(value)) return false;
-
-  const jobs = value["jobs"];
-
-  return (
-    typeof value["allChecksGreen"] === "boolean" &&
-    typeof value["branch"] === "string" &&
-    typeof value["finishedAt"] === "string" &&
-    typeof value["repository"] === "string" &&
-    typeof value["revision"] === "string" &&
-    typeof value["runId"] === "string" &&
-    isRecord(jobs) &&
-    Object.values(jobs).every((entry) => isLedgerJobRecord(entry))
-  );
-};
-
 export const parseLedger = (
   rawText: string,
   sourceLabel: string,
-): CacheLedger => {
-  const parsed: unknown = JSON.parse(rawText);
-
-  if (
-    !isRecord(parsed) ||
-    parsed["version"] !== 1 ||
-    !Array.isArray(parsed["runs"]) ||
-    parsed["runs"].some((entry) => !isLedgerRunRecord(entry))
-  ) {
-    throw new Error(`invalid cache ledger schema: ${sourceLabel}`);
-  }
-
-  return { runs: parsed["runs"], version: 1 };
-};
+): CacheLedger =>
+  decodeJson(
+    CacheLedger,
+    rawText,
+    `invalid cache ledger schema: ${sourceLabel}`,
+  );
 
 const loadBuildResult = (resultPath: string): BuildResultRecord | null => {
   if (!existsSync(resultPath)) return null;
@@ -403,11 +362,7 @@ export const runPublish = async (
 
     // 3. Atomically replace ledger.json.
     const nextLedger: CacheLedger = { runs: retainedRuns, version: 1 };
-    writeFileAtomic(
-      options.ledgerPath,
-      `${JSON.stringify(nextLedger, null, 2)}\n`,
-      0o644,
-    );
+    writeFileAtomic(options.ledgerPath, stringifyJson(nextLedger));
 
     // 4. Prune expired GC roots and per-run GC roots last.
     const prunedRoots = pruneGcRoots(options.gcRootsDirectory, rootPaths);

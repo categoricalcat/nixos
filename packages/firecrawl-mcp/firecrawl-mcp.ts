@@ -17,10 +17,15 @@
 
 import * as readline from "node:readline";
 
-import { isNonEmptyString, isRecord } from "./guards.ts";
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
+import {
+  errorMessage,
+  fromAsync,
+  parseJson,
+  Result,
+} from "../ts-lib/outcome.ts";
 import { control, disconnect, jobDefinition, submit } from "./jobs.ts";
 import { map, mapDefinition } from "./map.ts";
-import { fromAsync, parseJson } from "./outcome.ts";
 import { scrape, scrapeDefinition } from "./scrape.ts";
 import { instanceListing, search, searchDefinition } from "./search.ts";
 
@@ -163,14 +168,10 @@ const handlers: Record<
       );
     });
 
-    if (outcome.ok) return textResult(outcome.value);
+    if (Result.isSuccess(outcome)) return textResult(outcome.success);
 
     return {
-      ...textResult(
-        outcome.error instanceof Error
-          ? outcome.error.message
-          : String(outcome.error),
-      ),
+      ...textResult(errorMessage(outcome.failure)),
       isError: true,
     };
   },
@@ -205,8 +206,12 @@ const handlers: Record<
 export async function handleLine(line: string): Promise<null | string> {
   if (line.trim() === "") return null;
   const parsedResult = parseJson(line);
-  if (!parsedResult.ok || !isRecord(parsedResult.value)) return null;
-  const parsed = parsedResult.value;
+
+  if (Result.isFailure(parsedResult) || !isRecord(parsedResult.success)) {
+    return null;
+  }
+
+  const parsed = parsedResult.success;
 
   if (
     parsed["method"] === "notifications/cancelled" &&
@@ -263,21 +268,18 @@ export async function respond(
 
   if (requests.get(id) === controller) requests.delete(id);
 
-  if (outcome.ok) {
+  if (Result.isSuccess(outcome)) {
     return {
       id,
       jsonrpc: "2.0",
-      result: outcome.value,
+      result: outcome.success,
     };
   }
 
   return {
     error: {
       code: -32_603,
-      message:
-        outcome.error instanceof Error
-          ? outcome.error.message
-          : String(outcome.error),
+      message: errorMessage(outcome.failure),
     },
     id,
     jsonrpc: "2.0",

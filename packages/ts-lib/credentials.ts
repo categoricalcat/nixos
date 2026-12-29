@@ -48,6 +48,8 @@ const extractKeyValue = (
   throw new Error(`missing ${keyName}= entry in ${filePath}`);
 };
 
+class CredentialReadError extends Error {}
+
 export const readSecretFile = (
   filePath: string,
   options: SecretReadOptions = {},
@@ -62,9 +64,12 @@ export const readSecretFile = (
         : "";
 
     const subject = label === undefined ? filePath : `${label}: ${filePath}`;
-    throw new Error(`missing credential file (${subject})${hint}`, {
-      cause: read.failure,
-    });
+    throw new CredentialReadError(
+      `missing credential file (${subject})${hint}`,
+      {
+        cause: read.failure,
+      },
+    );
   }
 
   return keyName === undefined
@@ -89,7 +94,17 @@ export const loadCredentials = (
   const keys: Record<string, string> = {};
 
   for (const name of names) {
-    keys[name] = readCredential(credentialsDirectory, name);
+    const key = Result.try(() => readCredential(credentialsDirectory, name));
+
+    if (Result.isFailure(key)) {
+      throw new Error(
+        key.failure instanceof CredentialReadError
+          ? `missing credential: ${name}`
+          : `invalid credential for ${name}`,
+      );
+    }
+
+    keys[name] = key.success;
   }
 
   return keys;

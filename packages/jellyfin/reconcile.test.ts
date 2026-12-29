@@ -4,13 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { isRecord } from "../ts-lib/guards.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
+import { decodeJson } from "../ts-lib/schema.ts";
 import {
   type Client,
+  JellyfinClient,
   type RequestOptions,
   waitRestartComplete,
 } from "./client.ts";
-import { isRecord } from "./guards.ts";
-import { withCleanup } from "./outcome.ts";
 import {
   installMissingPlugins,
   reconcileBranding,
@@ -19,7 +21,49 @@ import {
   reconcilePluginConfigs,
   reconcileSystem,
   reconcileUsers,
+  Targets,
 } from "./resources.ts";
+
+test("targets preserve empty library restrictions and reject malformed paths", () => {
+  const targets = {
+    baseUrl: "http://localhost:8096",
+    libraries: [{ name: "Movies", paths: ["/media"] }],
+    users: [{ enabledLibraries: [], name: "viewer" }],
+  };
+
+  assert.deepEqual(decodeJson(Targets, JSON.stringify(targets)), targets);
+  assert.throws(() =>
+    decodeJson(
+      Targets,
+      JSON.stringify({
+        ...targets,
+        libraries: [{ name: "Movies", paths: "/media" }],
+      }),
+    ),
+  );
+});
+
+test("public requests omit the token even after authentication", async (t) => {
+  const headers: (null | string)[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      headers.push(new Headers(init.headers).get("Authorization"));
+      return new Response(null, { status: 204 });
+    },
+  );
+  const client = new JellyfinClient("http://localhost:8096/", "");
+  assert.equal(await client.req("GET", "/System/Configuration"), undefined);
+  client.setToken("fixture");
+  await client.req("GET", "System/Info/Public", { authenticated: false });
+  await client.req("GET", "System/Configuration");
+
+  const identity =
+    'MediaBrowser Client="jellyfin-reconcile", Device="nixos", DeviceId="jellyfin-reconcile", Version="1.0.0"';
+
+  assert.deepEqual(headers, [null, identity, `${identity}, Token="fixture"`]);
+});
 
 interface MockState {
   branding: Record<string, unknown>;

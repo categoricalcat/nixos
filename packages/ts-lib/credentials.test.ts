@@ -10,7 +10,7 @@ import {
   readSecretFile,
   stripSingleLineEnding,
 } from "./credentials.ts";
-import { withWorkdir } from "./test-support.ts";
+import { withWorkdir } from "./fs.ts";
 
 describe("credentials readers and line-ending normalization", () => {
   it("strips at most one trailing LF/CRLF while preserving spaces", () => {

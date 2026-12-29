@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { mulberry32, shuffle } from "../ts-lib/test-support.ts";
 import { evidence, preferences, resource } from "./mime.ts";
-import { mulberry32, shuffle } from "./test-support.ts";
 
 test("preferences are normalized and evidence is never verified from URLs", () => {
   assert.deepEqual(

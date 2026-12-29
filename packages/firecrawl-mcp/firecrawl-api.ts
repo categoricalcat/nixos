@@ -3,9 +3,10 @@
 
 import dns from "node:dns/promises";
 
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
+import { decodeJsonResult, Schema } from "../ts-lib/schema.ts";
 import { attemptSignal, httpError, readBody, scheduled } from "./execution.ts";
-import { isNonEmptyString, isRecord } from "./guards.ts";
-import { fromPromise, parseJson } from "./outcome.ts";
 
 const API = (
   process.env["FIRECRAWL_API_URL"] || "http://localhost:24002"
@@ -19,13 +20,17 @@ export const API_TIMEOUT_MS = 120_000;
 // Shapes read from Firecrawl API responses. Non-object bodies (including JSON
 // `null`) fall back to {} in callApi so error handling always preserves the
 // HTTP status code.
-interface ApiResponse {
-  data?: unknown;
-  error?: unknown;
-  links?: unknown;
-  success?: unknown;
-  warning?: unknown;
-}
+const optionalField = Schema.optionalKey(Schema.Unknown);
+
+const ApiEnvelope = Schema.Struct({
+  data: optionalField,
+  error: optionalField,
+  links: optionalField,
+  success: optionalField,
+  warning: optionalField,
+});
+
+type ApiResponse = typeof ApiEnvelope.Type;
 
 // Firecrawl misreports a host that does not resolve: scrape's SSRF guard
 // calls it a private/internal address, and map answers success with no
@@ -39,12 +44,12 @@ export async function assertResolves(tool: string, url: string): Promise<void> {
   const outcome = await fromPromise(dns.lookup(host));
 
   if (
-    !outcome.ok &&
-    isRecord(outcome.error) &&
-    outcome.error["code"] === "ENOTFOUND"
+    Result.isFailure(outcome) &&
+    isRecord(outcome.failure) &&
+    outcome.failure["code"] === "ENOTFOUND"
   ) {
     throw new Error(`${tool}: ${host} does not resolve (ENOTFOUND)`, {
-      cause: outcome.error,
+      cause: outcome.failure,
     });
   }
 }
@@ -106,16 +111,16 @@ async function post(path: string, body: unknown): Promise<ApiResponse> {
 
   const raw = await readBody(response);
   // An empty/invalid body stays {}; property access stays safe below.
-  const parsed = parseJson(raw);
+  const parsed = decodeJsonResult(ApiEnvelope, raw);
 
-  const json: ApiResponse =
-    parsed.ok && isRecord(parsed.value) ? parsed.value : {};
+  const json: ApiResponse = Result.isSuccess(parsed) ? parsed.success : {};
 
   if (!response.ok || json.success === false) {
     const error = json.error;
     throw httpError(
       response,
       isNonEmptyString(error) ? error : `firecrawl HTTP ${response.status}`,
+      "POST",
     );
   }
 

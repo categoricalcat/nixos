@@ -1,26 +1,22 @@
-// Shared types, pure string/record helpers, atomic file writes, and kernel flock leases.
+// Shared types, manifest and ledger schemas, and kernel flock leases.
 
 import {
   type ChildProcess,
   spawn,
   type SpawnOptions,
 } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  closeSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeSync,
-} from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { fromThrowable, withCleanup, withSyncCleanup } from "./outcome.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
+import {
+  decodeJsonFile,
+  NonEmptyString,
+  Schema,
+  StringRecord,
+} from "../ts-lib/schema.ts";
 
 export type BuildExecutionMode = "local" | "remote" | "remote-fallback-local";
 
@@ -35,62 +31,60 @@ export interface BuildResultRecord {
   status: "failed" | "ok";
 }
 
-export interface CacheLedger {
-  runs: LedgerRunRecord[];
-  version: 1;
-}
+const jobFields = { drvPath: Schema.String, outputs: StringRecord };
 
-export interface LedgerJobRecord {
-  drvPath: string;
-  outputs: Record<string, string>;
-  status: LedgerJobStatus;
-}
+const runFields = {
+  branch: Schema.String,
+  repository: Schema.String,
+  revision: Schema.String,
+};
 
-export type LedgerJobStatus = "failed" | "missing" | "ok";
+const LedgerJob = Schema.Struct({
+  ...jobFields,
+  status: Schema.Literals(["failed", "missing", "ok"]),
+});
 
-export interface LedgerRunRecord {
-  allChecksGreen: boolean;
-  branch: string;
-  finishedAt: string;
-  jobs: Record<string, LedgerJobRecord>;
-  repository: string;
-  revision: string;
-  runId: string;
-}
+const LedgerRun = Schema.Struct({
+  ...runFields,
+  allChecksGreen: Schema.Boolean,
+  finishedAt: Schema.String,
+  jobs: Schema.Record(Schema.String, LedgerJob),
+  runId: Schema.String,
+});
 
-export interface ManifestJob {
-  after?: string;
-  cached: boolean;
-  drvPath: string;
-  outputs: Record<string, string>;
-}
+export const CacheLedger = Schema.Struct({
+  runs: Schema.Array(LedgerRun),
+  version: Schema.Literal(1),
+});
 
-export interface RunManifest {
-  branch: string;
-  evaluatedAt: string;
-  event: string;
-  jobs: Record<string, ManifestJob>;
-  repository: string;
-  revision: string;
-  runKey: string;
-  version: 1;
-}
+export type CacheLedger = typeof CacheLedger.Type;
+export type LedgerJobRecord = typeof LedgerJob.Type;
+export type LedgerJobStatus = LedgerJobRecord["status"];
+export type LedgerRunRecord = typeof LedgerRun.Type;
+
+const Job = Schema.Struct({
+  ...jobFields,
+  after: Schema.optionalKey(NonEmptyString),
+  cached: Schema.Boolean,
+});
+
+const Manifest = Schema.Struct({
+  ...runFields,
+  evaluatedAt: Schema.String,
+  event: Schema.String,
+  jobs: Schema.Record(Schema.String, Job),
+  runKey: Schema.String,
+  version: Schema.Literal(1),
+});
+
+export type ManifestJob = typeof Job.Type;
+export type RunManifest = typeof Manifest.Type;
 
 export const DEPLOY_JOB_PREFIX = "deploy-";
 export const NIXOS_JOB_PREFIX = "nixos-";
 export const REVISION_RE = /^[0-9a-f]{40}$/i;
 export const RUN_KEY_RE = /^[A-Za-z0-9._-]{1,128}$/;
 export const STORE_PREFIX = "/nix/store/";
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-export const compareCodeUnit = (left: string, right: string): number => {
-  if (left < right) return -1;
-  if (left > right) return 1;
-
-  return 0;
-};
 
 export const areRecordsEqual = (
   left: Record<string, string>,
@@ -102,12 +96,6 @@ export const areRecordsEqual = (
     leftKeys.length === rightKeys.length &&
     leftKeys.every((key) => left[key] === right[key])
   );
-};
-
-export const trimTrailingSlash = (url: string): string => {
-  let end = url.length;
-  while (end > 0 && url.codePointAt(end - 1) === 47) end -= 1;
-  return url.slice(0, end);
 };
 
 export const assertHttpUrl = (url: string): URL => {
@@ -131,52 +119,12 @@ export const normalizeRepository = (raw: string): string => {
 export const isHostJob = (job: string): boolean =>
   job.startsWith(NIXOS_JOB_PREFIX) || job.startsWith(DEPLOY_JOB_PREFIX);
 
-const isStringRecord = (value: unknown): value is Record<string, string> =>
-  isRecord(value) &&
-  Object.values(value).every((entry) => typeof entry === "string");
-
-const isManifestJob = (value: unknown): value is ManifestJob =>
-  isRecord(value) &&
-  typeof value["cached"] === "boolean" &&
-  typeof value["drvPath"] === "string" &&
-  isStringRecord(value["outputs"]) &&
-  (value["after"] === undefined ||
-    (typeof value["after"] === "string" && value["after"] !== ""));
-
-const isManifestJobsRecord = (
-  value: unknown,
-): value is Record<string, ManifestJob> =>
-  isRecord(value) &&
-  Object.values(value).every((entry) => isManifestJob(entry));
-
-export const loadManifest = (manifestPath: string): RunManifest => {
-  const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-
-  if (
-    !isRecord(parsed) ||
-    parsed["version"] !== 1 ||
-    typeof parsed["branch"] !== "string" ||
-    typeof parsed["evaluatedAt"] !== "string" ||
-    typeof parsed["event"] !== "string" ||
-    typeof parsed["repository"] !== "string" ||
-    typeof parsed["revision"] !== "string" ||
-    typeof parsed["runKey"] !== "string" ||
-    !isManifestJobsRecord(parsed["jobs"])
-  ) {
-    throw new Error(`invalid run manifest: ${manifestPath}`);
-  }
-
-  return {
-    branch: parsed["branch"],
-    evaluatedAt: parsed["evaluatedAt"],
-    event: parsed["event"],
-    jobs: parsed["jobs"],
-    repository: parsed["repository"],
-    revision: parsed["revision"],
-    runKey: parsed["runKey"],
-    version: 1,
-  };
-};
+export const loadManifest = (manifestPath: string): RunManifest =>
+  decodeJsonFile(
+    Manifest,
+    manifestPath,
+    `invalid run manifest: ${manifestPath}`,
+  );
 
 export const assertRunKey = (runKey: string): string => {
   if (runKey === "." || runKey === ".." || !RUN_KEY_RE.test(runKey)) {
@@ -192,60 +140,10 @@ export const safeJobToken = (job: string): string => {
   return `${prefix}-${hash}`;
 };
 
-// Single-line credential/key files: strip at most one trailing line ending.
-export const readSecretFile = (filePath: string): string => {
-  let secret = readFileSync(filePath, "utf8");
-  if (secret.endsWith("\n")) secret = secret.slice(0, -1);
-  if (secret.endsWith("\r")) secret = secret.slice(0, -1);
-
-  if (secret === "" || secret.includes("\n") || secret.includes("\r")) {
-    throw new Error(`invalid secret file: ${filePath}`);
-  }
-
-  return secret;
-};
-
-export const writeFileAtomic = (
-  filePath: string,
-  contents: string,
-  mode = 0o644,
-): void => {
-  const directory = path.dirname(filePath);
-  mkdirSync(directory, { recursive: true });
-  const suffix = randomBytes(6).toString("hex");
-
-  const temporaryPath = path.join(
-    directory,
-    `.${path.basename(filePath)}.tmp.${suffix}`,
-  );
-
-  const commitOutcome = fromThrowable(() => {
-    const descriptor = openSync(temporaryPath, "wx", mode);
-
-    withSyncCleanup(
-      () => {
-        writeSync(descriptor, contents, undefined, "utf8");
-        fsyncSync(descriptor);
-      },
-      () => {
-        closeSync(descriptor);
-      },
-    );
-
-    chmodSync(temporaryPath, mode);
-    renameSync(temporaryPath, filePath);
-  });
-
-  if (commitOutcome.ok) {
-    return;
-  }
-
-  // Best-effort cleanup of failed temp file.
-  fromThrowable(() => {
-    unlinkSync(temporaryPath);
-  });
-  throw commitOutcome.error;
-};
+export const commandExitCode = (
+  code: null | number,
+  signal: NodeJS.Signals | null,
+): number => code ?? (signal === null ? 1 : 128);
 
 export const spawnCommand = (
   command: string,

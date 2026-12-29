@@ -1,75 +1,23 @@
-{
-  lib,
-  stdenv,
-  callPackage,
-  makeWrapper,
-  nodejs_26,
-  typescript,
-}:
-
+{ lib, callPackage }:
 let
-  nodeModules = callPackage ../../nix/node-types.nix { };
+  mkTsPackage = callPackage ../../nix/mk-ts-package.nix { };
 in
-stdenv.mkDerivation {
+mkTsPackage {
   pname = "digarr-reconcile";
-  version = "0.1.0";
-
-  src = lib.fileset.toSource {
-    root = ../.;
-    fileset = lib.fileset.unions [
-      (lib.fileset.fileFilter (file: file.hasExt "ts") ./.)
-      ./package.json
-      ./tsconfig.json
-      ../ts-lib/tsconfig
-    ];
-  };
-  sourceRoot = "source/digarr";
-
-  strictDeps = true;
-
-  nativeBuildInputs = [
-    makeWrapper
-    nodejs_26
-    typescript
+  srcDir = "digarr";
+  runtimeFiles = [
+    "client.ts"
+    "merge.ts"
+    "package.json"
+    "reconcile.ts"
   ];
-
-  doCheck = true;
-  doInstallCheck = true;
-
-  buildPhase = ''
-    runHook preBuild
-    ln -s ${nodeModules}/node_modules node_modules
-    tsc -p tsconfig.json
-    runHook postBuild
-  '';
-
-  checkPhase = ''
-    runHook preCheck
-    node --test *.test.ts
-    runHook postCheck
-  '';
-
-  installPhase = ''
-    runHook preInstall
-    install -Dm644 -t $out/lib/digarr \
-      client.ts merge.ts package.json reconcile.ts
-    makeWrapper ${lib.getExe nodejs_26} $out/bin/digarr-reconcile \
-      --add-flags "$out/lib/digarr/reconcile.ts"
-    runHook postInstall
-  '';
-
-  installCheckPhase = ''
-    runHook preInstallCheck
-    rc=0
-    "$out/bin/digarr-reconcile" 2>/dev/null || rc=$?
-    [ "$rc" -eq 2 ]
-    runHook postInstallCheck
-  '';
+  binaries = {
+    digarr-reconcile = "reconcile.ts";
+  };
 
   meta = {
     description = "Declarative Digarr REST API reconciler for Lidarr, Jellyfin, slskd, and local AI";
     license = lib.licenses.mit;
-    platforms = lib.platforms.linux;
     mainProgram = "digarr-reconcile";
   };
 }

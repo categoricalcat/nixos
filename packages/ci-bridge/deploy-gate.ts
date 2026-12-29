@@ -10,22 +10,23 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
+import { writeFileAtomic } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 import {
   areRecordsEqual,
   assertHttpUrl,
-  compareCodeUnit,
   DEPLOY_JOB_PREFIX,
   isHostJob,
-  isRecord,
   type LedgerJobRecord,
   type LedgerRunRecord,
   NIXOS_JOB_PREFIX,
   normalizeRepository,
   REVISION_RE,
   STORE_PREFIX,
-  writeFileAtomic,
 } from "./common.ts";
-import { fromPromise } from "./outcome.ts";
 import { parseLedger } from "./publish.ts";
 
 const execFileAsync = promisify(execFile);
@@ -223,9 +224,9 @@ export const verifyCacheClosure = async (
     ),
   );
 
-  if (outcome.ok) return { ok: true, reason: null };
+  if (Result.isSuccess(outcome)) return { ok: true, reason: null };
 
-  const failed = commandFailure(outcome.error);
+  const failed = commandFailure(outcome.failure);
   return {
     ok: false,
     reason:
@@ -610,11 +611,7 @@ export const resolveDeploy = async (
   });
 
   if (options.outputPath !== undefined) {
-    writeFileAtomic(
-      options.outputPath,
-      `${JSON.stringify(result, null, 2)}\n`,
-      0o644,
-    );
+    writeFileAtomic(options.outputPath, stringifyJson(result));
   }
 
   return result;

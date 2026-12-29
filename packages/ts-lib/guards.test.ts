@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
 
-import { fail, runCli, usage } from "./cli.ts";
+import { execFileWithStdin, fail, runCli, usage } from "./cli.ts";
 import {
   asRecords,
   hasErrorCode,
@@ -49,6 +49,26 @@ describe("guards, strings, cli, and test-support helpers", () => {
 
     const sorted = ["b", "A", "a", "Z"].toSorted(compareCodeUnit);
     assert.deepEqual(sorted, ["A", "Z", "a", "b"]);
+  });
+
+  it("pipes input privately and replaces child diagnostics on failure", async () => {
+    const echo =
+      'const fs = require("node:fs"); const data = fs.readFileSync(0);';
+
+    const run = (script: string) =>
+      execFileWithStdin(
+        process.execPath,
+        ["-e", echo + script],
+        Buffer.from("fixture"),
+        { timeout: 5000 },
+        "worker failed",
+      );
+
+    assert.equal(await run("fs.writeFileSync(1, data)"), "fixture");
+    await assert.rejects(
+      run("fs.writeFileSync(2, data); process.exitCode = 1"),
+      { message: "worker failed" },
+    );
   });
 
   it("sets CLI exit codes without leaking into test process exitCode", async () => {

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
-import { fromThrowable } from "./outcome.ts";
+import { fromThrowable, Result } from "../ts-lib/outcome.ts";
+import { mulberry32 } from "../ts-lib/test-support.ts";
 import {
   encodePageno,
   encodeSearchQuery,
@@ -20,7 +21,6 @@ import {
   fixtureConfig,
   fixtureEngines,
   fixtureEngineTable,
-  mulberry32,
   searxBody,
 } from "./test-support.ts";
 
@@ -316,14 +316,14 @@ test("property: accepted pagenos encode as plain digits; out-of-domain ones alwa
     const isInDomain = Number.isSafeInteger(pageno) && pageno >= 1;
     const encoded = fromThrowable(() => encodePageno(pageno));
 
-    if (encoded.ok) {
+    if (Result.isSuccess(encoded)) {
       if (!isInDomain) {
         failures.push(`accepted out-of-domain pageno: ${pageno}`);
       } else if (
-        !/^[1-9]\d*$/.test(encoded.value) ||
-        Number(encoded.value) !== pageno
+        !/^[1-9]\d*$/.test(encoded.success) ||
+        Number(encoded.success) !== pageno
       ) {
-        failures.push(`bad encoding of ${pageno}: ${encoded.value}`);
+        failures.push(`bad encoding of ${pageno}: ${encoded.success}`);
       }
     } else if (isInDomain) {
       failures.push(`rejected in-domain pageno: ${pageno}`);
@@ -337,7 +337,7 @@ const REJECTED = "<rejected>";
 
 const normalizeOrRejected = (value: string) => {
   const normalized = fromThrowable(() => normalizeLanguage(value));
-  return normalized.ok ? normalized.value : REJECTED;
+  return Result.isSuccess(normalized) ? normalized.success : REJECTED;
 };
 
 test("property: language normalization is exactly the separator map; malformed codes are rejected", () => {
@@ -454,14 +454,14 @@ test("property: decoding the wire query through SearXNG's parsers recovers every
       encodeSearchQuery(arguments_, capableListing).toString(),
     );
 
-    if (!encoded.ok) {
+    if (Result.isFailure(encoded)) {
       failures.push(
-        `rejected ${JSON.stringify(arguments_)} (${String(encoded.error)})`,
+        `rejected ${JSON.stringify(arguments_)} (${String(encoded.failure)})`,
       );
       continue;
     }
 
-    const pairs = [...new URLSearchParams(encoded.value)];
+    const pairs = [...new URLSearchParams(encoded.success)];
 
     const decoded = Object.fromEntries(
       pairs.map(([key, raw]) => [key, SEARX_PARSERS[key]?.(raw) ?? raw]),
@@ -555,13 +555,13 @@ test("property: out-of-domain values always throw, naming the parameter", () => 
       encodeSearchQuery({ [parameter]: value, query: "q" }, fixtureListing),
     );
 
-    if (encoded.ok) {
+    if (Result.isSuccess(encoded)) {
       failures.push(
         `accepted out-of-domain ${parameter}: ${JSON.stringify(value)}`,
       );
-    } else if (!String(encoded.error).includes(parameter)) {
+    } else if (!String(encoded.failure).includes(parameter)) {
       failures.push(
-        `rejected ${parameter} for another reason: ${String(encoded.error)}`,
+        `rejected ${parameter} for another reason: ${String(encoded.failure)}`,
       );
     }
   }
@@ -656,16 +656,16 @@ const isGuardRejecting = (guardCase: GuardCase): boolean => {
     encodeSearchQuery(guardArguments(guardCase), guardCase.listing),
   );
 
-  if (encoded.ok) return false;
+  if (Result.isSuccess(encoded)) return false;
 
   if (
-    encoded.error instanceof Error &&
-    GUARD_ERROR.test(encoded.error.message)
+    encoded.failure instanceof Error &&
+    GUARD_ERROR.test(encoded.failure.message)
   ) {
     return true;
   }
 
-  throw encoded.error;
+  throw encoded.failure;
 };
 
 // Reference model, from the specification rather than the implementation:
@@ -746,15 +746,15 @@ test("property: the guard agrees with the reference model and only ever throws i
 
     const outcome = fromThrowable(() => isGuardRejecting(guardCase));
 
-    if (!outcome.ok) {
-      failures.push(`unexpected ${String(outcome.error)}: ${label}`);
+    if (Result.isFailure(outcome)) {
+      failures.push(`unexpected ${String(outcome.failure)}: ${label}`);
       continue;
     }
 
-    if (outcome.value) rejections += 1;
+    if (outcome.success) rejections += 1;
 
-    if (outcome.value !== isModelRejecting(guardCase)) {
-      failures.push(`guard ${String(outcome.value)} vs model: ${label}`);
+    if (outcome.success !== isModelRejecting(guardCase)) {
+      failures.push(`guard ${String(outcome.success)} vs model: ${label}`);
     }
   }
 

@@ -6,20 +6,22 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
+import { writeFileAtomic } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { fromThrowable, Result } from "../ts-lib/outcome.ts";
 import {
   assertRunKey,
   type BuildExecutionMode,
   type BuildResultRecord,
-  isRecord,
+  commandExitCode,
   loadManifest,
   type RunManifest,
   safeJobToken,
   spawnCommand,
   withFileLock,
   withSlotLock,
-  writeFileAtomic,
 } from "./common.ts";
-import { fromThrowable } from "./outcome.ts";
 
 export interface BuildOptions {
   drvPath?: string;
@@ -203,9 +205,9 @@ const readProbeCache = (cachePath: string): null | ProbeCacheRecord => {
     JSON.parse(readFileSync(cachePath, "utf8")),
   );
 
-  if (!loaded.ok) return null;
+  if (Result.isFailure(loaded)) return null;
 
-  const parsed = loaded.value;
+  const parsed = loaded.success;
 
   if (
     isRecord(parsed) &&
@@ -266,7 +268,6 @@ export const isAnyRemoteBuilderOnline = async (
     writeFileAtomic(
       cachePath,
       `${JSON.stringify({ checkedAt: Date.now(), online: isOnline, targetsKey })}\n`,
-      0o644,
     );
     return isOnline;
   });
@@ -298,7 +299,7 @@ const runNixBuildStreaming = (
     child.once("error", reject);
     child.once("close", (code, signal) => {
       resolve({
-        exitCode: code ?? (signal === null ? 1 : 128),
+        exitCode: commandExitCode(code, signal),
         stderrTail,
       });
     });
@@ -485,7 +486,7 @@ export const runBuild = async (
   };
 
   const resultPath = path.join(runDirectory, "results", `${jobToken}.json`);
-  writeFileAtomic(resultPath, `${JSON.stringify(record, null, 2)}\n`, 0o644);
+  writeFileAtomic(resultPath, stringifyJson(record));
 
   return record;
 };

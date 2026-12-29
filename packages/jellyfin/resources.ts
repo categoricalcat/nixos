@@ -2,47 +2,58 @@
 
 import type { Client } from "./client.ts";
 
-import { asRecords, isRecord, readCredential } from "./guards.ts";
+import { readCredential } from "../ts-lib/credentials.ts";
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { computeRecordPatch } from "../ts-lib/json.ts";
 import {
-  computeRecordPatch,
-  diffMediaPaths,
-  isSameGuidSet,
-  normalizeMediaPath,
-} from "./merge.ts";
+  HttpUrlString,
+  NonEmptyString,
+  RecordUnknown,
+  Schema,
+} from "../ts-lib/schema.ts";
+import { diffMediaPaths, isSameGuidSet, normalizeMediaPath } from "./merge.ts";
 
-export interface LibraryTarget {
-  collectionType?: string;
-  name: string;
-  options?: Record<string, unknown>;
-  paths: readonly string[];
-}
+const optionalRecord = Schema.optionalKey(RecordUnknown);
+const optionalString = Schema.optionalKey(Schema.String);
 
-export interface PluginTarget {
-  configuration?: Record<string, unknown>;
-  name: string;
-  repositoryUrl?: string;
-  version?: string;
-}
+const Library = Schema.Struct({
+  collectionType: optionalString,
+  name: NonEmptyString,
+  options: optionalRecord,
+  paths: Schema.Array(Schema.String),
+});
 
-export interface Targets {
-  baseUrl: string;
-  branding?: Record<string, unknown>;
-  encoding?: Record<string, unknown>;
-  libraries?: readonly LibraryTarget[];
-  plugins?: readonly PluginTarget[];
-  pruneLibraries?: boolean;
-  system?: Record<string, unknown>;
-  users?: readonly UserTarget[];
-}
+const Plugin = Schema.Struct({
+  configuration: optionalRecord,
+  name: NonEmptyString,
+  repositoryUrl: optionalString,
+  version: optionalString,
+});
 
-export interface UserTarget {
-  configuration?: Record<string, unknown>;
-  enabledLibraries?: readonly string[];
-  name: string;
-  passwordCredential?: string;
-  passwordKey?: string;
-  policy?: Record<string, unknown>;
-}
+const User = Schema.Struct({
+  configuration: optionalRecord,
+  enabledLibraries: Schema.optionalKey(Schema.Array(Schema.String)),
+  name: NonEmptyString,
+  passwordCredential: optionalString,
+  passwordKey: optionalString,
+  policy: optionalRecord,
+});
+
+export const Targets = Schema.Struct({
+  baseUrl: HttpUrlString,
+  branding: optionalRecord,
+  encoding: optionalRecord,
+  libraries: Schema.optionalKey(Schema.Array(Library)),
+  plugins: Schema.optionalKey(Schema.Array(Plugin)),
+  pruneLibraries: Schema.optionalKey(Schema.Boolean),
+  system: optionalRecord,
+  users: Schema.optionalKey(Schema.Array(User)),
+});
+
+export type LibraryTarget = typeof Library.Type;
+export type PluginTarget = typeof Plugin.Type;
+export type Targets = typeof Targets.Type;
+export type UserTarget = typeof User.Type;
 
 const BRANDING_KEYS = new Set([
   "CustomCss",
@@ -97,7 +108,7 @@ const readBootstrapAdmin = (
     password: readCredential(
       credentialsDirectory,
       admin.passwordCredential,
-      admin.passwordKey,
+      admin.passwordKey === undefined ? {} : { keyName: admin.passwordKey },
     ),
   };
 };
@@ -456,7 +467,7 @@ const ensureUser = async (
   const password = readCredential(
     credentialsDirectory,
     target.passwordCredential,
-    target.passwordKey,
+    target.passwordKey === undefined ? {} : { keyName: target.passwordKey },
   );
 
   const created = await client.req("POST", "Users/New", {

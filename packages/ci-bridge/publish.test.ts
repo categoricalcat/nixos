@@ -13,12 +13,12 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { withCleanup, withSyncCleanup } from "../ts-lib/outcome.ts";
 import {
   type LedgerRunRecord,
   type RunManifest,
   safeJobToken,
 } from "./common.ts";
-import { withCleanup, withSyncCleanup } from "./outcome.ts";
 import {
   areAllChecksGreen,
   collectRetainedRootPaths,
@@ -83,6 +83,28 @@ const shuffle = <T>(items: readonly T[], random: () => number): T[] => {
 
   return picked;
 };
+
+const parseFixture = (value: unknown) =>
+  parseLedger(JSON.stringify(value), "fixture");
+
+test("ledger decoding rejects invalid versions, statuses and output paths", () => {
+  const run = makeRun("develop", "42", "2026-01-01T00:00:00Z", true, "a");
+  const ledger = { runs: [run], version: 1 };
+
+  assert.deepEqual(parseFixture(ledger), ledger);
+  assert.throws(
+    () => parseFixture({ ...ledger, version: 2 }),
+    /invalid cache ledger schema/,
+  );
+
+  for (const patch of [{ status: "pending" }, { outputs: { out: 1 } }]) {
+    const jobs = { contracts: { ...run.jobs["contracts"], ...patch } };
+    assert.throws(
+      () => parseFixture({ ...ledger, runs: [{ ...run, jobs }] }),
+      /invalid cache ledger schema/,
+    );
+  }
+});
 
 test("isPublishAllowed enforces I1: push/workflow_dispatch on allowed branches only", () => {
   assert.equal(isPublishAllowed("push", "develop", ["main", "develop"]), true);

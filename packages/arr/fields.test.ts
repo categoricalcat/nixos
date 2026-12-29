@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 import {
   getField,
   normalizeProwlarrUrl,
@@ -9,7 +10,6 @@ import {
   rootFolderPayload,
   setFields,
   stripMasked,
-  stripTrailingSlashes,
 } from "./fields.ts";
 import { testTargets } from "./test-support.ts";
 

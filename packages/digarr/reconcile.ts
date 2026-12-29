@@ -9,6 +9,8 @@
 
 import { readFileSync } from "node:fs";
 
+import { readCredential } from "../ts-lib/credentials.ts";
+import { isRecord } from "../ts-lib/guards.ts";
 import {
   asTargetRows,
   DigarrHttpClient,
@@ -16,7 +18,6 @@ import {
   JellyfinHttpLookup,
   type JellyfinIdentity,
   type JellyfinLookup,
-  readCredential,
   waitUntil,
 } from "./client.ts";
 import {
@@ -24,7 +25,6 @@ import {
   diffSettings,
   diffTarget,
   type DigarrTargets,
-  isRecord,
   parseTargets,
 } from "./merge.ts";
 

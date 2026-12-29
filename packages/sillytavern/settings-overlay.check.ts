@@ -6,12 +6,13 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { usage } from "./cli.ts";
-import { isRecord } from "./guards.ts";
-import { readObjectFile, stringifyJson } from "./json.ts";
+import { usage } from "../ts-lib/cli.ts";
+import { withWorkdir } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { readObjectFile } from "./json.ts";
 import { PT_BR_LANG_ID, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
 import { stripNixProfile } from "./settings-overlay.ts";
-import { withWorkdir } from "./test-support.ts";
 
 type ConnectionManager = {
   profiles: Record<string, unknown>[];

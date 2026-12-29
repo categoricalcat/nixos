@@ -5,14 +5,17 @@ import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  fchmodSync,
   fsyncSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { hasErrorCode } from "./guards.ts";
@@ -46,12 +49,14 @@ export const writeFileAtomic = (
     `.${path.basename(filePath)}.tmp.${suffix}`,
   );
 
-  const committed = Result.try(() => {
-    const descriptor = openSync(temporaryPath, "wx", mode);
+  // Only clean up a temporary file that this writer created.
+  const descriptor = openSync(temporaryPath, "wx", mode);
 
+  const committed = Result.try(() => {
     withSyncCleanup(
       () => {
-        writeSync(descriptor, contents, undefined, "utf8");
+        writeFileSync(descriptor, contents, "utf8");
+        fchmodSync(descriptor, mode);
         if (fsync) fsyncSync(descriptor);
       },
       () => {
@@ -59,7 +64,6 @@ export const writeFileAtomic = (
       },
     );
 
-    chmodSync(temporaryPath, mode);
     renameSync(temporaryPath, filePath);
   });
 
@@ -107,4 +111,18 @@ export const readStreamBytes = async (
   }
 
   return Buffer.concat(chunks, size);
+};
+
+export const withWorkdir = <T>(
+  prefix: string,
+  run: (directory: string) => T,
+): T => {
+  const directory = mkdtempSync(path.join(tmpdir(), prefix));
+
+  return withSyncCleanup(
+    () => run(directory),
+    () => {
+      rmSync(directory, { force: true, recursive: true });
+    },
+  );
 };

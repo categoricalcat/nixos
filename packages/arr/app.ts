@@ -4,6 +4,8 @@
 
 import type { AppTargets, Targets } from "./targets.ts";
 
+import { asRecords } from "../ts-lib/guards.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 import {
   ENABLE_FLAGS,
   getField,
@@ -13,14 +15,12 @@ import {
   parseUrl,
   rootFolderPayload,
   setFields,
-  stripTrailingSlashes,
 } from "./fields.ts";
 import {
   reconcileMetadataProfiles,
   reconcileQualityProfiles,
 } from "./profiles.ts";
 import {
-  asRecords,
   type Client,
   implementationOf,
   reconcileSingleton,

@@ -3,13 +3,13 @@
 // torrents by inode and flag orphan torrents, suspected copies, and Soulseek
 // leftovers.
 
+import { runCli } from "../ts-lib/cli.ts";
 import { classifyMediaGraph, type MediaAuditReport } from "./media-graph.ts";
 import {
   collectSnapshot,
   formatBytes,
   loadMediaCliConfig,
 } from "./media-io.ts";
-import { fromAsync } from "./outcome.ts";
 
 const printReport = (report: MediaAuditReport): void => {
   console.log(`Total unique bytes: ${formatBytes(report.totalUniqueBytes)}`);
@@ -108,12 +108,5 @@ export const main = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-  const outcome = await fromAsync(main);
-
-  if (!outcome.ok) {
-    console.error(
-      `media-audit: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
-    );
-    process.exitCode = 1;
-  }
+  await runCli("media-audit", main);
 }

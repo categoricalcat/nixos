@@ -5,12 +5,8 @@ import { test } from "node:test";
 
 import type { AuthStatus, DigarrTransport, JellyfinLookup } from "./client.ts";
 
-import {
-  isRecord,
-  MASKED_SECRET,
-  parseTargets,
-  type TargetRow,
-} from "./merge.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { MASKED_SECRET, parseTargets, type TargetRow } from "./merge.ts";
 import { reconcile } from "./reconcile.ts";
 
 const maskConfig = (

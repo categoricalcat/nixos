@@ -5,7 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { withSyncCleanup } from "./outcome.ts";
+import { withSyncCleanup } from "../ts-lib/outcome.ts";
 import { seedApiKey } from "./seed-apikey.ts";
 
 test("seedApiKey handles missing DB, missing table, create, idempotent rerun, and rotation", () => {

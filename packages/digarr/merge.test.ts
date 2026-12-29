@@ -14,7 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { readCredential } from "./client.ts";
+import { readCredential } from "../ts-lib/credentials.ts";
+import { isRecord } from "../ts-lib/guards.ts";
 import {
   type DesiredTarget,
   diffSettings,
@@ -22,7 +23,6 @@ import {
   findJellyfinMusicLibraryId,
   findJellyfinUserId,
   findMatchingTarget,
-  isRecord,
   MASKED_SECRET,
   parseTargets,
   type TargetRow,
@@ -76,18 +76,18 @@ test("parseTargets normalizes trailing slashes and fails closed on invalid input
   assert.equal(parsed.jellyfin?.url, "http://127.0.0.1:24096");
   assert.equal(parsed.slskd?.url, "http://127.0.0.1:24530");
 
-  assert.throws(() => parseTargets(null), /expected object/);
+  assert.throws(() => parseTargets(null), /invalid digarr reconcile targets/);
   assert.throws(
     () => parseTargets({ ...sampleTargets, baseUrl: "" }),
-    /targets\.baseUrl/,
+    /baseUrl/,
   );
   assert.throws(
     () => parseTargets({ ...sampleTargets, lidarr: { url: "http://x" } }),
-    /lidarr\.apiKeyCredential/,
+    /lidarr.*apiKeyCredential/s,
   );
   assert.throws(
     () => parseTargets({ ...sampleTargets, ai: "bad" }),
-    /invalid ai/,
+    /\["ai"\]/,
   );
 });
 
@@ -106,10 +106,13 @@ test("readCredential strips one trailing newline pair and rejects empty or multi
   assert.equal(readCredential(directory, "plain"), "secret-key");
   assert.equal(readCredential(directory, "lf"), "secret-key");
   assert.equal(readCredential(directory, "crlf"), "secret-key");
-  assert.throws(() => readCredential(directory, "empty"), /invalid credential/);
+  assert.throws(
+    () => readCredential(directory, "empty"),
+    /invalid single-line credential/,
+  );
   assert.throws(
     () => readCredential(directory, "multiline"),
-    /invalid credential/,
+    /invalid single-line credential/,
   );
 });
 

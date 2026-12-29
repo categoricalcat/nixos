@@ -2,8 +2,14 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { fromAsync, fromPromise, withCleanup } from "./outcome.ts";
-import { transaction } from "./postgres.ts";
+import { readStreamBytes } from "../ts-lib/fs.ts";
+import {
+  combineTimeoutSignal,
+  HttpError,
+  parseRetryAfterMs,
+} from "../ts-lib/http.ts";
+import { fromAsync, fromPromise, Result } from "../ts-lib/outcome.ts";
+import { locks, transaction } from "./postgres.ts";
 
 export const work = new AsyncLocalStorage<{
   running: () => void;
@@ -11,9 +17,7 @@ export const work = new AsyncLocalStorage<{
 }>();
 
 export function attemptSignal(ms: number) {
-  const signal = work.getStore()?.signal;
-  const timeout = AbortSignal.timeout(ms);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+  return combineTimeoutSignal(ms, work.getStore()?.signal);
 }
 
 function limit(name: string, fallback: number) {
@@ -43,52 +47,30 @@ const interval = limit("INTERVAL_MS", 100);
 const now = () => Number(process.hrtime.bigint() / 1_000_000n);
 
 const lock = `
-  SELECT pg_advisory_xact_lock(471102);
+  ${locks.permits}
   DELETE FROM permits WHERE expires <= clock_timestamp();
 `;
 
-export function httpError(response: Response, message: string) {
-  return Object.assign(new Error(message), {
-    retryAfterMs: retryAfter(response.headers.get("retry-after")),
-    status: response.status,
-  });
+export function httpError(response: Response, message: string, method = "GET") {
+  return new HttpError(
+    method,
+    response.url,
+    response.status,
+    message,
+    parseRetryAfterMs(response.headers.get("retry-after")),
+  );
 }
 
 export async function readBody(response: Response, limit = 16 * 1024 * 1024) {
   if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
 
-  return await withCleanup(
-    async () => {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return Buffer.concat(chunks).toString();
-        bytes += value.byteLength;
-
-        if (bytes > limit) {
-          await reader.cancel();
-          throw new RangeError("upstream_body_limit");
-        }
-
-        chunks.push(value);
-      }
-    },
-    () => {
-      reader.releaseLock();
-    },
+  const bytes = await readStreamBytes(
+    response.body,
+    limit,
+    "upstream_body_limit",
   );
-}
 
-export function retryAfter(value: null | string, time = Date.now()) {
-  if (!value) return 0;
-
-  const ms = /^\d+$/.test(value)
-    ? Number(value) * 1000
-    : Date.parse(value) - time;
-
-  return Number.isNaN(ms) ? 0 : Math.max(0, ms);
+  return bytes.toString();
 }
 
 export async function scheduled<T>(
@@ -118,14 +100,14 @@ export async function scheduled<T>(
     ),
   );
 
-  if (!inserted.ok) {
+  if (Result.isFailure(inserted)) {
     // If psql committed before abort/timeout, clean up so an orphaned lowest
     // ticket cannot head-of-line block the backend for its 30s lease.
     await fromPromise(transaction(`DELETE FROM permits WHERE id='${id}';`));
-    throw inserted.error;
+    throw inserted.failure;
   }
 
-  if (inserted.value !== "1") throw new Error("queue_full: retry after 1s");
+  if (inserted.success !== "1") throw new Error("queue_full: retry after 1s");
   let started = 0;
   let outcome = "success";
 
@@ -135,10 +117,10 @@ export async function scheduled<T>(
     return await action();
   });
 
-  if (!result.ok) {
+  if (Result.isFailure(result)) {
     outcome = signal?.aborted ? "aborted" : "failed";
 
-    if (await coolDown(backend, result.error)) outcome = "limited";
+    if (await coolDown(backend, result.failure)) outcome = "limited";
   }
 
   if (process.env["FIRECRAWL_METRICS"] === "1") {
@@ -159,13 +141,13 @@ export async function scheduled<T>(
     transaction(`DELETE FROM permits WHERE id='${id}';`),
   );
 
-  if (!released.ok) {
+  if (Result.isFailure(released)) {
     console.error("PostgreSQL permit release failed");
   }
 
-  if (!result.ok) throw result.error;
+  if (Result.isFailure(result)) throw result.failure;
 
-  return result.value;
+  return result.success;
 }
 
 async function acquire(
@@ -197,16 +179,9 @@ async function acquire(
 }
 
 async function coolDown(backend: Backend, error: unknown) {
-  if (
-    !(error instanceof Error) ||
-    !("retryAfterMs" in error) ||
-    !("status" in error)
-  ) {
-    return false;
-  }
-
+  if (!(error instanceof HttpError)) return false;
   if (error.status !== 429 && error.status !== 503) return false;
-  const retryMs = Number(error.retryAfterMs);
+  const retryMs = error.retryAfterMs;
 
   const ms = Math.min(
     86_400_000,
@@ -218,7 +193,7 @@ async function coolDown(backend: Backend, error: unknown) {
       clock_timestamp()+interval '${ms} milliseconds') WHERE backend='${backend}';`),
   );
 
-  return updated.ok;
+  return Result.isSuccess(updated);
 }
 
 async function waitForPermit(id: string, backend: Backend, deadline: number) {

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import { fromPromise, Result, withCleanup } from "../ts-lib/outcome.ts";
 import { cacheKey } from "./cache.ts";
 import { work } from "./execution.ts";
-import { fromPromise, withCleanup } from "./outcome.ts";
 
 interface Flight {
   controller: AbortController;
@@ -202,18 +202,18 @@ function launch(key: string, run: () => Promise<string>): Flight {
 async function retain(job: Job, pending: Promise<string>) {
   const outcome = await fromPromise(pending);
 
-  if (outcome.ok) {
-    if (Buffer.byteLength(outcome.value) > 1_048_576) {
+  if (Result.isSuccess(outcome)) {
+    if (Buffer.byteLength(outcome.success) > 1_048_576) {
       finish(job, "failed", "result_too_large");
     } else {
-      finish(job, "succeeded", outcome.value);
+      finish(job, "succeeded", outcome.success);
     }
   } else {
     finish(
       job,
       "failed",
-      outcome.error instanceof Error
-        ? outcome.error.message.slice(0, 4096)
+      outcome.failure instanceof Error
+        ? outcome.failure.message.slice(0, 4096)
         : "failed",
     );
   }

@@ -3,6 +3,8 @@
 // every whitespace-separated query token must appear in a link's
 // percent-decoded URL or title/description.
 
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
+import { fromThrowable, Result } from "../ts-lib/outcome.ts";
 import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
 import {
   assertResolves,
@@ -11,8 +13,6 @@ import {
   optionalInt,
   requireUrl,
 } from "./firecrawl-api.ts";
-import { isNonEmptyString, isRecord } from "./guards.ts";
-import { fromThrowable, map as mapResult } from "./outcome.ts";
 
 const MAP_LIMIT_MAX = 100_000;
 // Sitemaps move slowest of the three tools; 24h.
@@ -164,12 +164,12 @@ const haystack = (link: unknown): string => {
       .join(" ");
   }
 
-  const decoded = mapResult(
+  const decoded = Result.map(
     fromThrowable(() => decodeURIComponent(raw)),
     (value) => value.toLowerCase(),
   );
 
-  return decoded.ok ? decoded.value : raw.toLowerCase();
+  return Result.isSuccess(decoded) ? decoded.success : raw.toLowerCase();
 };
 
 // Case-insensitive AND match over the query tokens, against the

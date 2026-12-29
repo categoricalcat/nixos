@@ -1,6 +1,7 @@
 // The `scrape` tool: one URL through the self-hosted Firecrawl API, exposing
 // only the options this deployment serves.
 
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
 import { extract, selection } from "./binary.ts";
 import {
   CACHE_MAX_AGE_MS,
@@ -18,7 +19,6 @@ import {
   optionalInt,
   requireUrl,
 } from "./firecrawl-api.ts";
-import { isNonEmptyString, isRecord } from "./guards.ts";
 import { resource } from "./mime.ts";
 
 // Formats this deployment serves, in schema-enum order. `summary` needs an

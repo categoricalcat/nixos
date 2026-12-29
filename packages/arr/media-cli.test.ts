@@ -20,7 +20,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
-import { fromPromise } from "./outcome.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
+import { parseMediaCliConfig } from "./media-io.ts";
 
 const execFileAsync = promisify(execFile);
 const auditScript = path.join(import.meta.dirname, "media-audit.ts");
@@ -86,15 +87,15 @@ const runCli = async (
     execFileAsync(process.execPath, [script, ...arguments_]),
   );
 
-  if (outcome.ok) {
+  if (Result.isSuccess(outcome)) {
     return {
       code: 0,
-      stderr: outcome.value.stderr,
-      stdout: outcome.value.stdout,
+      stderr: outcome.success.stderr,
+      stdout: outcome.success.stdout,
     };
   }
 
-  const record = outcome.error as {
+  const record = outcome.failure as {
     code?: number;
     stderr?: string;
     stdout?: string;
@@ -106,6 +107,47 @@ const runCli = async (
     stdout: record.stdout ?? "",
   };
 };
+
+test("media config normalizes paths and rejects incomplete or unknown endpoints", () => {
+  const app = {
+    apiKeyFile: "/fixture/key",
+    apiVersion: "v3",
+    itemEndpoint: "movie",
+    rootFolder: "/media/./movies/",
+    url: "https://movies.invalid///",
+  };
+
+  const raw = {
+    apps: { radarr: app },
+    downloadsCompleteDir: "/downloads/done/",
+    downloadsSoulseekDir: "/downloads/music/",
+    libraries: [{ name: "movies", path: app.rootFolder }],
+    mediaDir: "/media/",
+    qbittorrentUrl: "https://queue.invalid/",
+  };
+
+  const parsed = parseMediaCliConfig(raw);
+  assert.equal(parsed.apps["radarr"]?.url, "https://movies.invalid");
+  assert.equal(parsed.apps["radarr"]?.rootFolder, "/media/movies");
+  assert.equal(parsed.libraries[0]?.path, "/media/movies");
+  assert.equal(parsed.qbittorrentUrl, "https://queue.invalid");
+  assert.throws(
+    () => parseMediaCliConfig({ ...raw, apps: {} }),
+    /missing apps/,
+  );
+  assert.throws(
+    () => parseMediaCliConfig({ ...raw, libraries: [] }),
+    /libraries/,
+  );
+  assert.throws(
+    () =>
+      parseMediaCliConfig({
+        ...raw,
+        apps: { radarr: { ...app, itemEndpoint: "other" } },
+      }),
+    /itemEndpoint/,
+  );
+});
 
 test("media-audit and media-rm enforce dry-run, apply, shared-torrent protection, and orphan cleanup", async (t) => {
   const work = mkdtempSync(path.join(os.tmpdir(), "arr-media-cli-"));

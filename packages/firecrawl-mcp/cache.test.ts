@@ -7,18 +7,17 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { isRecord } from "./guards.ts";
-import { withCleanup } from "./outcome.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
+import { mulberry32, shuffle } from "../ts-lib/test-support.ts";
 import {
   callTool,
   fixtureConfig,
   jsonResponse,
   listTools,
   mockState,
-  mulberry32,
   searxBody,
   SEARXNG,
-  shuffle,
   toolText,
 } from "./test-support.ts";
 

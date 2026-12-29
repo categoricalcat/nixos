@@ -5,8 +5,9 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import { readSecretFile } from "./guards.ts";
-import { fromThrowable, withSyncCleanup } from "./outcome.ts";
+import { usage } from "../ts-lib/cli.ts";
+import { readSecretFile } from "../ts-lib/credentials.ts";
+import { fromThrowable, Result, withSyncCleanup } from "../ts-lib/outcome.ts";
 
 export type SeedResult =
   "created" | "missing-db" | "missing-table" | "unchanged" | "updated";
@@ -53,11 +54,11 @@ export const seedApiKey = (
         database.exec("COMMIT");
       });
 
-      if (!transaction.ok) {
+      if (Result.isFailure(transaction)) {
         fromThrowable(() => {
           database.exec("ROLLBACK");
         });
-        throw transaction.error;
+        throw transaction.failure;
       }
 
       return existing.length === 0 ? "created" : "updated";
@@ -78,10 +79,9 @@ export const main = (): void => {
     process.argv.length < 4 ||
     process.argv.length > 5
   ) {
-    console.error(
+    usage(
       `usage: ${process.argv[1] ?? "jellyfin-seed-apikey"} <jellyfin.db> <api-key-file> [app-name]`,
     );
-    process.exitCode = 2;
     return;
   }
 

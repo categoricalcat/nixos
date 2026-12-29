@@ -6,16 +6,17 @@
 // encoding, branding, libraries, users, and plugins, and triggers an
 // in-process restart only when EnableMetrics toggles or a plugin installs.
 
-import { readFileSync } from "node:fs";
-
+import { usage } from "../ts-lib/cli.ts";
+import { readCredential } from "../ts-lib/credentials.ts";
+import { isAuthStatusError } from "../ts-lib/http.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
+import { decodeJsonFile } from "../ts-lib/schema.ts";
 import {
   JellyfinClient,
   waitAuthenticatedReady,
   waitPublicReady,
   waitRestartComplete,
 } from "./client.ts";
-import { isRecord, readCredential } from "./guards.ts";
-import { errorMessage, fromPromise } from "./outcome.ts";
 import {
   canAuthenticateAdminFallback,
   completeStartupWizard,
@@ -26,11 +27,8 @@ import {
   reconcilePluginConfigs,
   reconcileSystem,
   reconcileUsers,
-  type Targets,
+  Targets,
 } from "./resources.ts";
-
-const isTargets = (value: unknown): value is Targets =>
-  isRecord(value) && typeof value["baseUrl"] === "string";
 
 const ensureAuthenticated = async (
   client: JellyfinClient,
@@ -46,10 +44,10 @@ const ensureAuthenticated = async (
     ),
   );
 
-  if (initialReadiness.ok) return;
+  if (Result.isSuccess(initialReadiness)) return;
 
-  if (!/HTTP 40[13]/.test(errorMessage(initialReadiness.error))) {
-    throw initialReadiness.error;
+  if (!isAuthStatusError(initialReadiness.failure)) {
+    throw initialReadiness.failure;
   }
 
   const didAuthenticate = await canAuthenticateAdminFallback(
@@ -58,7 +56,7 @@ const ensureAuthenticated = async (
     credentialsDirectory,
   );
 
-  if (!didAuthenticate) throw initialReadiness.error;
+  if (!didAuthenticate) throw initialReadiness.failure;
   await waitAuthenticatedReady(client, 30, 5);
 };
 
@@ -118,15 +116,17 @@ export const main = async (): Promise<void> => {
     credentialsDirectory === undefined ||
     process.argv.length !== 4
   ) {
-    console.error(
+    usage(
       `usage: ${process.argv[1] ?? "jellyfin-reconcile"} <targets.json> <credentials-dir>`,
     );
-    process.exitCode = 2;
     return;
   }
 
-  const parsed: unknown = JSON.parse(readFileSync(targetsPath, "utf8"));
-  if (!isTargets(parsed)) throw new Error("invalid jellyfin reconcile targets");
+  const parsed = decodeJsonFile(
+    Targets,
+    targetsPath,
+    "invalid jellyfin reconcile targets",
+  );
 
   const { changes, restarted } = await reconcile(parsed, credentialsDirectory);
   console.log(

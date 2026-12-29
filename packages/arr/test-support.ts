@@ -15,10 +15,10 @@ import { mock } from "node:test";
 import type { OverlayTargets } from "./seerr-overlay.ts";
 import type { Targets } from "./targets.ts";
 
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import { isApiKeyField } from "./fields.ts";
-import { isRecord } from "./guards.ts";
-import { withCleanup } from "./outcome.ts";
-import { asRecords, type Client } from "./servarr.ts";
+import { type Client } from "./servarr.ts";
 
 export const testTargets = {
   apps: {

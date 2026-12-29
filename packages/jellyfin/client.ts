@@ -1,11 +1,25 @@
 // Thin Jellyfin v12.4 REST client and readiness polling helpers.
 
+import { setTimeout as delay } from "node:timers/promises";
+
+import { isRecord } from "../ts-lib/guards.ts";
 import {
-  isRecord,
+  fetchJson,
+  isAuthStatusError,
+  mediaBrowserAuthHeader,
+  type PollOutcome,
+  pollUntil,
+} from "../ts-lib/http.ts";
+import {
+  errorMessage,
+  fromAsync,
+  fromPromise,
+  Result,
+} from "../ts-lib/outcome.ts";
+import {
   stripLeadingSlashes,
   stripTrailingSlashes,
-} from "./guards.ts";
-import { errorMessage, fromAsync, fromPromise } from "./outcome.ts";
+} from "../ts-lib/strings.ts";
 
 export interface Client {
   health(timeoutSec?: number): Promise<string>;
@@ -23,8 +37,7 @@ export interface RequestOptions {
   timeoutSec?: number;
 }
 
-const AUTH_CLIENT_HEADER =
-  'MediaBrowser Client="jellyfin-reconcile", Device="nixos", DeviceId="jellyfin-reconcile", Version="1.0.0"';
+const CLIENT = "jellyfin-reconcile";
 
 export class JellyfinClient implements Client {
   base: string;
@@ -58,57 +71,26 @@ export class JellyfinClient implements Client {
       "Content-Type": "application/json",
     };
 
-    if (authenticated && this.token !== "") {
-      headers["Authorization"] = `${AUTH_CLIENT_HEADER}, Token="${this.token}"`;
-    } else if (!authenticated) {
-      headers["Authorization"] = AUTH_CLIENT_HEADER;
-    }
-
-    const response = await fetch(url, {
-      ...(payload !== undefined && { body: JSON.stringify(payload) }),
-      headers,
-      method,
-      signal: AbortSignal.timeout(timeoutSec * 1000),
-    });
-
-    const raw = await response.text();
-
-    if (!response.ok) {
-      throw new Error(
-        `${method} ${url} -> HTTP ${response.status}: ${raw.slice(0, 400)}`,
+    if (!authenticated || this.token !== "") {
+      headers["Authorization"] = mediaBrowserAuthHeader(
+        CLIENT,
+        CLIENT,
+        authenticated ? this.token : undefined,
       );
     }
 
-    return raw === "" ? undefined : JSON.parse(raw);
+    return fetchJson(url, {
+      headers,
+      method,
+      payload,
+      timeoutMs: timeoutSec * 1000,
+    });
   }
 
   setToken(token: string): void {
     this.token = token;
   }
 }
-
-const delay = async (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, milliseconds));
-
-type PollOutcome<T> =
-  { done: false; reason: string } | { done: true; value: T };
-
-const pollUntil = async <T>(
-  probe: () => Promise<PollOutcome<T>>,
-  options: { deadlineSec: number; intervalMs: number; label: string },
-): Promise<T> => {
-  const deadline = performance.now() + options.deadlineSec * 1000;
-  let lastReason = "";
-
-  while (performance.now() < deadline) {
-    const outcome = await probe();
-    if (outcome.done) return outcome.value;
-    lastReason = outcome.reason;
-    await delay(options.intervalMs);
-  }
-
-  throw new Error(`timed out waiting for ${options.label}: ${lastReason}`);
-};
 
 const probePublicReady = async (
   client: Client,
@@ -139,9 +121,9 @@ export const waitPublicReady = async (
     async () => {
       const outcome = await fromPromise(probePublicReady(client));
 
-      return outcome.ok
-        ? outcome.value
-        : { done: false, reason: errorMessage(outcome.error) };
+      return Result.isSuccess(outcome)
+        ? outcome.success
+        : { done: false, reason: errorMessage(outcome.failure) };
     },
     {
       deadlineSec,
@@ -161,7 +143,7 @@ export const waitRestartComplete = async (
 
   while (performance.now() < shutdownDeadline) {
     const status = await fromAsync(() => client.health(2));
-    if (!status.ok || status.value !== "Healthy") break;
+    if (Result.isFailure(status) || status.success !== "Healthy") break;
     await delay(200);
   }
 
@@ -181,11 +163,14 @@ export const waitAuthenticatedReady = async (
         client.req("GET", "System/Configuration", { timeoutSec: 5 }),
       );
 
-      if (outcome.ok) return { done: true, value: undefined };
-      const message = errorMessage(outcome.error);
+      if (Result.isSuccess(outcome)) return { done: true, value: undefined };
+      const message = errorMessage(outcome.failure);
 
-      if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
-        throw outcome.error;
+      if (
+        isAuthStatusError(outcome.failure) &&
+        performance.now() >= authGrace
+      ) {
+        throw outcome.failure;
       }
 
       return { done: false, reason: message };

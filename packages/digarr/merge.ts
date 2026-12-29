@@ -3,11 +3,13 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-export interface AiTarget {
-  baseUrl: string;
-  model: string;
-  provider: string;
-}
+import { isRecord } from "../ts-lib/guards.ts";
+import {
+  decodeOrThrow,
+  NonBlankString,
+  Schema,
+  WithoutTrailingSlashes,
+} from "../ts-lib/schema.ts";
 
 export interface DesiredTarget {
   config: Record<string, unknown>;
@@ -16,38 +18,9 @@ export interface DesiredTarget {
   type: "jellyfin-playlist" | "lidarr" | "slskd";
 }
 
-export interface DigarrTargets {
-  ai?: AiTarget;
-  allowedOrigin: string;
-  baseUrl: string;
-  jellyfin?: JellyfinTarget;
-  lidarr?: LidarrTarget;
-  proxyUser: string;
-  slskd?: SlskdTarget;
-}
-
-export interface JellyfinTarget {
-  apiKeyCredential: string;
-  libraryName: string;
-  url: string;
-  username: string;
-}
-
-export interface LidarrTarget {
-  apiKeyCredential: string;
-  publicUrl?: string;
-  url: string;
-}
-
 export interface SettingsDiff {
   drifted: boolean;
   patch: Record<string, unknown>;
-}
-
-export interface SlskdTarget {
-  apiKeyCredential: string;
-  lidarrDownloadPath?: string;
-  url: string;
 }
 
 export interface TargetDiff {
@@ -69,104 +42,47 @@ export interface TargetRow {
 
 export const MASKED_SECRET = "***";
 
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const endpoint = NonBlankString.pipe(WithoutTrailingSlashes);
+const connection = { apiKeyCredential: NonBlankString, url: endpoint };
 
-export const stripTrailingSlashes = (value: string): string => {
-  let end = value.length;
+const optionalText = Schema.optionalKey(NonBlankString);
 
-  while (end > 0 && value.charAt(end - 1) === "/") end -= 1;
-
-  return value.slice(0, end);
-};
-
-const requireString = (
-  record: Record<string, unknown>,
-  key: string,
-  context: string,
-): string => {
-  const value = record[key];
-
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new Error(`invalid ${context}.${key}: expected non-empty string`);
-  }
-
-  return value;
-};
-
-const optionalString = (
-  record: Record<string, unknown>,
-  key: string,
-  context: string,
-): string | undefined =>
-  record[key] === undefined ? undefined : requireString(record, key, context);
-
-const parseLidarr = (value: unknown): LidarrTarget => {
-  if (!isRecord(value)) throw new Error("invalid lidarr: expected object");
-  const publicUrl = optionalString(value, "publicUrl", "lidarr");
-  return {
-    apiKeyCredential: requireString(value, "apiKeyCredential", "lidarr"),
-    ...(publicUrl !== undefined && { publicUrl }),
-    url: stripTrailingSlashes(requireString(value, "url", "lidarr")),
-  };
-};
-
-const parseAi = (value: unknown): AiTarget => {
-  if (!isRecord(value)) throw new Error("invalid ai: expected object");
-  return {
-    baseUrl: stripTrailingSlashes(requireString(value, "baseUrl", "ai")),
-    model: requireString(value, "model", "ai"),
-    provider: requireString(value, "provider", "ai"),
-  };
-};
-
-const parseJellyfin = (value: unknown): JellyfinTarget => {
-  if (!isRecord(value)) throw new Error("invalid jellyfin: expected object");
-  return {
-    apiKeyCredential: requireString(value, "apiKeyCredential", "jellyfin"),
-    libraryName: requireString(value, "libraryName", "jellyfin"),
-    url: stripTrailingSlashes(requireString(value, "url", "jellyfin")),
-    username: requireString(value, "username", "jellyfin"),
-  };
-};
-
-const parseSlskd = (value: unknown): SlskdTarget => {
-  if (!isRecord(value)) throw new Error("invalid slskd: expected object");
-
-  const lidarrDownloadPath = optionalString(
-    value,
-    "lidarrDownloadPath",
-    "slskd",
-  );
-
-  return {
-    apiKeyCredential: requireString(value, "apiKeyCredential", "slskd"),
-    ...(lidarrDownloadPath !== undefined && { lidarrDownloadPath }),
-    url: stripTrailingSlashes(requireString(value, "url", "slskd")),
-  };
-};
-
-export const parseTargets = (value: unknown): DigarrTargets => {
-  if (!isRecord(value)) {
-    throw new Error("invalid digarr reconcile targets: expected object");
-  }
-
-  return {
-    ...(value["ai"] !== undefined && { ai: parseAi(value["ai"]) }),
-    allowedOrigin: stripTrailingSlashes(
-      requireString(value, "allowedOrigin", "targets"),
-    ),
-    baseUrl: stripTrailingSlashes(requireString(value, "baseUrl", "targets")),
-    ...(value["jellyfin"] !== undefined && {
-      jellyfin: parseJellyfin(value["jellyfin"]),
+const Targets = Schema.Struct({
+  ai: Schema.optionalKey(
+    Schema.Struct({
+      baseUrl: endpoint,
+      model: NonBlankString,
+      provider: NonBlankString,
     }),
-    ...(value["lidarr"] !== undefined && {
-      lidarr: parseLidarr(value["lidarr"]),
+  ),
+  allowedOrigin: endpoint,
+  baseUrl: endpoint,
+  jellyfin: Schema.optionalKey(
+    Schema.Struct({
+      ...connection,
+      libraryName: NonBlankString,
+      username: NonBlankString,
     }),
-    proxyUser: requireString(value, "proxyUser", "targets"),
-    ...(value["slskd"] !== undefined && { slskd: parseSlskd(value["slskd"]) }),
-  };
-};
+  ),
+  lidarr: Schema.optionalKey(
+    Schema.Struct({
+      ...connection,
+      publicUrl: optionalText,
+    }),
+  ),
+  proxyUser: NonBlankString,
+  slskd: Schema.optionalKey(
+    Schema.Struct({
+      ...connection,
+      lidarrDownloadPath: optionalText,
+    }),
+  ),
+});
+
+export type DigarrTargets = typeof Targets.Type;
+
+export const parseTargets = (value: unknown): DigarrTargets =>
+  decodeOrThrow(Targets, value, "invalid digarr reconcile targets");
 
 export const findJellyfinUserId = (
   users: readonly unknown[],

@@ -23,8 +23,8 @@ import {
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { compareCodeUnit } from "./common.ts";
-import { fromThrowable, withSyncCleanup } from "./outcome.ts";
+import { fromThrowable, Result, withSyncCleanup } from "../ts-lib/outcome.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 
 export interface CacheSyncStats {
   refs: number;
@@ -121,7 +121,9 @@ export const ensureGcRoots = (
       return false;
     });
 
-    if (!linkCheck.ok || !linkCheck.value) symlinkSync(target, linkPath);
+    if (Result.isFailure(linkCheck) || !linkCheck.success) {
+      symlinkSync(target, linkPath);
+    }
   }
 
   return desired.size;
@@ -149,6 +151,31 @@ export const pruneGcRoots = (
   return removed;
 };
 
+const withSourcePaths = <T>(
+  databasePath: string,
+  paths: readonly string[],
+  query: (source: DatabaseSync) => T,
+): T => {
+  const source = new DatabaseSync(databasePath, { readOnly: true });
+  return withSyncCleanup(
+    () => {
+      source.exec(
+        "PRAGMA busy_timeout = 5000; CREATE TEMP TABLE _paths (path TEXT PRIMARY KEY)",
+      );
+
+      const insert = source.prepare(
+        "INSERT OR IGNORE INTO _paths(path) VALUES (?)",
+      );
+
+      for (const entry of paths) insert.run(entry);
+      return query(source);
+    },
+    () => {
+      source.close();
+    },
+  );
+};
+
 // Checks which candidate store paths are both registered in host ValidPaths
 // and currently present on disk.
 export const queryValidStorePaths = (
@@ -161,33 +188,15 @@ export const queryValidStorePaths = (
 
   if (uniqueCandidates.length === 0) return new Set();
 
-  const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
+  return withSourcePaths(hostDatabasePath, uniqueCandidates, (source) => {
+    const rows = source
+      .prepare(
+        "SELECT v.path FROM ValidPaths v INNER JOIN _paths c ON v.path = c.path",
+      )
+      .all() as { path: string }[];
 
-  return withSyncCleanup(
-    () => {
-      source.exec("PRAGMA busy_timeout = 5000");
-      source.exec(
-        "CREATE TEMP TABLE IF NOT EXISTS _check (path TEXT PRIMARY KEY); DELETE FROM _check;",
-      );
-
-      const insertCandidate = source.prepare(
-        "INSERT OR IGNORE INTO _check(path) VALUES (?)",
-      );
-
-      for (const candidate of uniqueCandidates) insertCandidate.run(candidate);
-
-      const rows = source
-        .prepare(
-          "SELECT v.path FROM ValidPaths v INNER JOIN _check c ON v.path = c.path",
-        )
-        .all() as { path: string }[];
-
-      return new Set(rows.map((row) => row.path));
-    },
-    () => {
-      source.close();
-    },
-  );
+    return new Set(rows.map((row) => row.path));
+  });
 };
 
 export const initEmptyCacheDatabase = (cacheDatabasePath: string): void => {
@@ -258,14 +267,14 @@ const writeCacheTables = (
     target.exec("COMMIT");
   });
 
-  if (commitOutcome.ok) {
+  if (Result.isSuccess(commitOutcome)) {
     return;
   }
 
   fromThrowable(() => {
     target.exec("ROLLBACK");
   });
-  throw commitOutcome.error;
+  throw commitOutcome.failure;
 };
 
 export const syncIsolatedCacheDatabase = (
@@ -279,71 +288,62 @@ export const syncIsolatedCacheDatabase = (
     .toSorted(compareCodeUnit)
     .filter((rootPath) => existsSync(rootPath));
 
-  const source = new DatabaseSync(hostDatabasePath, { readOnly: true });
-  const target = new DatabaseSync(cacheDatabasePath);
-
-  return withSyncCleanup(
-    () => {
-      source.exec("PRAGMA busy_timeout = 5000");
-      target.exec(CACHE_SCHEMA_SQL);
-
-      source.exec(
-        "CREATE TEMP TABLE IF NOT EXISTS _roots (path TEXT PRIMARY KEY); DELETE FROM _roots;",
-      );
-
-      const insertRoot = source.prepare(
-        "INSERT OR IGNORE INTO _roots(path) VALUES (?)",
-      );
-
-      for (const rootPath of existingRoots) insertRoot.run(rootPath);
-
-      source.exec(`
-        CREATE TEMP TABLE IF NOT EXISTS _closure (id INTEGER PRIMARY KEY);
-        DELETE FROM _closure;
+  return withSourcePaths(hostDatabasePath, existingRoots, (source) => {
+    source.exec(`
+        CREATE TEMP TABLE _closure (id INTEGER PRIMARY KEY);
         INSERT OR IGNORE INTO _closure(id)
         WITH RECURSIVE closure(id) AS (
-          SELECT v.id FROM ValidPaths v INNER JOIN _roots r ON v.path = r.path
+          SELECT v.id FROM ValidPaths v INNER JOIN _paths r ON v.path = r.path
           UNION
           SELECT rf.reference FROM Refs rf INNER JOIN closure c ON rf.referrer = c.id
         )
         SELECT id FROM closure;
       `);
 
-      const validRows = source
-        .prepare(
-          "SELECT v.id, v.path, v.hash, v.registrationTime, v.deriver, " +
-            "v.narSize, v.ultimate, v.sigs, v.ca " +
-            "FROM ValidPaths v INNER JOIN _closure c ON v.id = c.id",
-        )
-        .all() as unknown as ValidPathRow[];
+    const validRows = source
+      .prepare(
+        "SELECT v.id, v.path, v.hash, v.registrationTime, v.deriver, " +
+          "v.narSize, v.ultimate, v.sigs, v.ca " +
+          "FROM ValidPaths v INNER JOIN _closure c ON v.id = c.id",
+      )
+      .all() as unknown as ValidPathRow[];
 
-      const referenceRows = source
-        .prepare(
-          "SELECT r.referrer, r.reference FROM Refs r " +
-            "INNER JOIN _closure c1 ON r.referrer = c1.id " +
-            "INNER JOIN _closure c2 ON r.reference = c2.id",
-        )
-        .all() as unknown as ReferenceRow[];
+    const referenceRows = source
+      .prepare(
+        "SELECT r.referrer, r.reference FROM Refs r " +
+          "INNER JOIN _closure c1 ON r.referrer = c1.id " +
+          "INNER JOIN _closure c2 ON r.reference = c2.id",
+      )
+      .all() as unknown as ReferenceRow[];
 
-      const derivationOutputRows = source
-        .prepare(
-          "SELECT d.drv, d.id, d.path FROM DerivationOutputs d " +
-            "INNER JOIN _closure c ON d.drv = c.id",
-        )
-        .all() as unknown as DerivationOutputRow[];
+    const derivationOutputRows = source
+      .prepare(
+        "SELECT d.drv, d.id, d.path FROM DerivationOutputs d " +
+          "INNER JOIN _closure c ON d.drv = c.id",
+      )
+      .all() as unknown as DerivationOutputRow[];
 
-      writeCacheTables(target, validRows, referenceRows, derivationOutputRows);
-      chmodSync(cacheDatabasePath, 0o644);
+    const target = new DatabaseSync(cacheDatabasePath);
+    withSyncCleanup(
+      () => {
+        target.exec(CACHE_SCHEMA_SQL);
+        writeCacheTables(
+          target,
+          validRows,
+          referenceRows,
+          derivationOutputRows,
+        );
+      },
+      () => {
+        target.close();
+      },
+    );
+    chmodSync(cacheDatabasePath, 0o644);
 
-      return {
-        refs: referenceRows.length,
-        roots: existingRoots.length,
-        valid_paths: validRows.length,
-      };
-    },
-    () => {
-      target.close();
-      source.close();
-    },
-  );
+    return {
+      refs: referenceRows.length,
+      roots: existingRoots.length,
+      valid_paths: validRows.length,
+    };
+  });
 };

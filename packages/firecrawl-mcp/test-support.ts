@@ -284,31 +284,3 @@ export const expectToolErrors = async (
 };
 
 // --- seeded PRNG ------------------------------------------------------------
-
-// mulberry32-style dependency-free PRNG. The accumulator keeps growing
-// between calls (Math.trunc, no int32 wrap), but every mixing step coerces
-// bitwise, so the sequence stays fully deterministic.
-export const mulberry32 = (seed: number) => {
-  let state = seed;
-
-  return () => {
-    state = Math.trunc(state + 0x6d_2b_79_f5);
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-};
-
-// Random pick-without-replacement, i.e. a uniform permutation.
-export const shuffle = <T>(items: readonly T[], random: () => number): T[] => {
-  const remaining = [...items];
-  const picked: T[] = [];
-
-  while (remaining.length > 0) {
-    const [item] = remaining.splice(Math.floor(random() * remaining.length), 1);
-    if (item !== undefined) picked.push(item);
-  }
-
-  return picked;
-};

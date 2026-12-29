@@ -5,10 +5,11 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { usage } from "./cli.ts";
-import { readJsonFile, readObjectFile } from "./json.ts";
+import { usage } from "../ts-lib/cli.ts";
+import { withWorkdir } from "../ts-lib/fs.ts";
+import { decodeJsonFile, Schema } from "../ts-lib/schema.ts";
+import { readObjectFile } from "./json.ts";
 import { PT_BR_LANG_ID, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
-import { withWorkdir } from "./test-support.ts";
 
 const EXPECTED_MODELS = [
   "cyrogen-vesper-31b-uncensored",
@@ -77,7 +78,7 @@ const main = (): void => {
   }
 
   const source = readObjectFile(baseFile, "community preset");
-  const bias = readJsonFile(biasFile, "community bias");
+  const bias = decodeJsonFile(Schema.Unknown, biasFile, "community bias");
   const overlay = readObjectFile(overlayFile, "overlay");
   const presets = readObjectFile(presetsFile, "presets");
   const nixPresets = readObjectFile(nixPresetsFile, "nix presets");

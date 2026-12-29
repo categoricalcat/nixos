@@ -5,16 +5,11 @@
 
 import type { ProwlarrIndexerTarget, Targets } from "./targets.ts";
 
-import { mustKey } from "./credentials.ts";
+import { mustKey } from "../ts-lib/credentials.ts";
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
+import { capitalize, getField, setFields } from "./fields.ts";
 import {
-  capitalize,
-  getField,
-  setFields,
-  stripTrailingSlashes,
-} from "./fields.ts";
-import { isRecord } from "./guards.ts";
-import {
-  asRecords,
   type Client,
   implementationOf,
   upsert,

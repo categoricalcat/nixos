@@ -5,6 +5,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import catalog from "./catalog.json" with { type: "json" };
+import { readProfiles } from "./test-support.ts";
 
 const read = (file: string) => readFileSync(file, "utf8");
 const root = "packages/ai-policies";
@@ -29,12 +30,7 @@ const runnerNamePattern =
 
 const body = (name: string) => read(`${root}/${name}/body.md`);
 const references = globSync("*/references/*", { cwd: root });
-const manifest = process.env["profilesPath"];
-if (!manifest) throw new Error("Expected a Home Manager policy manifest");
-
-const profiles: Record<string, Record<string, string>> = JSON.parse(
-  read(manifest),
-);
+const profiles = readProfiles();
 
 function checkProfile(files: Map<string, string>, isOrchestrator: boolean) {
   const remaining = new Set(files.keys());

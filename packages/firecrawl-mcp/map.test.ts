@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { withCleanup } from "./outcome.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import {
   callTool,
   dnsError,

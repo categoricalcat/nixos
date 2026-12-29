@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { usage } from "./cli.ts";
-import { withWorkdir } from "./test-support.ts";
+import { usage } from "../ts-lib/cli.ts";
+import { withWorkdir } from "../ts-lib/fs.ts";
 
 const main = (): void => {
   const [bin, blockFile] = process.argv.slice(2);

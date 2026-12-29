@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { withWorkdir } from "./fs.ts";
 import { Result } from "./outcome.ts";
 import {
   decodeJson,
@@ -19,7 +20,6 @@ import {
   Schema,
   StringRecord,
 } from "./schema.ts";
-import { withWorkdir } from "./test-support.ts";
 
 const SampleConfig = Schema.Struct({
   host: NonBlankString,

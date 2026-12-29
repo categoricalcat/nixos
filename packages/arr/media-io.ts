@@ -1,206 +1,84 @@
 // Shared filesystem scanning, config validation, and loopback API helpers for
 // media-audit and media-rm. Keeps media-graph.ts pure and isolates all I/O.
 
+import * as SchemaGetter from "effect/SchemaGetter";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type {
-  FileEntry,
-  LibraryRoot,
-  MediaSnapshot,
-  TorrentInfo,
-} from "./media-graph.ts";
+import type { FileEntry, MediaSnapshot, TorrentInfo } from "./media-graph.ts";
 
-import { stripTrailingSlashes } from "./fields.ts";
-import { isRecord } from "./guards.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { fromThrowable, Result } from "../ts-lib/outcome.ts";
+import {
+  decodeOrThrow,
+  NonEmptyString,
+  Schema,
+  WithoutTrailingSlashes,
+} from "../ts-lib/schema.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 import { normalizePosixPath } from "./media-graph.ts";
-import { fromThrowable } from "./outcome.ts";
 
-export type ItemEndpoint = "artist" | "author" | "movie" | "series";
+const endpoint = NonEmptyString.pipe(WithoutTrailingSlashes);
 
-export interface MediaCliAppConfig {
-  apiKeyFile: string;
-  apiVersion: string;
-  itemEndpoint: ItemEndpoint;
-  rootFolder: string;
-  url: string;
-}
+const directory = NonEmptyString.pipe(
+  Schema.decode({
+    decode: SchemaGetter.transform(normalizePosixPath),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
 
-export interface MediaCliConfig {
-  apps: Record<string, MediaCliAppConfig>;
-  downloadsCompleteDir: string;
-  downloadsSoulseekDir: string;
-  libraries: readonly LibraryRoot[];
-  mediaDir: string;
-  qbittorrentUrl: string;
-  seerr?: MediaCliSeerrConfig;
-}
+const MediaApp = Schema.Struct({
+  apiKeyFile: NonEmptyString,
+  apiVersion: NonEmptyString,
+  itemEndpoint: Schema.Literals(["artist", "author", "movie", "series"]),
+  rootFolder: directory,
+  url: endpoint,
+});
 
-export interface MediaCliSeerrConfig {
-  settingsPath: string;
-  url: string;
-}
+const Seerr = Schema.Struct({ settingsPath: NonEmptyString, url: endpoint });
 
-const VALID_ENDPOINTS = new Set<string>([
-  "artist",
-  "author",
-  "movie",
-  "series",
-]);
+const MediaLibrary = Schema.Struct({
+  app: Schema.optionalKey(NonEmptyString),
+  name: NonEmptyString,
+  path: directory,
+});
 
-const requireString = (
-  record: Record<string, unknown>,
-  key: string,
-  context: string,
-): string => {
-  const value = record[key];
-
-  if (typeof value !== "string" || value === "") {
-    throw new Error(`invalid ${context}.${key}: expected non-empty string`);
-  }
-
-  return value;
-};
-
-const parseAppConfig = (name: string, value: unknown): MediaCliAppConfig => {
-  const context = `apps.${name}`;
-
-  if (!isRecord(value)) {
-    throw new Error(`invalid ${context}: expected object`);
-  }
-
-  const itemEndpoint = requireString(value, "itemEndpoint", context);
-
-  if (!VALID_ENDPOINTS.has(itemEndpoint)) {
-    throw new Error(`invalid ${context}.itemEndpoint: ${itemEndpoint}`);
-  }
-
-  return {
-    apiKeyFile: requireString(value, "apiKeyFile", context),
-    apiVersion: requireString(value, "apiVersion", context),
-    itemEndpoint: itemEndpoint as ItemEndpoint,
-    rootFolder: normalizePosixPath(requireString(value, "rootFolder", context)),
-    url: stripTrailingSlashes(requireString(value, "url", context)),
-  };
-};
-
-const parseLibraryRoot = (value: unknown, index: number): LibraryRoot => {
-  const context = `libraries[${String(index)}]`;
-
-  if (!isRecord(value)) {
-    throw new Error(`invalid ${context}: expected object`);
-  }
-
-  const app = value["app"];
-
-  if (app !== undefined && (typeof app !== "string" || app === "")) {
-    throw new Error(`invalid ${context}.app: expected non-empty string`);
-  }
-
-  return {
-    ...(typeof app === "string" && { app }),
-    name: requireString(value, "name", context),
-    path: normalizePosixPath(requireString(value, "path", context)),
-  };
-};
-
-export const parseMediaCliConfig = (value: unknown): MediaCliConfig => {
-  if (!isRecord(value)) {
-    throw new Error("invalid media CLI config: expected object");
-  }
-
-  const rawApps = value["apps"];
-
-  if (!isRecord(rawApps) || Object.keys(rawApps).length === 0) {
-    throw new Error("invalid media CLI config: missing apps");
-  }
-
-  const apps: Record<string, MediaCliAppConfig> = {};
-
-  for (const [name, entry] of Object.entries(rawApps)) {
-    apps[name] = parseAppConfig(name, entry);
-  }
-
-  const rawLibraries = value["libraries"];
-
-  if (!Array.isArray(rawLibraries) || rawLibraries.length === 0) {
-    throw new Error("invalid media CLI config: missing libraries");
-  }
-
-  const libraries = rawLibraries.map((entry, index) =>
-    parseLibraryRoot(entry, index),
-  );
-
-  const rawSeerr = value["seerr"];
-  let seerr: MediaCliSeerrConfig | undefined;
-
-  if (rawSeerr !== undefined) {
-    if (!isRecord(rawSeerr)) {
-      throw new Error("invalid media CLI config: seerr must be object");
-    }
-
-    seerr = {
-      settingsPath: requireString(rawSeerr, "settingsPath", "seerr"),
-      url: stripTrailingSlashes(requireString(rawSeerr, "url", "seerr")),
-    };
-  }
-
-  return {
-    apps,
-    downloadsCompleteDir: normalizePosixPath(
-      requireString(value, "downloadsCompleteDir", "config"),
+const MediaConfig = Schema.Struct({
+  apps: Schema.Record(Schema.String, MediaApp).check(
+    Schema.makeFilter((apps) =>
+      Object.keys(apps).length > 0 ? undefined : "missing apps",
     ),
-    downloadsSoulseekDir: normalizePosixPath(
-      requireString(value, "downloadsSoulseekDir", "config"),
-    ),
-    libraries,
-    mediaDir: normalizePosixPath(requireString(value, "mediaDir", "config")),
-    qbittorrentUrl: stripTrailingSlashes(
-      requireString(value, "qbittorrentUrl", "config"),
-    ),
-    ...(seerr !== undefined && { seerr }),
-  };
-};
+  ),
+  downloadsCompleteDir: directory,
+  downloadsSoulseekDir: directory,
+  libraries: Schema.Array(MediaLibrary).check(Schema.isMinLength(1)),
+  mediaDir: directory,
+  qbittorrentUrl: endpoint,
+  seerr: Schema.optionalKey(Seerr),
+});
+
+export type MediaCliConfig = typeof MediaConfig.Type;
+export type MediaCliSeerrConfig = typeof Seerr.Type;
+
+export const parseMediaCliConfig = (value: unknown): MediaCliConfig =>
+  decodeOrThrow(MediaConfig, value, "invalid media CLI config");
 
 export const loadMediaCliConfig = (configPath: string): MediaCliConfig => {
   const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
   return parseMediaCliConfig(parsed);
 };
 
-export const readSecretFile = (secretPath: string, label: string): string => {
-  const read = fromThrowable(() => readFileSync(secretPath, "utf8"));
-
-  if (!read.ok) {
-    const code = isRecord(read.error) ? String(read.error["code"] ?? "") : "";
-    const hint = code === "EACCES" ? " (run via `su -`)" : "";
-    throw new Error(`cannot read ${label} credential ${secretPath}${hint}`, {
-      cause: read.error,
-    });
-  }
-
-  let raw = read.value;
-
-  if (raw.endsWith("\n")) raw = raw.slice(0, -1);
-  if (raw.endsWith("\r")) raw = raw.slice(0, -1);
-
-  if (raw === "" || raw.includes("\n") || raw.includes("\r")) {
-    throw new Error(`invalid ${label} credential in ${secretPath}`);
-  }
-
-  return raw;
-};
-
 const readDirectoryNames = (directory: string): string[] => {
   const read = fromThrowable(() => readdirSync(directory));
-  if (read.ok) return read.value;
-  const code = isRecord(read.error) ? read.error["code"] : undefined;
+  if (Result.isSuccess(read)) return read.success;
+  const code = isRecord(read.failure) ? read.failure["code"] : undefined;
   if (code === "ENOENT" || code === "ENOTDIR") return [];
-  throw read.error;
+  throw read.failure;
 };
 
 const safeLstat = (filePath: string) => {
   const stat = fromThrowable(() => lstatSync(filePath));
-  return stat.ok ? stat.value : undefined;
+  return Result.isSuccess(stat) ? stat.success : undefined;
 };
 
 export const scanDirectoryFiles = (rootDirectory: string): FileEntry[] => {

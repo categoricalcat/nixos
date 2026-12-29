@@ -3,9 +3,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 
-import { fail, usage } from "./cli.ts";
-import { writeFileAtomic } from "./json.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { writePrivateFile } from "./json.ts";
 
 const splitLines = (text: string): string[] => {
   if (text === "") return [];
@@ -59,7 +58,7 @@ const renderThemeCss = (block: string, current: null | string): string =>
 const run = (target: string, blockFile: string): void => {
   const block = readFileSync(blockFile, "utf8");
   const current = existsSync(target) ? readFileSync(target, "utf8") : null;
-  writeFileAtomic(target, renderThemeCss(block, current));
+  writePrivateFile(target, renderThemeCss(block, current));
 };
 
 if (import.meta.main) {
@@ -70,13 +69,9 @@ if (import.meta.main) {
     block !== undefined &&
     process.argv.length === 4
   ) {
-    const outcome = fromThrowable(() => {
+    await runCli("sillytavern-theme-font", () => {
       run(target, block);
     });
-
-    if (!outcome.ok) {
-      fail("sillytavern-theme-font", outcome.error);
-    }
   } else {
     usage(
       `usage: ${process.argv[1] ?? "sillytavern-theme-font"} <user.css> <block.css>`,

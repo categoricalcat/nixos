@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { isRecord } from "./guards.ts";
-import { withCleanup } from "./outcome.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import {
   callTool,
   expectToolError,

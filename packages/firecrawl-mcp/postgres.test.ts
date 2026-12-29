@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fromPromise, withCleanup } from "./outcome.ts";
+import { fromPromise, Result, withCleanup } from "../ts-lib/outcome.ts";
 import { transaction } from "./postgres.ts";
 import "./test-support.ts";
 
@@ -21,7 +21,7 @@ test("a cancelled transaction never runs and does not stall its successor", asyn
       ),
     );
 
-    if (!outcome.ok) order.push("cancelled");
+    if (Result.isFailure(outcome)) order.push("cancelled");
     return outcome;
   })();
 
@@ -35,13 +35,13 @@ test("a cancelled transaction never runs and does not stall its successor", asyn
       );
       await stalled;
       const outcome = await cancelled;
-      assert.equal(outcome.ok, false);
+      assert.equal(Result.isSuccess(outcome), false);
 
-      if (!outcome.ok) {
+      if (Result.isFailure(outcome)) {
         assert.ok(
-          outcome.error instanceof DOMException &&
-            outcome.error.name === "TimeoutError",
-          String(outcome.error),
+          outcome.failure instanceof DOMException &&
+            outcome.failure.name === "TimeoutError",
+          String(outcome.failure),
         );
       }
 

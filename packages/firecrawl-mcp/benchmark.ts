@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { withCleanup } from "./outcome.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import {
   callTool,
   fixtureConfig,

@@ -3,10 +3,10 @@
 
 import { writeFileSync } from "node:fs";
 
-import { fail, usage } from "./cli.ts";
-import { isRecord } from "./guards.ts";
-import { readObjectFile, stringifyJson } from "./json.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { readObjectFile } from "./json.ts";
 import { injectPtBr } from "./pt-br-preset.ts";
 
 export const mergeModelPreset = (
@@ -76,7 +76,7 @@ if (import.meta.main) {
     process.argv.length === 5 &&
     (command === "merge" || command === "overlay")
   ) {
-    const outcome = fromThrowable(() => {
+    await runCli("sillytavern-preset-build", () => {
       const first = readObjectFile(
         left,
         command === "merge" ? "community" : "overlay",
@@ -94,10 +94,6 @@ if (import.meta.main) {
 
       writeFileSync(1, stringifyJson(merged));
     });
-
-    if (!outcome.ok) {
-      fail("sillytavern-preset-build", outcome.error);
-    }
   } else {
     usage(
       `usage: ${process.argv[1] ?? "sillytavern-preset-build"} merge <community.json> <nix-preset.json>\n` +

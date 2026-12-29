@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, mock, test } from "node:test";
 
-import { withCleanup } from "./outcome.ts";
+import { withCleanup } from "../ts-lib/outcome.ts";
 import { transaction } from "./postgres.ts";
 import {
   callTool,

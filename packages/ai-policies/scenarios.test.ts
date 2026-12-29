@@ -1,22 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import process from "node:process";
 import { test } from "node:test";
 
 import catalog from "./catalog.json" with { type: "json" };
 import { handoff } from "./handoff.ts";
 import suite from "./scenarios.json" with { type: "json" };
+import { readPolicy as read, readProfiles } from "./test-support.ts";
 
-const read = (file: string) =>
-  readFileSync(path.join(import.meta.dirname, file), "utf8");
-
-const manifest = process.env["profilesPath"];
-if (!manifest) throw new Error("Expected a Home Manager policy manifest");
-
-const profiles: Record<string, Record<string, string>> = JSON.parse(
-  readFileSync(manifest, "utf8"),
-);
+const profiles = readProfiles();
 
 const requiredCategories = [
   "nix-trigger",

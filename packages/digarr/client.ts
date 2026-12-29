@@ -5,14 +5,17 @@
 // - JellyfinLookupClient resolves the Jellyfin user ID and music library ID
 //   over loopback using MediaBrowser Authorization (required by Jellyfin 12.x).
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
+import { isRecord } from "../ts-lib/guards.ts";
+import {
+  fetchJson,
+  mediaBrowserAuthHeader,
+  pollUntil,
+} from "../ts-lib/http.ts";
+import { errorMessage, fromAsync, Result } from "../ts-lib/outcome.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 import {
   findJellyfinMusicLibraryId,
   findJellyfinUserId,
-  isRecord,
-  stripTrailingSlashes,
   type TargetRow,
 } from "./merge.ts";
 
@@ -38,46 +41,6 @@ export interface JellyfinLookup {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-
-export const readCredential = (directory: string, name: string): string => {
-  let value = readFileSync(path.join(directory, name), "utf8");
-
-  if (value.endsWith("\n")) value = value.slice(0, -1);
-  if (value.endsWith("\r")) value = value.slice(0, -1);
-
-  if (value === "" || value.includes("\n") || value.includes("\r")) {
-    throw new Error(`invalid credential ${name}`);
-  }
-
-  return value;
-};
-
-const fetchJson = async (
-  method: string,
-  url: string,
-  headers: Record<string, string>,
-  payload: unknown,
-  timeoutSec: number,
-  onResponse?: (response: Response) => void,
-): Promise<unknown> => {
-  const response = await fetch(url, {
-    ...(payload !== undefined && { body: JSON.stringify(payload) }),
-    headers,
-    method,
-    signal: AbortSignal.timeout(timeoutSec * 1000),
-  });
-
-  onResponse?.(response);
-  const raw = await response.text();
-
-  if (!response.ok) {
-    throw new Error(
-      `${method} ${url} -> HTTP ${response.status}: ${raw.slice(0, 400)}`,
-    );
-  }
-
-  return raw === "" ? undefined : JSON.parse(raw);
-};
 
 const extractCookie = (headers: Headers): string | undefined => {
   const raw = headers.getSetCookie();
@@ -153,8 +116,6 @@ export class DigarrHttpClient implements DigarrTransport {
     const url = `${this.baseUrl}${normalizedRoute}`;
     const headers: Record<string, string> = {};
 
-    if (payload !== undefined) headers["Content-Type"] = "application/json";
-
     if (isAuthed) {
       headers["X-Forwarded-User"] = this.proxyUser;
 
@@ -168,22 +129,20 @@ export class DigarrHttpClient implements DigarrTransport {
       }
     }
 
-    return await fetchJson(
-      method,
-      url,
+    return fetchJson(url, {
       headers,
-      payload,
-      timeoutSec,
-      (response) => {
+      method,
+      onResponse: (response) => {
         const cookie = extractCookie(response.headers);
         if (cookie !== undefined) this.sessionCookie = cookie;
       },
-    );
+      payload,
+      timeoutMs: timeoutSec * 1000,
+    });
   }
 }
 
-const JELLYFIN_AUTH_CLIENT =
-  'MediaBrowser Client="digarr-reconcile", Device="nixos", DeviceId="digarr-reconcile", Version="1.0.0"';
+const CLIENT = "digarr-reconcile";
 
 export class JellyfinHttpLookup implements JellyfinLookup {
   private readonly apiKey: string;
@@ -221,16 +180,13 @@ export class JellyfinHttpLookup implements JellyfinLookup {
   }
 
   private async get(route: string): Promise<unknown> {
-    return await fetchJson(
-      "GET",
-      `${this.baseUrl}${route}`,
-      {
+    return fetchJson(`${this.baseUrl}${route}`, {
+      headers: {
         Accept: "application/json",
-        Authorization: `${JELLYFIN_AUTH_CLIENT}, Token="${this.apiKey}"`,
+        Authorization: mediaBrowserAuthHeader(CLIENT, CLIENT, this.apiKey),
       },
-      undefined,
-      10,
-    );
+      timeoutMs: 10_000,
+    });
   }
 }
 
@@ -266,23 +222,13 @@ export const waitUntil = async <T>(
   deadlineSec = 120,
   intervalMs = 1000,
 ): Promise<T> => {
-  const deadline = performance.now() + deadlineSec * 1000;
-  let lastError = "";
-
-  while (performance.now() < deadline) {
-    const [settled] = await Promise.allSettled([
-      (async () => await probe())(),
-    ] as const);
-
-    if (settled.status === "fulfilled") return settled.value;
-
-    lastError =
-      settled.reason instanceof Error
-        ? settled.reason.message
-        : String(settled.reason);
-
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
-
-  throw new Error(`timed out waiting for ${label}: ${lastError}`);
+  return pollUntil<T>(
+    async () => {
+      const outcome = await fromAsync(probe);
+      return Result.isSuccess(outcome)
+        ? { done: true, value: outcome.success }
+        : { done: false, reason: errorMessage(outcome.failure) };
+    },
+    { deadlineSec, intervalMs, label },
+  );
 };

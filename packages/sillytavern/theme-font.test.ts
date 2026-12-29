@@ -4,7 +4,7 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { withWorkdir } from "./test-support.ts";
+import { withWorkdir } from "../ts-lib/fs.ts";
 
 const script = path.join(import.meta.dirname, "theme-font.ts");
 const block = "/* nix-theme-font:start */\nface\n/* nix-theme-font:end */\n";

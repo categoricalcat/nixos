@@ -5,7 +5,10 @@
 
 import { readFile, realpath } from "node:fs/promises";
 
-import { isRecord } from "./guards.ts";
+import { runCli } from "../ts-lib/cli.ts";
+import { readSecretFile } from "../ts-lib/credentials.ts";
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
 import {
   normalizePosixPath,
   type PathRemovalPlan,
@@ -20,10 +23,8 @@ import {
   loadMediaCliConfig,
   type MediaCliConfig,
   type MediaCliSeerrConfig,
-  readSecretFile,
 } from "./media-io.ts";
-import { fromAsync, fromPromise } from "./outcome.ts";
-import { asRecords, ServarrClient } from "./servarr.ts";
+import { ServarrClient } from "./servarr.ts";
 
 interface ParsedFlags {
   configPath: string;
@@ -128,16 +129,16 @@ const readSeerrApiKey = async (
 ): Promise<string | undefined> => {
   const read = await fromPromise(readFile(settingsPath, "utf8"));
 
-  if (!read.ok) {
-    const code = isRecord(read.error) ? read.error["code"] : undefined;
+  if (Result.isFailure(read)) {
+    const code = isRecord(read.failure) ? read.failure["code"] : undefined;
     if (code === "ENOENT") return undefined;
     const hint = code === "EACCES" ? " (run via `su -`)" : "";
     throw new Error(`cannot read Seerr settings ${settingsPath}${hint}`, {
-      cause: read.error,
+      cause: read.failure,
     });
   }
 
-  const parsed: unknown = JSON.parse(read.value);
+  const parsed: unknown = JSON.parse(read.success);
 
   return !isRecord(parsed) ||
     !isRecord(parsed["main"]) ||
@@ -368,13 +369,13 @@ const runOrphanRemoval = async (
 const resolveCanonicalPath = async (rawTargetPath: string): Promise<string> => {
   const resolved = await fromPromise(realpath(rawTargetPath));
 
-  if (!resolved.ok) {
+  if (Result.isFailure(resolved)) {
     throw new Error(`target path does not exist: ${rawTargetPath}`, {
-      cause: resolved.error,
+      cause: resolved.failure,
     });
   }
 
-  return normalizePosixPath(resolved.value);
+  return normalizePosixPath(resolved.success);
 };
 
 const runPathRemoval = async (
@@ -397,7 +398,11 @@ const runPathRemoval = async (
     throw new Error(`missing app config for ${plan.app}`);
   }
 
-  const apiKey = readSecretFile(appConfig.apiKeyFile, plan.app);
+  const apiKey = readSecretFile(appConfig.apiKeyFile, {
+    eaccesHint: " (run via su -)",
+    label: plan.app,
+  });
+
   const client = new ServarrClient(appConfig.url, appConfig.apiVersion, apiKey);
 
   const servarrItem = await findServarrItem(
@@ -467,12 +472,5 @@ export const main = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-  const outcome = await fromAsync(main);
-
-  if (!outcome.ok) {
-    console.error(
-      `media-rm: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
-    );
-    process.exitCode = 1;
-  }
+  await runCli("media-rm", main);
 }

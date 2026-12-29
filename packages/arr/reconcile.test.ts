@@ -6,9 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { isRecord } from "../ts-lib/guards.ts";
 import { reconcileApp } from "./app.ts";
 import { getField, prowlarrHosts } from "./fields.ts";
-import { isRecord } from "./guards.ts";
 import { indexerIdentityKey, reconcileProwlarr, withTag } from "./prowlarr.ts";
 import { parseTargets } from "./targets.ts";
 import { captureLogs, FakeClient, testTargets } from "./test-support.ts";

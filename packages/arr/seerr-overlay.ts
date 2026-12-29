@@ -4,21 +4,14 @@
 // Fail-closed: any malformed input or filesystem error leaves the target
 // untouched.
 
-import { randomBytes } from "node:crypto";
-import {
-  lstatSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  type Stats,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import path from "node:path";
+import { lstatSync, readFileSync, type Stats, statSync } from "node:fs";
 
-import { loadCredentials } from "./credentials.ts";
-import { isRecord } from "./guards.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { loadCredentials } from "../ts-lib/credentials.ts";
+import { writeFileAtomic } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { fromThrowable, Result } from "../ts-lib/outcome.ts";
 
 export interface OverlayTargets {
   jellyfin?: Record<string, unknown>;
@@ -31,9 +24,9 @@ const statOrMissing = (
   filePath: string,
 ): null | Stats => {
   const stat = fromThrowable(() => statFunction(filePath));
-  if (stat.ok) return stat.value;
-  if (isRecord(stat.error) && stat.error["code"] === "ENOENT") return null;
-  throw stat.error;
+  if (Result.isSuccess(stat)) return stat.success;
+  if (isRecord(stat.failure) && stat.failure["code"] === "ENOENT") return null;
+  throw stat.failure;
 };
 
 const parseTargets = (raw: string): OverlayTargets => {
@@ -110,31 +103,13 @@ const run = (
     settings["jellyfin"] = { ...jellyfin, ...jellyfinTarget };
   }
 
-  // Atomic O_EXCL swap so Seerr never reads a half-written settings.json; the
-  // temp file carries the same 0600 mode the final file keeps.
-  const temporary = path.join(
-    path.dirname(target),
-    `.settings.json.${randomBytes(6).toString("hex")}`,
-  );
-
-  const swap = fromThrowable(() => {
-    writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, {
-      flag: "wx",
-      mode: 0o600,
-    });
-    renameSync(temporary, target);
+  writeFileAtomic(target, stringifyJson(settings), {
+    fsync: false,
+    mode: 0o600,
   });
-
-  if (swap.ok) {
-    return;
-  }
-
-  // best effort: the temp file was never created or is already gone
-  fromThrowable(() => rmSync(temporary, { force: true }));
-  throw swap.error;
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const [target, targetsFile, credentialsDirectory] = process.argv.slice(2);
 
   if (
@@ -143,27 +118,17 @@ const main = (): void => {
     credentialsDirectory === undefined ||
     process.argv.length !== 5
   ) {
-    console.error(
+    usage(
       `usage: ${process.argv[1] ?? "seerr-settings-overlay"} <settings.json> <targets.json> <credentials-dir>`,
     );
-    process.exitCode = 2;
     return;
   }
 
-  const outcome = fromThrowable(() =>
+  await runCli("seerr-settings-overlay", () =>
     run(target, targetsFile, credentialsDirectory),
   );
-
-  if (outcome.ok) {
-    return;
-  }
-
-  console.error(
-    `seerr-settings-overlay: ${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)}`,
-  );
-  process.exitCode = 1;
 };
 
 if (import.meta.main) {
-  main();
+  await main();
 }

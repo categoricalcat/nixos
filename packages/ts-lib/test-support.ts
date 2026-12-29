@@ -1,26 +1,6 @@
-// Shared node:test helpers: ephemeral working directories, deterministic PRNG,
-// Fisher-Yates permutation, and console.log capture.
-
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { mock } from "node:test";
 
-import { withCleanup, withSyncCleanup } from "./outcome.ts";
-
-export const withWorkdir = <T>(
-  prefix: string,
-  run: (directory: string) => T,
-): T => {
-  const directory = mkdtempSync(path.join(tmpdir(), prefix));
-
-  return withSyncCleanup(
-    () => run(directory),
-    () => {
-      rmSync(directory, { force: true, recursive: true });
-    },
-  );
-};
+import { withCleanup } from "./outcome.ts";
 
 // mulberry32-style dependency-free PRNG; mixing steps coerce bitwise.
 export const mulberry32 = (seed: number): (() => number) => {

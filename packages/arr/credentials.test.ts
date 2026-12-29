@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { loadCredentials } from "./credentials.ts";
-import { withSyncCleanup } from "./outcome.ts";
+import { loadCredentials } from "../ts-lib/credentials.ts";
+import { withSyncCleanup } from "../ts-lib/outcome.ts";
 
 test("loadCredentials rejects missing, empty, and multiline credentials", () => {
   const temporaryDirectory = mkdtempSync(

@@ -9,6 +9,15 @@
 import { randomInt } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { isRecord } from "../ts-lib/guards.ts";
+import { HttpError } from "../ts-lib/http.ts";
+import {
+  fromPromise,
+  fromThrowable,
+  parseJson,
+  Result,
+  withCleanup,
+} from "../ts-lib/outcome.ts";
 import { CACHE_MAX_AGE_MS, cacheKey, cacheRead, cacheWrite } from "./cache.ts";
 import {
   attemptSignal,
@@ -18,15 +27,7 @@ import {
   work,
 } from "./execution.ts";
 import { optionalInt } from "./firecrawl-api.ts";
-import { isRecord } from "./guards.ts";
 import { evidence, preferences } from "./mime.ts";
-import {
-  flatMap,
-  fromPromise,
-  fromThrowable,
-  parseJson,
-  withCleanup,
-} from "./outcome.ts";
 import {
   encodeSearchQuery,
   MAX_TIMEOUT_LIMIT,
@@ -82,19 +83,19 @@ const fetchInstanceConfig = async (
 
         const body = await readBody(response, 2 * 1024 * 1024);
 
-        const listing = flatMap(parseJson(body), (json) =>
+        const listing = Result.flatMap(parseJson(body), (json) =>
           fromThrowable(() => parseSearxngConfig(json)),
         );
 
-        return listing.ok ? listing.value : null;
+        return Result.isSuccess(listing) ? listing.success : null;
       }),
     );
 
-    if (result.ok) return result.value;
+    if (Result.isSuccess(result)) return result.success;
 
     // Only retry a cold fetch connection failure. Coordinator failures,
     // oversized bodies and malformed replies must not re-enter the queue.
-    if (attempt === maxAttempts || !(result.error instanceof TypeError)) {
+    if (attempt === maxAttempts || !(result.failure instanceof TypeError)) {
       return null;
     }
 
@@ -370,20 +371,19 @@ async function queryWithRetry(
   const first = await fromPromise(querySearx(searchParameters));
   let body: string;
 
-  if (first.ok) {
-    body = first.value;
+  if (Result.isSuccess(first)) {
+    body = first.success;
   } else {
-    const { error } = first;
+    const error = first.failure;
 
     if (
-      !(error instanceof Error) ||
-      !("status" in error) ||
-      ![429, 502, 503, 504].includes(Number(error.status))
+      !(error instanceof HttpError) ||
+      ![429, 502, 503, 504].includes(error.status)
     ) {
       throw error;
     }
 
-    const wait = "retryAfterMs" in error ? Number(error.retryAfterMs) : 0;
+    const wait = error.retryAfterMs;
     if (wait > 5000) throw error;
     await sleep(Math.max(wait, 250) + randomInt(250), undefined, { signal });
     isRetried = true;

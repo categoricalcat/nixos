@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 
+import { isRecord } from "../ts-lib/guards.ts";
+import { fromPromise, Result } from "../ts-lib/outcome.ts";
+import { compareCodeUnit } from "../ts-lib/strings.ts";
 import { work } from "./execution.ts";
-import { isRecord } from "./guards.ts";
-import { fromPromise } from "./outcome.ts";
-import { literal, transaction } from "./postgres.ts";
+import { literal, locks, transaction } from "./postgres.ts";
 
 // Ceiling for the maxAge argument: ~285k years, i.e. "serve regardless of
 // age". An entry read under it is pinned until the byte cap sweeps it.
@@ -12,13 +13,6 @@ export const CACHE_MAX_AGE_MS = Number.MAX_SAFE_INTEGER;
 // Payload bytes across all entries past which the oldest entries go. 1 GiB
 // of markdown is years of agent scraping; this only guards a runaway.
 const BYTE_CAP = 1_073_741_824;
-
-const compareCodeUnit = (left: string, right: string): number => {
-  if (left < right) return -1;
-  if (left > right) return 1;
-
-  return 0;
-};
 
 const canonicalJson = (value: unknown): string =>
   JSON.stringify(value, (_key, entry: unknown) =>
@@ -52,9 +46,9 @@ export async function cacheRead(key: string, maxAgeMs: number) {
     ),
   );
 
-  if (!rowResult.ok) return { generation: null, hit: null, key };
+  if (Result.isFailure(rowResult)) return { generation: null, hit: null, key };
 
-  const [generation, created, hex] = rowResult.value.split("|", 3);
+  const [generation, created, hex] = rowResult.success.split("|", 3);
 
   if (!generation || !/^\d+$/.test(generation)) {
     return { generation: null, hit: null, key };
@@ -77,7 +71,7 @@ export async function cacheWrite({ generation, key }: Entry, payload: string) {
   await fromPromise(
     transaction(
       `
-    SELECT pg_advisory_xact_lock(471101);
+    ${locks.cache}
     INSERT INTO results VALUES (${scope},${literal(key)},
       decode('${Buffer.from(payload).toString("hex")}','hex'),${Date.now()},${generation})
     ON CONFLICT(scope,key) DO UPDATE SET payload=excluded.payload,

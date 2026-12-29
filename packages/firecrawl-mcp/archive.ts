@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { FILE_LIMIT } from "./limits.ts";
+
 const require = createRequire(import.meta.url);
 interface Element extends Tag {
   children: (Element | string)[];
@@ -136,7 +138,7 @@ function unzip(body: Uint8Array) {
 
       names.add(name);
       size += originalSize;
-      if (size > 48 * 1024 * 1024) throw new Error("archive_size");
+      if (size > FILE_LIMIT) throw new Error("archive_size");
 
       if (name.toLowerCase().endsWith("vbaproject.bin")) {
         throw new Error("macros");

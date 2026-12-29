@@ -4,15 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { isRecord, readSecretFile } from "./guards.ts";
-import {
-  diffMediaPaths,
-  hasDrift,
-  isSameGuidSet,
-  mergePatch,
-  normalizeMediaPath,
-} from "./merge.ts";
-import { withSyncCleanup } from "./outcome.ts";
+import { readSecretFile } from "../ts-lib/credentials.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { hasDrift, mergePatch } from "../ts-lib/json.ts";
+import { withSyncCleanup } from "../ts-lib/outcome.ts";
+import { diffMediaPaths, isSameGuidSet, normalizeMediaPath } from "./merge.ts";
 
 // Deterministic PRNG (Mulberry32) so property tests are 100% reproducible.
 const createPrng = (seed: number): (() => number) => {
@@ -277,9 +273,9 @@ test("readSecretFile handles raw secrets and key=value credential files", () => 
       const kvFile = path.join(temporaryDirectory, "samba");
       const sampleField = "tok";
       writeFileSync(kvFile, `username=yi\r\n${sampleField}=val=ue!\r\n`);
-      assert.equal(readSecretFile(kvFile, sampleField), "val=ue!");
+      assert.equal(readSecretFile(kvFile, { keyName: sampleField }), "val=ue!");
       assert.throws(
-        () => readSecretFile(kvFile, "missing"),
+        () => readSecretFile(kvFile, { keyName: "missing" }),
         /missing missing=/,
       );
 

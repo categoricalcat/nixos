@@ -4,8 +4,8 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { withWorkdir } from "../ts-lib/fs.ts";
 import { overlaySettings } from "./settings-overlay.ts";
-import { withWorkdir } from "./test-support.ts";
 
 const script = path.join(import.meta.dirname, "settings-overlay.ts");
 

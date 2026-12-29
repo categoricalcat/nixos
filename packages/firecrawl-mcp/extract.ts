@@ -2,17 +2,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
+import { readStreamBytes } from "../ts-lib/fs.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { fromAsync, Result } from "../ts-lib/outcome.ts";
 import { archive, textDocument } from "./archive.ts";
-import { isRecord } from "./guards.ts";
-import { inputLimit, OUTPUT_LIMIT } from "./limits.ts";
-import { fromAsync } from "./outcome.ts";
+import { FILE_LIMIT, inputLimit, OUTPUT_LIMIT } from "./limits.ts";
 
 type Run = (tool: string, ...arguments_: string[]) => string;
 
 const run: Run = (tool, ...arguments_) =>
   execFileSync(
     process.env["FIRECRAWL_PRLIMIT"] ?? "",
-    ["--fsize=50331648", "--", tool, ...arguments_],
+    [`--fsize=${FILE_LIMIT}`, "--", tool, ...arguments_],
     {
       encoding: "utf8",
       killSignal: "SIGKILL",
@@ -153,18 +154,7 @@ async function main() {
   const options: unknown = JSON.parse(process.argv[2] ?? "");
   if (!isRecord(options)) throw new Error("invalid_segment");
   const isMedia = options["kind"] === "media";
-  const limit = inputLimit(isMedia);
-  const chunks: Buffer[] = [];
-  let size = 0;
-
-  for await (const chunk of process.stdin) {
-    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += bytes.length;
-    if (size > limit) throw new Error("input_limit");
-    chunks.push(bytes);
-  }
-
-  const body = Buffer.concat(chunks);
+  const body = await readStreamBytes(process.stdin, inputLimit(isMedia));
   writeFileSync("source", body, { flag: "wx" });
 
   const result = isMedia
@@ -229,10 +219,11 @@ function media(start: number, duration: number) {
 if (import.meta.main) {
   const outcome = await fromAsync(main);
 
-  if (!outcome.ok) {
+  if (Result.isFailure(outcome)) {
     const code =
-      outcome.error instanceof Error && /^[a-z_]+$/.test(outcome.error.message)
-        ? outcome.error.message
+      outcome.failure instanceof Error &&
+      /^[a-z_]+$/.test(outcome.failure.message)
+        ? outcome.failure.message
         : "extraction_failed";
 
     process.stdout.write(JSON.stringify({ code }));

@@ -2,8 +2,8 @@
 // settings.json without clobbering unrelated user settings or user profiles.
 //
 // Invariants (checked by settings-overlay.test.ts and settings-overlay.check.ts):
-// - Object overlay uses mergeJq (recursive on plain objects; arrays replaced).
-// - power_user: isInitial merges seedPowerUser via mergeJq; subsequent runs
+// - Object overlay uses mergeUnknown (recursive on plain objects; arrays replaced).
+// - power_user: isInitial merges seedPowerUser via mergeUnknown; subsequent runs
 //   only fillMissing (null/undefined slots). themePowerUser always applies.
 // - Connection profiles: Nix (`nix:*`) profiles replace prior `nix:*` entries
 //   with transient metadata stripped; user profiles are preserved.
@@ -11,19 +11,13 @@
 //   prompt overlay/injection for `(pt-BR)` presets), and reasoning settings;
 //   a non-Nix or empty selection leaves main_api and oai_settings untouched.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 
-import { fail, usage } from "./cli.ts";
-import { isRecord } from "./guards.ts";
-import {
-  fillMissing,
-  mergeJq,
-  parseJson,
-  readObjectFile,
-  stringifyJson,
-  writeFileAtomic,
-} from "./json.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { fillMissing, mergeUnknown, stringifyJson } from "../ts-lib/json.ts";
+import { decodeJsonFile, Schema } from "../ts-lib/schema.ts";
+import { readObjectFile, writePrivateFile } from "./json.ts";
 import { injectPtBr, PT_BR_PRESET_SUFFIX } from "./pt-br-preset.ts";
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -116,7 +110,7 @@ const resolvePowerUser = (
   isInitial: boolean,
 ): Record<string, unknown> => {
   const nextPowerUser = isInitial
-    ? asRecord(mergeJq(currentPowerUser, seedPowerUser))
+    ? asRecord(mergeUnknown(currentPowerUser, seedPowerUser))
     : { ...currentPowerUser };
 
   if (!isInitial) {
@@ -124,7 +118,7 @@ const resolvePowerUser = (
   }
 
   if (activeNix !== null) {
-    nextPowerUser["reasoning"] = mergeJq(
+    nextPowerUser["reasoning"] = mergeUnknown(
       asRecord(nextPowerUser["reasoning"]),
       asRecord(activeNix["reasoningSettings"]),
     );
@@ -220,7 +214,7 @@ export const overlaySettings = (
     isInitial,
   );
 
-  const merged = asRecord(mergeJq(settings, scalarOverlay));
+  const merged = asRecord(mergeUnknown(settings, scalarOverlay));
   const nextExtension = asRecord(merged["extension_settings"]);
   merged["extension_settings"] = {
     ...nextExtension,
@@ -236,7 +230,7 @@ export const overlaySettings = (
 };
 
 const parseSettingsObject = (file: string): Record<string, unknown> => {
-  const parsed = parseJson(readFileSync(file, "utf8"), file);
+  const parsed = decodeJsonFile(Schema.Unknown, file);
 
   if (!isRecord(parsed)) {
     throw new Error(`refusing to overwrite invalid JSON object in ${file}`);
@@ -258,7 +252,7 @@ const run = (
     : readObjectFile(defaultFile, defaultFile);
 
   const next = overlaySettings(base, overlay, !exists);
-  writeFileAtomic(target, stringifyJson(next));
+  writePrivateFile(target, stringifyJson(next));
 };
 
 if (import.meta.main) {
@@ -270,13 +264,9 @@ if (import.meta.main) {
     overlayFile !== undefined &&
     process.argv.length === 5
   ) {
-    const outcome = fromThrowable(() => {
+    await runCli("sillytavern-settings-overlay", () => {
       run(target, defaultFile, overlayFile);
     });
-
-    if (!outcome.ok) {
-      fail("sillytavern-settings-overlay", outcome.error);
-    }
   } else {
     usage(
       `usage: ${process.argv[1] ?? "sillytavern-settings-overlay"} <target-settings.json> <default-settings.json> <overlay.json>`,

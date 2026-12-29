@@ -4,15 +4,11 @@
 
 import { writeFileSync } from "node:fs";
 
-import { fail, usage } from "./cli.ts";
-import { isNonEmptyString, isRecord } from "./guards.ts";
-import {
-  readJsonFile,
-  readObjectFile,
-  requireArray,
-  stringifyJson,
-} from "./json.ts";
-import { fromThrowable } from "./outcome.ts";
+import { runCli, usage } from "../ts-lib/cli.ts";
+import { isNonEmptyString, isRecord } from "../ts-lib/guards.ts";
+import { stringifyJson } from "../ts-lib/json.ts";
+import { decodeJsonFile, Schema } from "../ts-lib/schema.ts";
+import { readObjectFile } from "./json.ts";
 
 const COMMUNITY_KEYS = [
   "assistant_impersonation",
@@ -59,7 +55,7 @@ const isValidBiasEntry = (entry: unknown): boolean =>
 
 const resolveCommunityBias = (
   name: unknown,
-  bias: unknown[],
+  bias: readonly unknown[],
 ): Record<string, unknown> => {
   if (!isNonEmptyString(name) || isBuiltInBias(name)) {
     throw new Error(
@@ -92,7 +88,7 @@ type CommunityPreset = {
 export const mergeCommunityPreset = (
   overlay: Record<string, unknown>,
   preset: Record<string, unknown>,
-  bias: null | unknown[],
+  bias: null | readonly unknown[],
 ): CommunityPreset => {
   if (
     !Array.isArray(preset["prompts"]) ||
@@ -150,12 +146,13 @@ if (import.meta.main) {
     presetFile !== undefined &&
     (process.argv.length === 4 || process.argv.length === 5)
   ) {
-    const outcome = fromThrowable(() => {
+    await runCli("sillytavern-community-preset", () => {
       const bias =
         biasFile === undefined
           ? null
-          : requireArray(
-              readJsonFile(biasFile, "community bias"),
+          : decodeJsonFile(
+              Schema.Array(Schema.Unknown),
+              biasFile,
               "community bias",
             );
 
@@ -167,10 +164,6 @@ if (import.meta.main) {
 
       writeFileSync(1, stringifyJson(merged));
     });
-
-    if (!outcome.ok) {
-      fail("sillytavern-community-preset", outcome.error);
-    }
   } else {
     usage(
       `usage: ${process.argv[1] ?? "sillytavern-community-preset"} <overlay.json> <community-preset.json> [bias.json]`,

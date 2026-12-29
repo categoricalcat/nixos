@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
+import { withSyncCleanup } from "../ts-lib/outcome.ts";
 import {
   ensureGcRoots,
   initEmptyCacheDatabase,
@@ -20,7 +21,6 @@ import {
   queryValidStorePaths,
   syncIsolatedCacheDatabase,
 } from "./cache.ts";
-import { withSyncCleanup } from "./outcome.ts";
 
 const seedHostDatabase = (
   hostDatabasePath: string,

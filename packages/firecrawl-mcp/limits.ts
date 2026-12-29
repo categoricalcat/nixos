@@ -6,3 +6,5 @@ export const inputLimit = (isMedia: boolean) => (isMedia ? 256 : 32) * MEBIBYTE;
 
 // Maximum extracted payload or parser JSON output in bytes.
 export const OUTPUT_LIMIT = 256 * 1024;
+
+export const FILE_LIMIT = 48 * MEBIBYTE;

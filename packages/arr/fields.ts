@@ -4,7 +4,8 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-import { isRecord } from "./guards.ts";
+import { isRecord } from "../ts-lib/guards.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 
 export interface PatchResult {
   changed: boolean;
@@ -39,14 +40,6 @@ export const ENABLE_FLAGS = [
 
 export const capitalize = (name: string): string =>
   `${name.charAt(0).toUpperCase()}${name.slice(1).toLowerCase()}`;
-
-export const stripTrailingSlashes = (value: string): string => {
-  let end = value.length;
-
-  while (end > 0 && value.charAt(end - 1) === "/") end -= 1;
-
-  return value.slice(0, end);
-};
 
 export const isApiKeyField = (field: Record<string, unknown>): boolean =>
   field["privacy"] === "apiKey" || field["name"] === "apiKey";

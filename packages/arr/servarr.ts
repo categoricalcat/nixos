@@ -4,14 +4,11 @@
 
 import { isDeepStrictEqual } from "node:util";
 
-import {
-  ENABLE_FLAGS,
-  patchRecord,
-  stripMasked,
-  stripTrailingSlashes,
-} from "./fields.ts";
-import { isRecord } from "./guards.ts";
-import { fromAsync } from "./outcome.ts";
+import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { fetchJson, isAuthStatusError, pollUntil } from "../ts-lib/http.ts";
+import { errorMessage, fromAsync, Result } from "../ts-lib/outcome.ts";
+import { stripTrailingSlashes } from "../ts-lib/strings.ts";
+import { ENABLE_FLAGS, patchRecord, stripMasked } from "./fields.ts";
 
 export interface Client {
   req(
@@ -39,29 +36,14 @@ export class ServarrClient implements Client {
   ): Promise<unknown> {
     const url = `${this.base}/${path.replace(/^\/+/, "")}`;
 
-    const response = await fetch(url, {
-      // Conditional spread: exactOptionalPropertyTypes forbids an explicit
-      // body: undefined on RequestInit.
-      ...(payload !== undefined && { body: JSON.stringify(payload) }),
+    return fetchJson(url, {
       headers: { "Content-Type": "application/json", "X-Api-Key": this.apiKey },
       method,
-      signal: AbortSignal.timeout(timeoutSec * 1000),
+      payload,
+      timeoutMs: timeoutSec * 1000,
     });
-
-    const raw = await response.text();
-
-    if (!response.ok) {
-      throw new Error(
-        `${method} ${url} -> HTTP ${response.status}: ${raw.slice(0, 400)}`,
-      );
-    }
-
-    return raw === "" ? undefined : JSON.parse(raw);
   }
 }
-
-export const asRecords = (value: unknown): Record<string, unknown>[] =>
-  Array.isArray(value) ? value.filter(isRecord) : [];
 
 export const implementationOf = (item: Record<string, unknown>): string =>
   String(item["implementation"] ?? "").toLowerCase();
@@ -75,15 +57,14 @@ const readyFailure = async (
     client.req("GET", "system/status", undefined, 3),
   );
 
-  if (probe.ok) return undefined;
+  if (Result.isSuccess(probe)) return undefined;
 
-  const message =
-    probe.error instanceof Error ? probe.error.message : String(probe.error);
+  const message = errorMessage(probe.failure);
 
   // Servarr daemons reject keys for a while after SOPS rotation; only
   // a 401/403 surviving the grace period is fatal.
-  if (/HTTP 40[13]/.test(message) && performance.now() >= authGrace) {
-    throw probe.error;
+  if (isAuthStatusError(probe.failure) && performance.now() >= authGrace) {
+    throw probe.failure;
   }
 
   return `${name}: ${message}`;
@@ -94,32 +75,33 @@ export const waitReady = async (
   deadlineSec = 180,
   authGraceSec = 30,
 ): Promise<void> => {
-  const start = performance.now();
-  const deadline = start + deadlineSec * 1000;
-  const authGrace = start + authGraceSec * 1000;
-  const pending: Record<string, Client> = { ...clients };
-  let lastError = "";
+  const authGrace = performance.now() + authGraceSec * 1000;
+  const pending = { ...clients };
+  if (Object.keys(pending).length === 0) return;
+  await pollUntil<undefined>(
+    async () => {
+      let reason = "";
 
-  while (Object.keys(pending).length > 0 && performance.now() < deadline) {
-    for (const [name, client] of Object.entries(pending)) {
-      const failure = await readyFailure(name, client, authGrace);
+      for (const [name, client] of Object.entries(pending)) {
+        const failure = await readyFailure(name, client, authGrace);
+        if (failure === undefined) delete pending[name];
+        else reason = failure;
+      }
 
-      if (failure === undefined) delete pending[name];
-      else lastError = failure;
-    }
-
-    if (Object.keys(pending).length > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-  }
-
-  const names = Object.keys(pending);
-
-  if (names.length > 0) {
-    throw new Error(
-      `timed out waiting for ${names.toSorted((a, b) => a.localeCompare(b)).join(", ")}: ${lastError}`,
-    );
-  }
+      return Object.keys(pending).length === 0
+        ? { done: true, value: undefined }
+        : { done: false, reason };
+    },
+    {
+      deadlineSec,
+      intervalMs: 1000,
+      get label() {
+        return Object.keys(pending)
+          .toSorted((a, b) => a.localeCompare(b))
+          .join(", ");
+      },
+    },
+  );
 };
 
 type MatchFunction = (item: Record<string, unknown>) => boolean;

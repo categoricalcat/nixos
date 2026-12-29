@@ -1,12 +1,22 @@
 # Shared TypeScript library (`packages/ts-lib`), Effect 4, and `mk-ts-package`
 
-Status: Phases 1–6.5 complete. The user reported a passing `nix flake check` and switched `yifuwuqi` with the changes staged on top of `a1514ec`. Phase 7 starts with SillyTavern and Jellyfin.
+Status: Phases 7–8 passed the user’s flake check and were switched on `yifuwuqi`. CI bridge, Firecrawl and policy test changes are local. The new policy helper needs Git registration before the final flake check.
 
 ## Objective
 
 Eliminate cross-package TypeScript and Nix packaging duplication across the repository by introducing a shared `packages/ts-lib` library backed by the pure layer of Effect 4 (`effect/Result`, `effect/Schema`, `effect/Predicate`, `pipe`), consolidating the ~750+ lines of hand-written JSON/config validators onto `effect/Schema`, and extracting a shared Nix builder (`nix/mk-ts-package.nix`) for all Node 26 native-type-stripped TypeScript packages, ESLint, and tsconfig wiring.
 
 ## Current state
+
+All six runtime packages use the shared builder, Effect schemas and shared helpers. SillyTavern keeps the client and managed plugin standalone. Its installed checks use `withWorkdir` from `ts-lib/fs.ts`, keeping `node:test` outside the installed helper. Jellyfin validates nested targets before contacting the server. Digarr normalizes endpoints during decoding. Arr keeps profile, indexer and removal checks alongside the schemas. The shared writer uses complete writes and sets permissions on the open file before rename.
+
+The Phase 7–8 flake check covered the Arr integration suite and the CI bridge baseline. The subsequent CI bridge migration preserves the manifest and ledger versions, atomic writes, flock and the isolated SQLite cache. Firecrawl retains PostgreSQL, socket settings and parser modules. Both now use the shared builder.
+
+All ten compiler projects passed. The 68 files in the runtime manifests cover all local TypeScript imports. Local tests passed for ts-lib (25), Firecrawl offline fixtures (13) and three in-process policy handoff tests. CI bridge passed 25 of 26 tests. The sandbox denied the loopback listener. The policy subprocess test stalled and was stopped. The policy delivery and scenario suites require Home Manager fixtures.
+
+The extraction import used about 96 MiB RSS with the 384 MiB heap cap and 2 GiB address-space limit. This is an import measurement only. Bubblewrap could not create its network namespace in the sandbox. The Nix daemon was inaccessible. The local treefmt wrapper was used for changed files.
+
+### Baseline before consumer migrations
 
 The shared presets live in `packages/ts-lib/tsconfig/`. The independent `eslint-env` package lives in `packages/ts-lib/eslint/` with its own npm lockfile and compiler. The builder excludes this directory from library and consumer sources. The library TypeScript project includes only top-level TypeScript files.
 
@@ -40,12 +50,12 @@ Six runtime TypeScript packages (63 runtime files, 14,473 LOC) plus `packages/ai
   - `guards.ts`: `isRecord`, `isNonEmptyString`, `isNonBlankString`, `isStringArray`, `asRecords`, `ownEntry`, `hasErrorCode`.
   - `schema.ts`: re-exports `effect/Schema` as `Schema` plus `decodeOrThrow`, `decodeResult`, `decodeJson`, `decodeJsonResult`, `decodeJsonFile`, `NonEmptyString`, `NonBlankString`, `Port`, `HttpUrlString`, `RecordUnknown`, `StringRecord` (leveraging `Schema.optionalKey` for `exactOptionalPropertyTypes: true`).
   - `credentials.ts`: unified single-line and optional `key=value` secret readers (`SecretReadOptions`, `stripSingleLineEnding`, `readSecretFile`, `readCredential`, `loadCredentials`, `mustKey`, optional `EACCES` hint).
-  - `fs.ts`: `writeFileAtomic(filePath, contents, { mode?, dirMode?, fsync? })` preserving exact durability (`fsyncSync` for `ci-bridge`) and permission (`0o700`/`0o600` for `sillytavern` and `arr/seerr-overlay`) contracts, plus `AtomicWriteOptions`, `readTextIfExists`, `readStreamBytes`.
+  - `fs.ts`: `withWorkdir`, `writeFileAtomic(filePath, contents, { mode?, dirMode?, fsync? })` preserving exact durability (`fsyncSync` for `ci-bridge`) and permission (`0o700`/`0o600` for `sillytavern` and `arr/seerr-overlay`) contracts, plus `AtomicWriteOptions`, `readTextIfExists`, `readStreamBytes`.
   - `http.ts`: `FetchJsonOptions`, `PollOutcome`, `HttpError`, `parseRetryAfterMs`, `combineTimeoutSignal`, `fetchJson`, `pollUntil`, `isAuthStatusError`, `mediaBrowserAuthHeader`.
   - `json.ts`: `MergeOptions`, `stringifyJson`, `mergePatch` (prototype-pollution guarded, covering `jellyfin/merge.ts` and `sillytavern/json.ts`), `mergeUnknown`, `fillMissing`, `hasDrift`, `computeRecordPatch`, `canonicalJson`.
   - `strings.ts`: `stripTrailingSlashes(value, minLength = 0)`, `stripLeadingSlashes`, `compareCodeUnit`.
   - `cli.ts`: `fail`, `usage`, `runCli`.
-  - `test-support.ts`: `withWorkdir`, `mulberry32`, `shuffle`, `captureLogs` (kept out of runtime `installPhase` closures).
+  - `test-support.ts`: `mulberry32`, `shuffle`, `captureLogs` (kept out of runtime `installPhase` closures).
 - **Standalone targets:** Keep `packages/sillytavern/logit-bias-client.ts`, `packages/sillytavern/managed-logit-bias.ts`, `modules/services/ai/dsh/auto-continue-max-tokens.mjs`, and `packages/zero-parades/src/web/app.js` self-contained with no bundler added.
 - **Shared Nix builder (`nix/mk-ts-package.nix` + `nix/ts-modules.nix`):** Deduplicate the TypeScript package derivations and centralize `../ts-lib/tsconfig`, `../ts-lib`, shared `node_modules` (`node-types` + pruned `effect`), `chmod u+w ..` before linking `../node_modules` when `includeTsLib` is true, `tsc -p tsconfig.json`, `node --test`, `nodejs_26` `makeWrapper`, and `installCheckPhase` exit-2 checks—with extension hooks for package-specific needs (`firecrawl-mcp` PostgreSQL check + `parserModules` + `bwrap` env vars; `sillytavern` client/plugin builds and `.check.ts`; `ci-bridge` `util-linux` + `--disable-warning=ExperimentalWarning`). Added `"erasableSyntaxOnly": true` in `packages/ts-lib/tsconfig/node.json` and wired `nix/devshell.nix` for all TS packages including `ts-lib`, `digarr`, and `jellyfin`.
 
@@ -69,13 +79,16 @@ Six runtime TypeScript packages (63 runtime files, 14,473 LOC) plus `packages/ai
 - [x] (AI) Create `nix/mk-ts-package.nix` and wire `ts-lib`, `eslint`/tsconfig (`erasableSyntaxOnly` check in `packages/ts-lib/tsconfig/node.json`), `nix/packages.nix`, and `nix/devshell.nix` (adding `ts-lib`, `digarr`, `jellyfin`).
 - [x] (User) Run `nix build --no-link -L .#ts-lib .#eslint-env .#checks.x86_64-linux.nix-unit-tests` to verify `ts-lib` typechecks, passes all tests, and builds cleanly under Nix (`/nix/store/zp3sby94j5rx3fam0c3ldvd8kgy44m4g-ts-lib-0.1.0`, `effect` pruned to `18M`).
 - [x] (AI) Phase 6.5. Move ESLint and shared presets under ts-lib, update all consumers, hash management and documentation, and check compiler settings and tooling isolation locally.
-- [x] (User) Register all eight moved files and verify the pre-migration package builds through `nix flake check`. The staged diff includes all eight moves. The flake exposes each TypeScript package as a build check.
+- [x] (User) Register all eight moved files and verify the pre-migration package builds through `nix flake check`. Commit `d373f67` includes all eight moves. The flake exposes each TypeScript package as a build check.
 - [x] (AI) Phase 7 baseline at `a1514ec`. TypeScript no-emit and Node 26 tests passed for ts-lib (7 files), SillyTavern (6 files) and Jellyfin (4 files).
-- [ ] (AI) Migrate `packages/sillytavern` and `packages/jellyfin` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing their duplicated `outcome.ts`, `guards.ts`, `json.ts` primitives, `cli.ts`, `test-support.ts`, and client/poll/credential boilerplate (keeping `logit-bias-client.ts` and `managed-logit-bias.ts` standalone).
-- [ ] (AI) Migrate `packages/digarr` and `packages/arr` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, replacing hand-written parsers (`arr/targets.ts`, `arr/media-io.ts`, `digarr/merge.ts`), `credentials.ts`, `guards.ts`, `outcome.ts`, `servarr.ts`/`client.ts` HTTP+poll boilerplate, and `seerr-overlay.ts` atomic write.
-- [ ] (AI) Migrate `packages/ci-bridge` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing `outcome.ts` and shared `common.ts` duplicates (`isRecord`, `compareCodeUnit`, unused `trimTrailingSlash`, `readSecretFile`, `writeFileAtomic`, manifest/ledger validators) and deduplicating internal SQLite temp-table setup, exit-code normalization, and repeated default paths.
-- [ ] (AI) Migrate `packages/firecrawl-mcp` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing `outcome.ts`, `guards.ts`, `HttpError`/`retryAfter`/`compareCodeUnit`/`mulberry32`/`shuffle` duplicates, and deduplicating internal `readBytes`, `execFileWithStdin`, `combineTimeout`, and repeated limit/advisory-lock constants. Verify `extract.ts` stays lightweight under `bwrap`.
-- [ ] (AI) Audit `packages/ai-policies/*.test.ts` and `packages/ai-policies/check.nix`; migrate any shared helpers/tsconfig wiring if applicable, confirm global `rg '\btry\s*\{'` leaves only `packages/sillytavern/managed-logit-bias.ts`, and run `nix fmt -- --no-cache --fail-on-change` + local `node --test` suites.
+- [x] (AI) Migrate `packages/sillytavern` and `packages/jellyfin` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing their duplicated `outcome.ts`, `guards.ts`, `json.ts` primitives, `cli.ts`, `test-support.ts`, and client/poll/credential boilerplate (keeping `logit-bias-client.ts` and `managed-logit-bias.ts` standalone).
+- [x] (AI) Migrate `packages/digarr` and `packages/arr` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, replacing hand-written parsers (`arr/targets.ts`, `arr/media-io.ts`, `digarr/merge.ts`), `credentials.ts`, `guards.ts`, `outcome.ts`, `servarr.ts`/`client.ts` HTTP+poll boilerplate, and `seerr-overlay.ts` atomic write.
+- [x] (User) Verify the four Phase 7–8 migrations and CI bridge baseline with `nix flake check`. Switched `yifuwuqi`.
+- [x] (AI) Migrate `packages/ci-bridge` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing `outcome.ts` and shared `common.ts` duplicates (`isRecord`, `compareCodeUnit`, unused `trimTrailingSlash`, `readSecretFile`, `writeFileAtomic`, manifest/ledger validators) and deduplicating internal SQLite temp-table setup, exit-code normalization, and repeated default paths.
+- [x] (AI) Migrate `packages/firecrawl-mcp` to `packages/ts-lib` + `effect/Schema` + `mk-ts-package.nix`, removing `outcome.ts`, `guards.ts`, `HttpError`/`retryAfter`/`compareCodeUnit`/`mulberry32`/`shuffle` duplicates, and deduplicating internal `readBytes`, `execFileWithStdin`, `combineTimeout`, and repeated limit/advisory-lock constants.
+- [ ] (AI) Verify the installed extraction worker under Bubblewrap with representative inputs on a host that allows user namespaces.
+- [x] (AI) Audit the policy check and tests. Share policy fixture readers in `packages/ai-policies/test-support.ts` and keep the standalone handoff independent. The shared tsconfig is already wired. Only `managed-logit-bias.ts` retains a `try` block in JS/TS sources.
+- [ ] (User) Register the new helper with `git add -N -- packages/ai-policies/test-support.ts` if still untracked. Run `nix fmt -- --no-cache --fail-on-change` and `nix flake check` to verify these changes with the generated fixtures and disposable PostgreSQL cluster.
 - [ ] (User) Run the full Nix build and check gate across all TypeScript packages, SillyTavern checks, `ai-policies`, `dsh-auto-continue`, `nix-unit-tests`, and `treefmt`, plus closure-size inspection; review the diff and own staging, commit, and deployment.
 
 ## Rollout order

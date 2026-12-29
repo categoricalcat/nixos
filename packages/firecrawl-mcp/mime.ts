@@ -1,4 +1,4 @@
-import { isRecord } from "./guards.ts";
+import { isRecord } from "../ts-lib/guards.ts";
 import { OUTPUT_LIMIT } from "./limits.ts";
 
 const exact =

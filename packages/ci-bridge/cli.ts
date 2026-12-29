@@ -7,15 +7,23 @@
 
 import { parseArgs } from "node:util";
 
+import { readSecretFile } from "../ts-lib/credentials.ts";
+import { fromAsync, Result } from "../ts-lib/outcome.ts";
 import { parseProbeTargets, runBuild } from "./build.ts";
 import { initEmptyCacheDatabase } from "./cache.ts";
-import { readSecretFile } from "./common.ts";
 import { resolveDeploy } from "./deploy-gate.ts";
 import { runEval } from "./eval.ts";
-import { fromAsync } from "./outcome.ts";
 import { runPublish } from "./publish.ts";
 
 class UsageError extends Error {}
+
+const defaults = {
+  cacheDb: "/var/lib/nix-cache/db.sqlite",
+  gcRootsBase: "/nix/var/nix/gcroots/ci-runs",
+  hostDb: "/nix/var/nix/db/db.sqlite",
+  ledger: "/var/lib/nix-cache/ledger.json",
+  runsDir: "/var/lib/nix-builder/ci-runs",
+};
 
 const requireString = (
   values: Record<string, boolean | string | string[] | undefined>,
@@ -85,15 +93,13 @@ const runEvalCommand = async (arguments_: readonly string[]): Promise<void> => {
     event: requireString(values, "event"),
     flakeRef: optionalString(values, "flake") ?? ".#hydraJobs",
     gcRootsBaseDirectory:
-      optionalString(values, "gcroots-base") ?? "/nix/var/nix/gcroots/ci-runs",
-    hostDatabasePath:
-      optionalString(values, "host-db") ?? "/nix/var/nix/db/db.sqlite",
+      optionalString(values, "gcroots-base") ?? defaults.gcRootsBase,
+    hostDatabasePath: optionalString(values, "host-db") ?? defaults.hostDb,
     maxMemoryMiB: parseInteger(optionalString(values, "max-memory-size"), 4608),
     repository: requireString(values, "repo"),
     revision: requireString(values, "rev"),
     runKey: requireString(values, "run-key"),
-    runsDirectory:
-      optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
+    runsDirectory: optionalString(values, "runs-dir") ?? defaults.runsDir,
     workers: parseInteger(optionalString(values, "workers"), 2),
   });
 
@@ -125,7 +131,7 @@ const runBuildCommand = async (
   const result = await runBuild({
     ...(drvPath !== undefined && { drvPath }),
     gcRootsBaseDirectory:
-      optionalString(values, "gcroots-base") ?? "/nix/var/nix/gcroots/ci-runs",
+      optionalString(values, "gcroots-base") ?? defaults.gcRootsBase,
     job: requireString(values, "job"),
     localSlots: parseInteger(optionalString(values, "local-slots"), 2),
     locksDirectory:
@@ -138,8 +144,7 @@ const runBuildCommand = async (
       parseInteger(optionalString(values, "probe-ttl-seconds"), 15) * 1000,
     remoteProbes: parseProbeTargets(optionalString(values, "remote-probe")),
     runKey: requireString(values, "run-key"),
-    runsDirectory:
-      optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
+    runsDirectory: optionalString(values, "runs-dir") ?? defaults.runsDir,
   });
 
   const icon = result.status === "ok" ? "✔" : "✘";
@@ -174,23 +179,19 @@ const runPublishCommand = async (
       "main",
       "develop",
     ]),
-    cacheDatabasePath:
-      optionalString(values, "cache-db") ?? "/var/lib/nix-cache/db.sqlite",
+    cacheDatabasePath: optionalString(values, "cache-db") ?? defaults.cacheDb,
     gcRootsBaseDirectory:
-      optionalString(values, "gcroots-base") ?? "/nix/var/nix/gcroots/ci-runs",
+      optionalString(values, "gcroots-base") ?? defaults.gcRootsBase,
     gcRootsDirectory:
       optionalString(values, "gcroots-dir") ?? "/nix/var/nix/gcroots/nix-cache",
-    hostDatabasePath:
-      optionalString(values, "host-db") ?? "/nix/var/nix/db/db.sqlite",
+    hostDatabasePath: optionalString(values, "host-db") ?? defaults.hostDb,
     keepPerBranch: parseInteger(optionalString(values, "keep-per-branch"), 3),
-    ledgerPath:
-      optionalString(values, "ledger") ?? "/var/lib/nix-cache/ledger.json",
+    ledgerPath: optionalString(values, "ledger") ?? defaults.ledger,
     lockPath:
       optionalString(values, "publish-lock") ??
       "/var/lib/nix-cache/.publish.lock",
     runKey: requireString(values, "run-key"),
-    runsDirectory:
-      optionalString(values, "runs-dir") ?? "/var/lib/nix-builder/ci-runs",
+    runsDirectory: optionalString(values, "runs-dir") ?? defaults.runsDir,
   });
 
   console.log(JSON.stringify(summary));
@@ -206,7 +207,7 @@ const runInitCacheCommand = (arguments_: readonly string[]): void => {
   });
 
   initEmptyCacheDatabase(
-    optionalString(values, "cache-db") ?? "/var/lib/nix-cache/db.sqlite",
+    optionalString(values, "cache-db") ?? defaults.cacheDb,
   );
 };
 
@@ -254,8 +255,7 @@ const runResolveCdCommand = async (
     ...(expectedChecksPath !== undefined && { expectedChecksPath }),
     expectedHostsPath: requireString(values, "expected-hosts"),
     hosts: splitList(requireString(values, "hosts"), []),
-    ledgerPath:
-      optionalString(values, "ledger") ?? "/var/lib/nix-cache/ledger.json",
+    ledgerPath: optionalString(values, "ledger") ?? defaults.ledger,
     ...(outputPath !== undefined && { outputPath }),
     repository: requireString(values, "repo"),
     revision: requireString(values, "rev"),
@@ -306,9 +306,9 @@ export const main = async (
     }
   });
 
-  if (outcome.ok) return;
+  if (Result.isSuccess(outcome)) return;
 
-  const { error } = outcome;
+  const error = outcome.failure;
 
   if (
     error instanceof UsageError ||
