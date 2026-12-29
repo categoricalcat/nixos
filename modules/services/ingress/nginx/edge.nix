@@ -20,8 +20,7 @@ let
   dnsDomain = "dns.${allAddresses.baseDomain}";
   dohProxy = "http://127.0.0.1:${toString addresses.services.adguardhome.port}/dns-query";
   # Use Cloudflare's public DNS exclusively for ACME propagation since we use Cloudflare DNS-01
-  cloudflareIpv4 = lib.filter (ns: !lib.hasInfix ":" ns) addresses.dns.cloudflare;
-  acmeResolvers = map (ns: "--dns.resolvers=${ns}:53") cloudflareIpv4;
+  acmeResolvers = map (ns: "--dns.resolvers=${ns}:53") allAddresses.dnsProviders.cloudflare.ipv4;
   proxyLib = import ./proxy-vhosts.nix { inherit lib config; };
   authGate = proxyLib.mkAuthGate { inherit allAddresses; };
   yitaishi = allAddresses.hosts.yitaishi;
@@ -47,6 +46,10 @@ in
         environmentFile = config.sops.secrets.cloudflare_api_token.path;
         extraLegoFlags = acmeResolvers;
         group = "nginx";
+        # useACMEHost reloads nginx only; AdGuard Home holds the cert in memory
+        # for :853 DoT/DoQ and must restart on renewal so yifuwuqi's strict DoT
+        # stub never hits an expired leaf.
+        reloadServices = lib.optional config.services.adguardhome.enable "adguardhome.service";
         # Stage 5a: P-384 leaf (CNSA 2.0); renews on next ACME run after deploy.
         keyType = "ec384";
       };
@@ -148,12 +151,12 @@ in
         };
 
         # Local test vhost
-        "yirukou.local" = {
-          serverName = "yirukou.local";
+        "yirukou.lan" = {
+          serverName = "yirukou.lan";
           forceSSL = false;
           locations."/".extraConfig = ''
             default_type text/plain;
-            return 200 "yirukou.local ok";
+            return 200 "yirukou.lan ok";
           '';
         };
 

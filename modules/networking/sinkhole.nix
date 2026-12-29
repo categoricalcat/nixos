@@ -3,6 +3,15 @@
 let
   ipv4 = addresses.network.sinkhole.ipv4.host;
   ipv6 = addresses.network.sinkhole.ipv6.host;
+  rejectRules = ''
+    # IPv4 Sinkhole
+    ip daddr ${ipv4} meta l4proto tcp counter reject with tcp reset
+    ip daddr ${ipv4} counter reject with icmp type port-unreachable
+
+    # IPv6 Sinkhole
+    ip6 daddr ${ipv6} meta l4proto tcp counter reject with tcp reset
+    ip6 daddr ${ipv6} counter reject with icmpv6 type port-unreachable
+  '';
 in
 {
   networking.nftables = {
@@ -11,40 +20,23 @@ in
     tables.sinkhole = {
       family = "inet";
       content = ''
+        chain reject_sinkhole {
+          ${rejectRules}
+        }
+
         chain input {
           type filter hook input priority -1; policy accept;
-
-          # IPv4 Sinkhole
-          ip daddr ${ipv4} meta l4proto tcp counter reject with tcp reset
-          ip daddr ${ipv4} counter reject with icmp type port-unreachable
-
-          # IPv6 Sinkhole
-          ip6 daddr ${ipv6} meta l4proto tcp counter reject with tcp reset
-          ip6 daddr ${ipv6} counter reject with icmpv6 type port-unreachable
+          jump reject_sinkhole
         }
 
         chain forward {
           type filter hook forward priority -1; policy accept;
-
-          # IPv4 Sinkhole
-          ip daddr ${ipv4} meta l4proto tcp counter reject with tcp reset
-          ip daddr ${ipv4} counter reject with icmp type port-unreachable
-
-          # IPv6 Sinkhole
-          ip6 daddr ${ipv6} meta l4proto tcp counter reject with tcp reset
-          ip6 daddr ${ipv6} counter reject with icmpv6 type port-unreachable
+          jump reject_sinkhole
         }
 
         chain output {
           type filter hook output priority -1; policy accept;
-
-          # IPv4 Sinkhole
-          ip daddr ${ipv4} meta l4proto tcp counter reject with tcp reset
-          ip daddr ${ipv4} counter reject with icmp type port-unreachable
-
-          # IPv6 Sinkhole
-          ip6 daddr ${ipv6} meta l4proto tcp counter reject with tcp reset
-          ip6 daddr ${ipv6} counter reject with icmpv6 type port-unreachable
+          jump reject_sinkhole
         }
       '';
     };

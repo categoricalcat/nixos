@@ -85,7 +85,7 @@ Consequences that are load-bearing, not bugs:
   on those interfaces in prerouting, input, output, and forward.
 - Blocked AAAA answers (`2620:4f:8000::1`) are off-link for clients, so
   they fail locally. nft sinkhole rules still apply on yirukou itself.
-- Dual-stack **LAN** names (`.lan` / `.local`) can prefer ULA via `gai.conf`.
+- Dual-stack **LAN** names (`.lan`) can prefer ULA via `gai.conf`.
   Dual-stack **internet** names have no IPv6 route, so they use IPv4 with no
   Happy Eyeballs delay.
 - Local DNS transport prefers `[::1]` / LAN ULA and keeps IPv4 as fallback.
@@ -166,5 +166,5 @@ Do not re-enable WAN RA or LAN GUA until **all** of these are true:
 Out of scope unless explicitly redesigned: NAT66, NPTv6, NDP-proxy of the CPE
 `/64`, tunnel brokers, and advertising GUA or ULA into Tailscale.
 
-ULA stays even after GUA exists. Service binds, RDNSS, `.lan` / `.local`
+ULA stays even after GUA exists. Service binds, RDNSS, `.lan`
 AAAA, and the sinkhole should not jump to a prefix the ISP can withdraw.

@@ -5,13 +5,10 @@
 }:
 let
   mkSshRewrite =
-    host: alias:
-    let
-      ip = lib.attrByPath alias.path null host;
-    in
-    lib.optionalString (ip != null && (host.ssh.listenPort or null) != null) ''
-      Host ${host.hostName}.${alias.suffix}
-          HostName ${ip}
+    host: record:
+    lib.optionalString ((host.ssh.listenPort or null) != null) ''
+      Host ${record.fqdn}
+          HostName ${record.ip}
           Port ${toString host.ssh.listenPort}
     '';
 
@@ -30,9 +27,18 @@ let
           Port ${toString host.ssh.listenPort}
     '';
 
+  # Group by fqdn and take the first record (IPv6 for dual-stack `.lan`, IPv4
+  # for `.ts`) so OpenSSH never receives duplicate `Host <fqdn>` stanzas.
+  primaryRecordsFor =
+    hostName:
+    let
+      byFqdn = lib.groupBy (r: r.fqdn) (lib.filter (r: r.hostName == hostName) allAddresses.hostRecords);
+    in
+    lib.mapAttrsToList (_: builtins.head) byFqdn;
+
   dynamicSshConfig = lib.concatStringsSep "\n" (
     builtins.concatMap (
-      host: [ (mkBareRewrite host) ] ++ (map (alias: mkSshRewrite host alias) allAddresses.aliases)
+      host: [ (mkBareRewrite host) ] ++ (map (mkSshRewrite host) (primaryRecordsFor host.hostName))
     ) (builtins.attrValues allAddresses.hosts)
   );
 

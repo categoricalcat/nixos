@@ -108,7 +108,7 @@ ______________________________________________________________________
   - Input SNAT: `tailscale0` connections to `10.42.0.1` TCP `80`/`443` are rewritten to source `10.42.0.1`, so subnet-route Tailnet clients pass nginx's LAN-only allowlist.
   - Forwarding enabled between Tailscale and LAN subnet `10.42.0.0/24`.
   - LAN and VLAN 42 are isolated from each other across all forwarding traffic.
-- **DNS Enforcement**: Explicit per-interface DNAT in `yirukou-dns` redirects TCP/UDP `53` on `br0`, `enp2s0.42`, and `tailscale0` to local AdGuard Home bind addresses (exempting MagicDNS and `br0`/`tailscale0` queries to yifuwuqi's secondary stub). Off-net TCP/UDP `853` (DoT/DoQ) and TCP/UDP `443` (DoH/DoH3) to public DNS resolver IPs (`publicDnsResolvers.ipv4`) are rejected with TCP RST / ICMP port-unreachable.
+- **DNS Enforcement**: Explicit per-interface DNAT in `yirukou-dns` redirects TCP/UDP `53` on `br0`, `enp2s0.42`, and `tailscale0` to local AdGuard Home bind addresses (exempting MagicDNS and `br0`/`tailscale0` queries to yifuwuqi's secondary stub). Off-net TCP/UDP `853` (DoT/DoQ) and TCP/UDP `443` (DoH/DoH3) to public DNS resolver IPs (`publicDnsResolvers.ipv4`) are rejected with TCP RST / ICMP port-unreachable, with a narrow exception admitting `yifuwuqi` (`10.42.0.2`) to Quad9 TCP `853` for `dns-recovery` DoT failover.
 - **IPv6 WAN policy**: IPv6 is dropped on both WANs in prerouting, input,
   output, and forwarding. No WAN RA, ND, or DHCPv6 handling remains, and no
   IPv6 traffic can enter or leave the edge.
@@ -137,16 +137,24 @@ ______________________________________________________________________
 - **AdGuard Home**: DNS binds an explicit address list (`::1`, both segment
   ULAs `fd75:c55f:6d19:1::1` and `fd75:c55f:6d19:2::1`, `127.0.0.1`,
   `10.42.0.1`, `10.42.42.1`, and the Tailscale IPv4 address); the `::`
-  wildcard is gone, so
-  no listener touches a WAN address. The Web UI remains IPv4. Upstream is
-  `[::1]:5335` with `127.0.0.1:5335` as fallback. Custom-IP blocking uses
-  RFC 7534 AS112 `192.175.48.1` and `2620:4f:8000::1`.
+  wildcard is gone, so no listener touches a WAN address. The Web UI remains
+  IPv4 (`GOMEMLIMIT = 1024MiB`). Upstreams are `[::1]:5335` and
+  `127.0.0.1:5335` (`fallback_dns = []`, `use_private_ptr_resolvers = true`,
+  `upstream_timeout = 5s`, `serve_http3 = false`). Custom-IP blocking uses RFC
+  7534 AS112 `192.175.48.1` and `2620:4f:8000::1`. ACME `reloadServices`
+  restarts `adguardhome.service` on certificate renewal.
 - **Unbound**: Listens on `127.0.0.1:5335` and `[::1]:5335`, with `do-ip6`
-  kept on so the `::1` listener exists. Outbound iteration is IPv4 in practice
-  because the host holds no IPv6 default route. It retains the IPv4 LAN Valkey
-  backend.
-- **System resolver**: `::1` first, then `127.0.0.1`. Kea DHCPv4 option 6
-  stays IPv4-only; SLAAC clients get the segment ULA through RDNSS.
+  kept on so the `::1` listener exists (`do-not-query-address: ::/0` keeps
+  outbound iteration IPv4-only). Serves authoritative `.lan`/`.ts` `static`
+  zones and reverse PTRs from `allAddresses.hostRecords`, mirrors the RFC 8806
+  root zone, and uses host-local Valkey over `/run/redis/redis.sock` (`512mb`
+  cap, `128m`/`256m` Unbound caches).
+- **System resolver**: `::1` first, then `127.0.0.1`, guarded by shared
+  `dns-recovery` probing both loopback families plus Unbound `:5335` with Quad9
+  DoT fallback. DoT covers NSS lookups only: with no stub listener here,
+  `/etc/resolv.conf` lists Quad9 itself during a fallback, so programs that read
+  it directly query `:53` in plaintext. Kea DHCPv4 hands out
+  `10.42.0.1, 10.42.0.2`; SLAAC RA RDNSS advertises both LAN ULAs (`fd75:c55f:6d19:1::1`, `fd75:c55f:6d19:1::2`).
 - **Encrypted DNS**: Serves DoT, DoQ, and DoH on `dns.aset.love` (853, 3443, nginx `/dns-query` on 443). AGH DDR advertises DoH `:3443` and DoQ `:853` for `_dns.resolver.arpa`; DoT is omitted (no IP SANs). Manual DoT to `:853` still works. No DNR / Kea DHCPv6.
 
 ### 5.2 Nginx Ingress Reverse Proxy

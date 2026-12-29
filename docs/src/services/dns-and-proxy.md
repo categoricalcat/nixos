@@ -36,18 +36,24 @@ One recursive pipeline, on `yirukou`, and one stub that forwards to it.
 │              │ unix socket                                   │
 │  ┌───────────▼───────────┐                                  │
 │  │ Valkey L2 Cache       │                                  │
-│  │ (1gb, local only)     │                                  │
+│  │ (512mb, local only)   │                                  │
 │  └───────────────────────┘                                  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 Only `yirukou` runs AdGuard Home and Unbound (`modules/services/dns/adguardhome.nix`,
-`modules/services/dns/unbound.nix`); it is the LAN's recursive resolver. Kea DHCP
-still hands out both `10.42.0.1` and `10.42.0.2`, and RA RDNSS both ULAs, so
-clients keep a second address to try — but the second address is now
-`yifuwuqi`'s `systemd-resolved` stub, which answers no query locally and
-forwards every one of them to `yirukou`'s AdGuard over DNS-over-TLS. The stub is
-the whole of `yifuwuqi`'s resolver: no AdGuard, no Unbound, no cache.
+`modules/services/dns/unbound.nix`); it is the LAN's recursive and internal
+authoritative resolver. Kea DHCP hands out both `10.42.0.1` and `10.42.0.2`,
+and RA RDNSS advertises both ULAs (`fd75:c55f:6d19:1::1` and
+`fd75:c55f:6d19:1::2`). While `yirukou` is healthy, `yifuwuqi`'s
+`systemd-resolved` stub (`Cache = "no"`) forwards every query straight back to
+`yirukou`'s AdGuard over verified DoT (`#dns.aset.love:853`), so all LAN
+devices remain forcibly governed by `yirukou`'s filtering and authority. If
+`yirukou` DNS fails, `yifuwuqi`'s `dns-recovery` timer detects the direct
+`:853` DoT probe failure and swaps `resolved` via a runtime drop-in to verified
+Quad9 DoT (`9.9.9.9#dns.quad9.net`, `149.112.112.112#dns.quad9.net`,
+`DNSOverTLS = "yes"`), restoring `yirukou:853` automatically once the probe
+recovers.
 
 Local DNS is dual-stack over the LAN ULA with IPv6 preferred and IPv4 kept as
 fallback everywhere: host resolvers list the ULA or `::1` before IPv4, and
@@ -56,12 +62,12 @@ depends on public IPv6 — there is no IPv6 default route or egress, so public
 domains and all proxy/backend traffic are contacted over IPv4. Background:
 [IPv6 ULA vs GUA](../networking/ipv6-ula-gua.md).
 
-The stub is a single encrypted hop, not a second cache. `yifuwuqi` never
-resolves anything on its own behalf either: `eno1` carries `Domains = ~.` and
-the two DoT upstreams, while `enp4s0` runs `UseDNS = false`, `tailscale0` runs
-with `acceptDns = false`, and `FallbackDNS` is empty. Losing `eno1` therefore
-leaves that host with no resolver at all rather than a silent plaintext one;
-the `resolver-path` contract pins all three.
+The stub is a single encrypted hop, not a second cache. `yifuwuqi` configures
+its DoT upstreams globally in `services.resolved.settings.Resolve` with no
+per-link `DNS=` on `eno1`, while `enp4s0` runs `UseDNS = false`, `tailscale0`
+runs with `acceptDns = false`, and `FallbackDNS` is empty. Neither primary nor
+`dns-recovery` failover ever falls back to plaintext DNS; the `resolver-path`
+contract pins all of these invariants.
 
 ### 1.1 AdGuard Home (The Edge Filter)
 
@@ -71,38 +77,36 @@ the `resolver-path` contract pins all three.
   `fd75:c55f:6d19:2::1`, `127.0.0.1`, `10.42.0.1`, and its Tailscale address.
   It also binds VLAN 42's `10.42.42.1` for DHCPv4 clients.
   No listener binds a WAN address. Web management is IPv4 on port `3333`.
-- **Memory Caching**: 64 MiB in-memory cache (`cache_enabled = true`, `cache_optimistic = true`, `cache_ttl_max = 300`) with `GOMEMLIMIT = 2560MiB`.
+- **Memory Caching**: 64 MiB in-memory cache (`cache_enabled = true`, `cache_optimistic = true`, `cache_ttl_max = 300`, `cache_optimistic_max_age = "1h"`) with `GOMEMLIMIT = 1024MiB`. `adguardhome.service` uses loose `wants`/`after` ordering on `unbound.service` (not `bindsTo`/`partOf`), so Unbound restarts do not tear down AdGuard or its optimistic cache.
 - **Filtering Blocklists**:
-  - `Hagezi Multi PRO` (Tracker & malware protection; `Hagezi Multi PRO++` stays defined but disabled)
+  - `Hagezi Multi PRO` (Tracker & malware protection)
   - `Hagezi TIF` (Threat Intelligence Feeds)
   - Custom rules: `||api.miwifi.com^`
-- **DNS Rewrites**:
+- **DNS Rewrites (split-horizon only)**:
   - `*.aset.love` $\\to$ `10.42.0.1` (Points all subdomains to `yirukou` reverse proxy)
   - `ssh.aset.love` $\\to$ `10.42.0.2` (Plain SSH to `yifuwuqi` on `24212` over the LAN and the Tailnet subnet route; the Cloudflare tunnel is `cloudflare.aset.love`)
-  - Dynamic host rewrites generated for `.lan`/`.local`/`.ts` aliases. `.lan` and `.local` answer both A and AAAA (the LAN ULA), so internal names are reached over IPv6; `.ts` and the `aset.love` wildcards stay IPv4-only because nginx and its backends stay on IPv4.
   - Optional private rewrites from `/persist/keys/adguardhome/rewrites.yaml` (`0640 root:nginx` inside `0750 root:nginx` on `yirukou`): YAML list of `{ domain, answer, enabled? }` entries (e.g. `- domain: local.work.com` / `answer: 10.42.0.2`; `enabled` defaults to `true`) appended in `adguardhome` `preStart` via `yq-go`, keeping private hostnames out of git, `/nix/store`, and SOPS. Restart `adguardhome` after editing.
+  - Internal `.lan` and `.ts` host records plus reverse PTRs live authoritatively in Unbound (projected from `allAddresses.hostRecords`); `.local` is no longer served via unicast DNS (RFC 6762).
 - **Encrypted DNS Endpoints**:
-  - DNS-over-TLS (DoT): Port `853` on `dns.aset.love` (manual clients; AGH DDR omits DoT without IP SANs on the ACME cert)
+  - DNS-over-TLS (DoT): Port `853` on `dns.aset.love` (manual clients + `yifuwuqi` stub; ACME `reloadServices` restarts `adguardhome.service` on cert renewal; AGH DDR omits DoT without IP SANs on the ACME cert)
   - DNS-over-QUIC (DoQ): Port `853` on `dns.aset.love`
-  - DNS-over-HTTPS (DoH): nginx terminates TLS on `443` for the trusted LAN and accepts both `/dns-query` and `/dns-query/<ClientID>`. The DDR listener on `3443` binds only the IPv4 address returned for `dns.aset.love` and accepts only exact `/dns-query`, for the LAN and VLAN 42. Both listeners forward HTTP to AdGuard on loopback. AdGuard's own HTTPS listener is loopback-only; its configured port is what DDR advertises.
+  - DNS-over-HTTPS (DoH): nginx terminates TLS on `443` for the trusted LAN and accepts both `/dns-query` and `/dns-query/<ClientID>`. The DDR listener on `3443` binds only the IPv4 address returned for `dns.aset.love` and accepts only exact `/dns-query`, for the LAN and VLAN 42. Both listeners forward HTTP to AdGuard on loopback (`trusted_proxies = ["127.0.0.1/32", "::1/128"]`, `serve_http3 = false`). AdGuard's own HTTPS listener is loopback-only; its configured port is what DDR advertises.
 - **DDR**: `dns.handle_ddr = true`. AGH answers SVCB for `_dns.resolver.arpa` with target `dns.aset.love` (DoH `:3443`, DoQ `:853`). The `:53` intercept still delivers those queries to AGH. Unbound does not serve this name. There is no DNR (Kea stays DHCPv4-only; RA is RDNSS only).
-- **Upstream Forwarding**: Queries prefer local Unbound at `[::1]:5335` with
-  `127.0.0.1:5335` retained as fallback. Bootstrap and local PTR upstreams list
-  IPv6 first with `bootstrap_prefer_ipv6 = false`, and `ipv6_disabled` stays
-  false so ULA AAAA answers work.
+- **Upstream Forwarding**: Queries forward to local Unbound at `[::1]:5335` and `127.0.0.1:5335` (`fallback_dns = []`, `upstream_timeout = "5s"`, `use_private_ptr_resolvers = true`). Bootstrap and local PTR upstreams use the same loopback pair with `bootstrap_prefer_ipv6 = false`, and `ipv6_disabled` stays false so ULA AAAA answers work.
 - **Blocking**: Custom-IP blocking returns RFC 7534 AS112 `192.175.48.1` for A
   and `2620:4f:8000::1` for AAAA. Only yirukou assigns the sinkhole addresses
   on `br0`. Clients hold no IPv6 default route, so the blocked AAAA is
   unreachable and fails immediately without a round trip.
 
-### 1.2 Unbound (The Recursive Root Resolver)
+### 1.2 Unbound (The Recursive & Internal Authoritative Resolver)
 
 - **Binding**: Listens on `127.0.0.1:5335` and `[::1]:5335`; ACLs allow only
   IPv4 and IPv6 loopback.
+- **Authoritative Internal Zones & RFC 8806 Root Mirror**: Serves `.lan` and `.ts` as `static` `local-zone`s with forward A/AAAA (`local-data`) and bijective reverse PTRs (`local-data-ptr`) projected from `allAddresses.hostRecords`, returning local `NXDOMAIN` for nonexistent internal names without leaking queries off-net. Mirrors the root zone (`auth-zone "."` from `internic.net` with `zonemd-check = true` and `fallback-enabled = true`).
 - **Transport**: `do-ip6` stays `yes` because disabling it would also remove
   the `::1` listener AdGuard uses. Iteration to the internet is IPv4 in
-  practice, since `yirukou` has no IPv6 default route.
-- **Host-local Valkey L2 Cache**: Configured with `module-config: "validator cachedb iterator"`. `yirukou` runs its own Valkey and reaches it over the unix socket `/run/redis/redis.sock`; the cache survives Unbound restarts and reboots via RDB snapshots. It is never shared across the LAN: `cachedb` is synchronous, and the thread waiting on redis cannot serve other DNS queries, so upstream warns that frequent timeouts make Unbound "effectively unusable with this backend". A shared instance meant the resolver stalled whenever the link to the cache host dropped.
+  practice, since `yirukou` has no IPv6 default route (`do-not-query-address: ::/0`).
+- **Host-local Valkey L2 Cache**: Configured with `module-config: "validator cachedb iterator"` (`msg-cache-size = 128m`, `rrset-cache-size = 256m`, `unbound.service` `wants`/`after` `redis.service`). `yirukou` runs its own Valkey (`512mb` ceiling) over `/run/redis/redis.sock`; the cache survives Unbound restarts and reboots via RDB snapshots. It is never shared across the LAN: `cachedb` is synchronous, and the thread waiting on redis cannot serve other DNS queries.
 - **Stale-While-Revalidate (SWR)**: `serve-expired = "yes"`, `serve-expired-ttl = 86400`, `serve-expired-reply-ttl = 30` ensures queries are answered immediately from cache while background tasks revalidate expiring records.
 - **Control Socket & Metrics**: Control socket `/run/unbound/unbound.ctl` allows CLI inspection via `unbound-control` and feeds the Prometheus `unbound-exporter` with extended metrics.
 

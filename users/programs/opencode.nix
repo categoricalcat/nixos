@@ -30,6 +30,11 @@ let
     (deny "question" "*")
     (deny "subagent" "*")
   ];
+  remoteMcp = url: {
+    type = "remote";
+    inherit url;
+    codemode = false;
+  };
 in
 {
   # yifuwuqi is the sole agent orchestrator; client hosts access OpenCode
@@ -220,13 +225,21 @@ in
       # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still
       # emits the deprecated v1 `mcp.<name>` form. Code Mode stays off so
       # tools remain native for llama.cpp's grammar and research's allow-list.
-      // lib.optionalAttrs (config.programs.mcp.servers != { }) {
-        mcp.servers = lib.mapAttrs (_: s: {
-          type = "local";
-          command = [ s.command ] ++ s.args;
-          environment = s.env;
-          codemode = false;
-        }) config.programs.mcp.servers;
+      # Railway/Figma/Jira stay OpenCode-only remotes; shared mcp.json is
+      # still Firecrawl for the other clients.
+      // {
+        mcp.servers =
+          lib.mapAttrs (_: s: {
+            type = "local";
+            command = [ s.command ] ++ s.args;
+            environment = s.env;
+            codemode = false;
+          }) config.programs.mcp.servers
+          // {
+            railway = remoteMcp "https://mcp.railway.com";
+            figma = remoteMcp "https://mcp.figma.com/mcp";
+            jira = remoteMcp "https://mcp.atlassian.com/v2/mcp";
+          };
       };
     };
 

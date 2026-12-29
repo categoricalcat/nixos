@@ -57,6 +57,8 @@ let
       ingress.edgeProxyHeaders
       ingress.vhostNaming
       networking.edgeNoTcp
+      networking.dnsAuthority
+      networking.dnsHygiene
       gang.deploySshPort
       gang.cdRegistry
     ]

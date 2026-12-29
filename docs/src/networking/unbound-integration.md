@@ -50,6 +50,7 @@ ______________________________________________________________________
   - `qname-minimisation = "yes"` (only sends the necessary domain segment to root/TLD servers)
   - `hide-identity = "yes"`, `hide-version = "yes"`
   - `harden-glue = "yes"`, `harden-dnssec-stripped = "yes"`
+- **Authoritative Internal Zones & RFC 8806 Root Zone**: Serves `.lan` and `.ts` as `static` `local-zone`s with forward A/AAAA (`local-data`) and reverse PTR (`local-data-ptr`) entries generated from `allAddresses.hostRecords`, plus a local copy of `"."` (`auth-zone` with `zonemd-check = true` and `fallback-enabled = true`).
 - **Control Socket**: Local control socket enabled at `/run/unbound/unbound.ctl`.
 
 ______________________________________________________________________
@@ -89,4 +90,3 @@ ______________________________________________________________________
 - `modules/services/dns/adguardhome.nix`
 - `modules/services/valkey.nix`
 - `hosts/yirukou/services.nix`
-- `hosts/yifuwuqi/services.nix`

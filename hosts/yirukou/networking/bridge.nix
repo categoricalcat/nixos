@@ -47,7 +47,7 @@ in
         ipv6SendRAConfig = {
           RouterLifetimeSec = 0;
           EmitDNS = true;
-          DNS = lan.ipv6.host;
+          DNS = lib.concatStringsSep " " addresses.dns.lanServersV6;
         };
         ipv6Prefixes = [ { Prefix = lan.ipv6.cidr; } ];
         linkConfig.RequiredForOnline = "routable";

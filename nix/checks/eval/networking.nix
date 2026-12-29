@@ -47,12 +47,10 @@
     contractIssues "edge-no-tcp" "yirukou" issues;
 
   # --- resolver-path ---------------------------------------------------------
-  # yifuwuqi keeps exactly one resolver path (eno1 -> yirukou's DoT listener),
-  # and that path is encrypted. Nothing generates these settings: they are
-  # hand-written per host, and dropping any one of them silently adds a
-  # plaintext path rather than breaking anything, which is the case a runtime
-  # check cannot see. A DHCP-backed link is the future-facing half: a new
-  # interface with DHCP on inherits the lease's DNS unless it refuses it.
+  # yifuwuqi keeps one global encrypted resolver path (yirukou's DoT listener)
+  # with no per-link DNS/DHCP-DNS override, so dns-recovery can fail over to
+  # Quad9 DoT when yirukou is down without being shadowed by eno1 and without
+  # ever falling back to plaintext.
   resolverPath =
     let
       # A DHCP-backed link that accepts the lease's DNS is a plaintext resolver
@@ -64,44 +62,57 @@
             _: n: ((n.networkConfig or { }).DHCP or "no") != "no" && ((n.dhcpV4Config or { }).UseDNS or false)
           ) cfg.systemd.network.networks
         );
+      quad9Host = addresses.dnsProviders.quad9.dotHost;
+      recoveryIssues =
+        cfg:
+        let
+          recovery = cfg.systemd.services.dns-recovery or { };
+          recCfg = cfg.yi.networking.dnsRecovery;
+        in
+        lib.optional (
+          !lib.elem "timers.target" (cfg.systemd.timers.dns-recovery.wantedBy or [ ])
+        ) "dns-recovery.timer must be wanted by timers.target so a dead primary resolver self-heals"
+        ++ lib.optional (
+          (recovery.serviceConfig.ReadWritePaths or null) != [ "/run/systemd/resolved.conf.d" ]
+        ) "dns-recovery.service must exist and write only /run/systemd/resolved.conf.d"
+        ++ lib.optional (
+          recCfg.fallbackServers == [ ]
+          || !lib.all (s: lib.hasSuffix "#${quad9Host}" s) recCfg.fallbackServers
+        ) "dns-recovery fallbackServers must pin #${quad9Host} for verified DoT";
     in
     [
       (
         let
           cfg = self.nixosConfigurations.yifuwuqi.config;
-          networks = cfg.systemd.network.networks;
-          carriesServers = lib.filterAttrs (_: n: ((n.networkConfig or { }).DNS or [ ]) != [ ]) networks;
-          # `DNSOverTLS = "yes"` is the strict profile: no plaintext fallback. The
-          # name after `#` is what makes the certificate checkable at all.
-          plainLinks = lib.attrNames (
-            lib.filterAttrs (_: n: ((n.networkConfig or { }).DNSOverTLS or "no") != "yes") carriesServers
+          resolved = (cfg.services.resolved.settings or { }).Resolve or { };
+          linksWithDns = lib.attrNames (
+            lib.filterAttrs (_: n: ((n.networkConfig or { }).DNS or [ ]) != [ ]) cfg.systemd.network.networks
           );
-          unnamedUpstreams = lib.concatLists (
-            lib.mapAttrsToList (
-              _: n: lib.filter (s: !lib.hasInfix "#" s) ((n.networkConfig or { }).DNS or [ ])
-            ) carriesServers
-          );
+          dnsList = resolved.DNS or [ ];
           badLeaseLinks = leaseDnsLinks cfg;
         in
         contractIssues "resolver-path" "yifuwuqi" (
           lib.optional (badLeaseLinks != [ ]) "DHCP links accept the lease DNS: ${toString badLeaseLinks}"
+          ++ lib.optional (
+            linksWithDns != [ ]
+          ) "per-link DNS would shadow global dns-recovery drop-ins: ${toString linksWithDns}"
           ++ lib.optional cfg.yi.tailscale.acceptDns "yi.tailscale.acceptDns is true, so tailscaled adds a MagicDNS link"
           ++ lib.optional (
-            (((cfg.services.resolved.settings or { }).Resolve or { }).FallbackDNS or null) != [ ]
-          ) "FallbackDNS is not empty, so a lost eno1 falls back to the compiled-in public list"
+            (resolved.FallbackDNS or null) != [ ]
+          ) "FallbackDNS is not empty, so an outage falls back to the compiled-in public list"
           ++ lib.optional (
-            plainLinks != [ ]
-          ) "links carry DNS servers without DNSOverTLS = yes: ${toString plainLinks}"
-          ++
-            lib.optional (unnamedUpstreams != [ ])
-              "upstreams have no #server-name, so their certificate is unverifiable: ${toString unnamedUpstreams}"
+            (resolved.DNSOverTLS or "no") != "yes"
+          ) "resolved must enforce global DNSOverTLS = yes"
+          ++ lib.optional (
+            dnsList == [ ] || !lib.all (s: lib.hasSuffix "#dns.${addresses.baseDomain}" s) dnsList
+          ) "resolved DNS upstreams must all carry #dns.${addresses.baseDomain}: ${toString dnsList}"
+          ++ recoveryIssues cfg
         )
       )
       (
         let
           edge = self.nixosConfigurations.yirukou.config;
           badLeaseLinks = leaseDnsLinks edge;
-          recovery = edge.systemd.services.dns-recovery or { };
         in
         contractIssues "resolver-path" "yirukou" (
           lib.optional (!edge.services.resolved.enable) "yirukou must keep systemd-resolved enabled"
@@ -109,17 +120,162 @@
             edge.networking.nameservers != addresses.hosts.yirukou.dns.systemNameservers
           ) "yirukou nameservers must match local stub list exactly: ${toString edge.networking.nameservers}"
           ++ lib.optional (badLeaseLinks != [ ]) "DHCP links accept the lease DNS: ${toString badLeaseLinks}"
-          # The yirukou-dns-recovery VM check exercises the unit; these pin that it
-          # is scheduled and that it can write nothing beyond resolved's drop-ins.
-          ++ lib.optional (
-            !lib.elem "timers.target" (edge.systemd.timers.dns-recovery.wantedBy or [ ])
-          ) "dns-recovery.timer must be wanted by timers.target so a dead local resolver self-heals"
-          ++ lib.optional (
-            (recovery.serviceConfig.ReadWritePaths or null) != [ "/run/systemd/resolved.conf.d" ]
-          ) "dns-recovery.service must exist and write only /run/systemd/resolved.conf.d"
+          ++ recoveryIssues edge
         )
       )
     ];
+
+  # --- dns-authority ---------------------------------------------------------
+  # Internal host records (.lan/.ts + PTR) live in Unbound as static
+  # authoritative zones projected from `addresses.hostRecords`. Forward
+  # `(fqdn, rrtype) -> ip` and reverse `ip -> fqdn` must both be functional
+  # (no duplicate keys/IPs), `.local` must never appear in unicast DNS, and
+  # Unbound must mirror the RFC 8806 root zone with ZONEMD + fallback.
+  dnsAuthority =
+    let
+      edge = self.nixosConfigurations.yirukou.config;
+      ub = edge.services.unbound.settings;
+      srv = ub.server;
+      ag = edge.services.adguardhome.settings;
+      records = addresses.hostRecords;
+      forwardKeys = map (r: "${r.fqdn}/${r.rrtype}") records;
+      ips = map (r: r.ip) records;
+      suffixes = lib.unique (map (r: r.suffix) records);
+      localZones = srv.local-zone or [ ];
+      localData = srv.local-data or [ ];
+      localDataPtr = srv.local-data-ptr or [ ];
+      agRewrites = ag.filtering.rewrites or [ ];
+      agDomains = map (r: r.domain) agRewrites;
+      authZones = ub.auth-zone or [ ];
+      rootAuthZone = lib.findFirst (z: (z.name or "") == ''"."'') null authZones;
+    in
+    contractIssues "dns-authority" "yirukou" (
+      lib.optional (
+        lib.length forwardKeys != lib.length (lib.unique forwardKeys)
+      ) "duplicate (fqdn, rrtype) keys in addresses.hostRecords"
+      ++ lib.optional (
+        lib.length ips != lib.length (lib.unique ips)
+      ) "duplicate IPs in addresses.hostRecords violate functional PTR bijection"
+      ++ lib.optional (lib.any (
+        r: r.suffix == "local"
+      ) records) "addresses.hostRecords must not emit RFC 6762 .local entries"
+      ++ lib.optional (lib.any (
+        s: !lib.elem ''"${s}." static'' localZones
+      ) suffixes) "Unbound local-zone missing static zone for one of ${toString suffixes}"
+      ++ lib.concatMap (
+        r:
+        let
+          wantData = ''"${r.fqdn}. ${r.rrtype} ${r.ip}"'';
+          wantPtr = ''"${r.ip} ${r.fqdn}"'';
+        in
+        lib.optional (!lib.elem wantData localData) "Unbound local-data missing ${wantData}"
+        ++ lib.optional (!lib.elem wantPtr localDataPtr) "Unbound local-data-ptr missing ${wantPtr}"
+        ++ lib.optional (lib.elem r.fqdn agDomains) "AdGuard rewrite overlaps Unbound authoritative ${r.fqdn}"
+      ) records
+      ++ lib.optional (lib.any (
+        d: lib.hasSuffix ".local" d
+      ) agDomains) "AdGuard filtering.rewrites must not serve .local"
+      # Matches the bare `"local."` zone as well as names under it.
+      ++ lib.optional (lib.any (l: lib.match ''.*[".]local[." ].*'' l != null) (
+        localZones ++ localData ++ localDataPtr
+      )) "Unbound local-* must not serve .local"
+      ++ lib.optional (
+        rootAuthZone == null
+        || !(rootAuthZone.zonemd-check or false)
+        || !(rootAuthZone.fallback-enabled or false)
+      ) "Unbound must declare RFC 8806 root auth-zone with zonemd-check and fallback-enabled"
+    );
+
+  # --- dns-hygiene -----------------------------------------------------------
+  # Pins DNS operational, hardening, DHCPv4/RDNSS parity, Avahi removal, and
+  # SSH Host deduplication invariants across yirukou, yifuwuqi, and all hosts.
+  dnsHygiene =
+    let
+      edge = self.nixosConfigurations.yirukou.config;
+      central = self.nixosConfigurations.yifuwuqi.config;
+      ag = edge.services.adguardhome.settings;
+      agUnit = edge.systemd.services.adguardhome;
+      ubUnit = edge.systemd.services.unbound;
+      acmeReload = edge.security.acme.certs.${addresses.baseDomain}.reloadServices or [ ];
+      lanIface = addresses.hosts.yirukou.network.lan.interface;
+      raDns = edge.systemd.network.networks."20-${lanIface}".ipv6SendRAConfig.DNS or "";
+      wantRaDns = lib.concatStringsSep " " addresses.hosts.yirukou.dns.lanServersV6;
+      lanSubnet = lib.findFirst (s: s.id == 1) null edge.services.kea.dhcp4.settings.subnet4;
+      lanDnsOpt =
+        if lanSubnet == null then
+          null
+        else
+          lib.findFirst (o: o.name == "domain-name-servers") null lanSubnet.option-data;
+      wantDhcpDns = lib.concatStringsSep ", " addresses.hosts.yirukou.dns.lanServers;
+      resolvedIssues =
+        host: cfg:
+        let
+          r = (cfg.services.resolved.settings or { }).Resolve or { };
+        in
+        lib.optional ((r.MulticastDNS or null) != "no") "${host}: resolved MulticastDNS must be \"no\""
+        ++ lib.optional ((r.LLMNR or null) != "no") "${host}: resolved LLMNR must be \"no\""
+        ++ lib.optional ((r.FallbackDNS or null) != [ ]) "${host}: resolved FallbackDNS must be empty";
+      centralMdnsLinks = lib.attrNames (
+        lib.filterAttrs (
+          _: n: ((n.networkConfig or { }).MulticastDNS or "no") != "no"
+        ) central.systemd.network.networks
+      );
+      sshDupIssues = lib.concatMap (
+        host:
+        let
+          cfg = self.nixosConfigurations.${host}.config;
+          headers = lib.filter (l: lib.hasPrefix "Host " l && l != "Host *") (
+            lib.splitString "\n" (cfg.programs.ssh.extraConfig or "")
+          );
+        in
+        lib.optional (
+          lib.length headers != lib.length (lib.unique headers)
+        ) "${host}: duplicate Host stanzas in programs.ssh.extraConfig"
+      ) (lib.attrNames self.nixosConfigurations);
+    in
+    contractIssues "dns-hygiene" "gang" (
+      lib.optional (
+        !(ag.dns.use_private_ptr_resolvers or false)
+      ) "AdGuard must enable use_private_ptr_resolvers"
+      ++ lib.optional (
+        (ag.dns.serve_http3 or true) != false
+      ) "AdGuard must disable serve_http3 behind TCP-only nginx"
+      ++ lib.optional (
+        (ag.dns.trusted_proxies or [ ]) != [
+          "127.0.0.1/32"
+          "::1/128"
+        ]
+      ) "AdGuard trusted_proxies must pin loopback only"
+      ++ lib.optional (ag.dns ? edns_client_subnet) "AdGuard must not configure dead edns_client_subnet"
+      ++ lib.optional (
+        (ag.dns.fallback_dns or null) != [ ]
+      ) "AdGuard fallback_dns must be empty (no duplicate Unbound retry)"
+      ++ lib.optional ((ag.dns.upstream_timeout or null) != "5s") "AdGuard upstream_timeout must be 5s"
+      ++ lib.optional (
+        lib.elem "unbound.service" (agUnit.bindsTo or [ ])
+        || lib.elem "unbound.service" (agUnit.partOf or [ ])
+      ) "adguardhome.service must not bindsTo/partOf unbound.service (defeats optimistic cache)"
+      ++ lib.optional (
+        !lib.elem "adguardhome.service" acmeReload
+      ) "ACME ${addresses.baseDomain} reloadServices must include adguardhome.service"
+      ++ lib.optional (
+        !lib.elem "redis.service" (ubUnit.wants or [ ]) || !lib.elem "redis.service" (ubUnit.after or [ ])
+      ) "unbound.service must both want and order after redis.service"
+      ++ lib.optional (raDns != wantRaDns) "br0 RA RDNSS (${raDns}) != lanServersV6 (${wantRaDns})"
+      ++ lib.optional (
+        lanDnsOpt == null || lanDnsOpt.data != wantDhcpDns
+      ) "Kea LAN DHCPv4 DNS != lanServers (${wantDhcpDns})"
+      ++ resolvedIssues "yirukou" edge
+      ++ resolvedIssues "yifuwuqi" central
+      ++ lib.optional (central.services.avahi.enable or false) "yifuwuqi must not enable avahi"
+      ++ lib.optional (
+        centralMdnsLinks != [ ]
+      ) "yifuwuqi networkd links enable MulticastDNS: ${toString centralMdnsLinks}"
+      ++ lib.optional (lib.elem 5353 (
+        central.networking.firewall.allowedUDPPorts or [ ]
+      )) "yifuwuqi must not open global UDP 5353"
+      ++ sshDupIssues
+    );
 
   # --- listener-exposure -----------------------------------------------------
   # The closed disposition list of the "Interface-Level Listener Exceptions"

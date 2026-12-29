@@ -16,7 +16,6 @@ in
 {
   imports = [
     ../../modules/services/files/nfs/server.nix
-    ../../modules/services/avahi.nix
     ../../modules/services/identity/ssh
     ../../modules/services/overlay/cloudflared.nix
     ../../modules/services/overlay/tailscale.nix
@@ -274,7 +273,6 @@ in
     chrony.enable = true;
     openssh.enable = true;
     tailscale.enable = true;
-    avahi.enable = true;
     nfs.server.enable = true;
     postgresql.enable = true;
     nginx.enable = true;

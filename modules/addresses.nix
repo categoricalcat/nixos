@@ -1,6 +1,6 @@
 # The address and service registry, in four sections:
 #
-#   addresses/network.nix    global network constants and DNS upstreams
+#   addresses/network.nix    global network constants and DNS providers
 #   addresses/hosts.nix      per-host registry (exported as `hosts`)
 #   addresses/monitoring.nix monitoring/probe topology (exported as `monitoring`)
 #   addresses/aliases.nix    derived alias list
@@ -10,19 +10,45 @@
 let
   network = import ./addresses/network.nix;
   hosts = import ./addresses/hosts.nix {
-    inherit (network) baseDomain sharedDnsUpstreams;
+    inherit (network) baseDomain dnsProviders;
   };
+  aliases = import ./addresses/aliases.nix;
+
+  # Canonical relation of internal host DNS records: every consumer (Unbound
+  # local-data/PTR, SSH known_hosts, SSH Host aliases, eval contracts) projects
+  # from this single list rather than re-traversing `hosts x aliases`.
+  hostRecords = builtins.concatMap (
+    host:
+    builtins.concatMap (
+      alias:
+      let
+        ip = alias.address host;
+      in
+      if ip == null then
+        [ ]
+      else
+        [
+          {
+            inherit (host) hostName;
+            inherit (alias) suffix rrtype;
+            fqdn = "${host.hostName}.${alias.suffix}";
+            inherit ip;
+          }
+        ]
+    ) aliases
+  ) (builtins.attrValues hosts);
 in
 {
   inherit (network)
     baseDomain
     email
+    dnsProviders
     tailscale
     publicDnsResolvers
     privateDestinations
     ;
 
-  inherit hosts;
+  inherit hosts hostRecords;
 
   # Networks admitted to yirukou's proxy. Tailnet clients are deliberately
   # absent: they arrive through the subnet route SNAT'd to the LAN address.
@@ -38,5 +64,4 @@ in
   ];
 
   monitoring = import ./addresses/monitoring.nix { inherit hosts; };
-  aliases = import ./addresses/aliases.nix;
 }

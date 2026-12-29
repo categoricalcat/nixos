@@ -11,7 +11,6 @@
         matchConfig.Name = addresses.network.secondary.interface;
         networkConfig = {
           DHCP = "ipv4";
-          MulticastDNS = "yes";
           IPv6AcceptRA = "no";
           LinkLocalAddressing = "no";
         };

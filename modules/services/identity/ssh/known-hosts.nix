@@ -7,28 +7,23 @@
 let
   keys = import ../../../../secrets/keys.nix;
 
-  ipFor = host: alias: lib.attrByPath alias.path null host;
-
   # Regenerate the pinned global known_hosts from the key registry and the
-  # address registry. Covers the bare name, every reachable alias
-  # (.lan/.local/.ts) and the underlying IPs for defense-in-depth.
+  # canonical hostRecords projection. Covers the bare name, every reachable
+  # alias (.lan/.ts) and the underlying IPs for defense-in-depth.
   # For non-standard ports (e.g. 24212), OpenSSH requires '[name]:port' in
   # known_hosts to match.
   knownHostFor =
     name: publicKey:
     let
       host = allAddresses.hosts.${name};
-      resolvedAliases = lib.filter (a: (ipFor host a) != null) allAddresses.aliases;
+      records = lib.filter (r: r.hostName == name) allAddresses.hostRecords;
       port = host.ssh.listenPort or null;
       serviceDomains = lib.filter (domain: domain != null) [
         (host.services.forgejo.domain or null)
         (host.ssh.domain or null)
       ];
       rawNames = lib.unique (
-        [ name ]
-        ++ serviceDomains
-        ++ (map (a: "${name}.${a.suffix}") resolvedAliases)
-        ++ (map (a: ipFor host a) resolvedAliases)
+        [ name ] ++ serviceDomains ++ (map (r: r.fqdn) records) ++ (map (r: r.ip) records)
       );
       portNames = if port != null && port != 22 then map (n: "[${n}]:${toString port}") rawNames else [ ];
     in

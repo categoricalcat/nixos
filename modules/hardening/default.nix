@@ -82,6 +82,10 @@ let
     confine = false;
     confineWhy = "loopback curl+jq helper with IPAddressAllow=localhost; outside Phase 3b scope";
   };
+  dnsRecoverySpec = {
+    confine = false;
+    confineWhy = "manages /run/systemd/resolved.conf.d/99-dns-recovery.conf and reloads systemd-resolved during primary resolver outages";
+  };
   reason = {
     chrony = "upstream chrony";
     exporter = "upstream prometheus exporter";
@@ -210,15 +214,13 @@ in
       };
       smartd = smartdMinus;
       wan-monitor = wanMonitorMinus;
+      dns-recovery = dnsRecoverySpec;
       cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/observe/cockpit.nix)";
       podman.exempt = "rootful container runtime needs capabilities, namespaces and real /dev (modules/virtualisation/podman.nix)";
     };
 
     yirukou = {
-      dns-recovery = {
-        confine = false;
-        confineWhy = "manages /run/systemd/resolved.conf.d/99-dns-recovery.conf and reloads systemd-resolved during local resolver outages";
-      };
+      dns-recovery = dnsRecoverySpec;
       goaccess.confine = true;
       prometheus-adguard-exporter.confine = true;
       vector = vectorMinus;

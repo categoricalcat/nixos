@@ -152,6 +152,7 @@ in
 
         ruleFiles = [
           ./rules/crypto.yml
+          ./rules/dns.yml
           ./rules/nix-cache.yml
         ];
 

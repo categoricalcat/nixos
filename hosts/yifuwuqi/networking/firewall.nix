@@ -12,6 +12,7 @@ let
   applicationContainerSourceSubnets = nftSet addresses.containers.isolation.applicationSourceSubnets;
   privateDestinationSubnets = nftSet allAddresses.privateDestinations.ipv4;
   publicDnsV4 = nftSet allAddresses.publicDnsResolvers.ipv4;
+  rejectOffNetDns = import ../../../modules/networking/dns-firewall.nix;
   wanInterfaces = nftSet (
     map (interface: "\"${interface}\"") [
       addresses.network.lan.interface
@@ -43,9 +44,7 @@ in
       logRefusedPackets = true;
       filterForward = true;
       allowedTCPPorts = [ ];
-      allowedUDPPorts = [
-        5353 # mDNS/Avahi
-      ];
+      allowedUDPPorts = [ ];
 
       # eno1 (LAN) is default-deny. Only explicitly declared ports and yirukou gateway traffic are permitted.
       # tailscale0 is untrusted: the tailnet reaches this host's SSH, NFSv4.2, and
@@ -83,7 +82,7 @@ in
         ip saddr ${cloudflaredSource} tcp dport ${toString addresses.ssh.listenPort} accept comment "allow cloudflared ssh fallback"
 
         # Container to Host: Principle of Least Privilege
-        # 1. Allow containers to reach host DNS (Aardvark-DNS on the bridge gateway; AdGuard Home binds internal IPs only)
+        # 1. Allow containers to reach host DNS (aardvark-dns on the bridge gateway; systemd-resolved stub on 10.42.0.2)
         ip saddr { ${containerSourceSubnets} } udp dport 53 accept comment "allow container dns udp"
         ip saddr { ${containerSourceSubnets} } tcp dport 53 accept comment "allow container dns tcp"
 
@@ -95,10 +94,11 @@ in
         # Container forwarding isolation:
         ip saddr { ${containerSourceSubnets} } ip daddr { ${privateDestinationSubnets} } limit rate 5/second burst 10 packets log prefix "container private drop: " level warn
         ip saddr { ${containerSourceSubnets} } ip daddr { ${privateDestinationSubnets} } drop comment "drop container to private networks"
-        ip saddr { ${containerSourceSubnets} } meta l4proto tcp th dport 853 reject with tcp reset comment "no container off-net DoT"
-        ip saddr { ${containerSourceSubnets} } meta l4proto udp th dport 853 reject with icmpx type port-unreachable comment "no container off-net DoQ"
-        ip saddr { ${containerSourceSubnets} } ip daddr { ${publicDnsV4} } meta l4proto tcp th dport 443 reject with tcp reset comment "no container off-net DoH"
-        ip saddr { ${containerSourceSubnets} } ip daddr { ${publicDnsV4} } meta l4proto udp th dport 443 reject with icmpx type port-unreachable comment "no container off-net DoH3"
+        ${rejectOffNetDns {
+          prefix = "ip saddr { ${containerSourceSubnets} }";
+          publicDnsExpr = "{ ${publicDnsV4} }";
+          commentPrefix = "no container ";
+        }}
         ip saddr { ${containerSourceSubnets} } oifname { ${wanInterfaces} } accept comment "allow container wan egress"
 
         iifname "${addresses.network.tailscale.interface}" oifname "${addresses.network.secondary.interface}" ip daddr ${addresses.network.secondary.ipv4.gatewayRoute} accept comment "allow tailscale fallback gateway"

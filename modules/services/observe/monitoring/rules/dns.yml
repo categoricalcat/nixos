@@ -1,0 +1,24 @@
+groups:
+  - name: dns
+    rules:
+      - alert: DnsProbeDown
+        expr: probe_success{layer=~"dns6?", scope="lan"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LAN DNS probe {{ $labels.layer }} from {{ $labels.host }} to {{ $labels.peer }} failed"
+      - alert: AdGuardDown
+        expr: adguard_running == 0 or up{job="adguard"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AdGuard Home is down or unreachable on {{ $labels.host }}"
+      - alert: UnboundDown
+        expr: unbound_up == 0 or up{job="unbound"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Unbound recursive resolver is down or unreachable on {{ $labels.host }}"

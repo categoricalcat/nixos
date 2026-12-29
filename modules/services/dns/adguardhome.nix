@@ -11,22 +11,12 @@ let
   inherit (allAddresses) baseDomain;
   hasCertificate = config.security.acme.certs ? ${baseDomain};
   yirukouLan = allAddresses.hosts.yirukou.network.lan.ipv4.host;
-  yifuwuqi = allAddresses.hosts.yifuwuqi;
-  yifuwuqiLan = yifuwuqi.network.lan.ipv4.host;
-
-  mkRewrite =
-    host: alias:
-    let
-      answer = lib.attrByPath alias.path null host;
-    in
-    lib.optional (answer != null) {
-      domain = "${host.hostName}.${alias.suffix}";
-      inherit answer;
-      enabled = true;
-    };
-  hostRewrites = lib.concatMap (
-    host: lib.concatMap (alias: mkRewrite host alias) allAddresses.aliases
-  ) (builtins.attrValues allAddresses.hosts);
+  yifuwuqiLan = allAddresses.hosts.yifuwuqi.network.lan.ipv4.host;
+  unboundPort = toString config.services.unbound.settings.server.port;
+  unboundUpstreams = [
+    "[::1]:${unboundPort}"
+    "127.0.0.1:${unboundPort}"
+  ];
 in
 {
   config = lib.mkIf config.services.adguardhome.enable {
@@ -38,10 +28,8 @@ in
 
         http = {
           # Admin UI is loopback-only: yirukou reaches its own through nginx
-          # (adguardhome.aset.love), yifuwuqi's is managed through an SSH tunnel.
-          address = "127.0.0.1:${
-            toString allAddresses.hosts.${config.networking.hostName}.services.adguardhome.port
-          }";
+          # (adguardhome.aset.love).
+          address = "127.0.0.1:${toString addresses.services.adguardhome.port}";
           session_ttl = "12h";
           doh = lib.mkIf hasCertificate {
             # nginx terminates TLS before forwarding to the loopback web listener.
@@ -56,41 +44,30 @@ in
         };
 
         dns = {
-          # Per-host, see addresses.nix. A wildcard entry must not be combined
+          # Per-host, see addresses/hosts.nix. A wildcard entry must not be combined
           # with specific addresses: only the plain-DNS listeners set
           # SO_REUSEADDR, so the TLS listener would fail to bind both.
           # Exposure is gated per interface by the host firewall.
-          bind_hosts = allAddresses.hosts.${config.networking.hostName}.services.adguardhome.dnsBindHosts;
+          bind_hosts = addresses.services.adguardhome.dnsBindHosts;
 
-          # Forward everything to local Unbound
-          upstream_dns = [ "[::1]:5335" ];
-          fallback_dns = [ "127.0.0.1:5335" ];
+          # Forward everything to local Unbound; no fallback_dns pointing at the
+          # same PID (retrying the same failing Unbound doubles timeout latency).
+          upstream_dns = unboundUpstreams;
+          fallback_dns = [ ];
 
           bootstrap_prefer_ipv6 = false;
-          bootstrap_dns = [
-            "[::1]:5335"
-            "127.0.0.1:5335"
+          bootstrap_dns = unboundUpstreams;
+          use_private_ptr_resolvers = true;
+          local_ptr_upstreams = unboundUpstreams;
+          trusted_proxies = [
+            "127.0.0.1/32"
+            "::1/128"
           ];
-          local_ptr_upstreams = [
-            "[::1]:5335"
-            "127.0.0.1:5335"
-          ];
-
-          # load_balance: weighted random algorithm to select the best upstream server.
-          # parallel: Parallel queries to all configured upstream servers to speed up resolving.
-          # fastest_addr: It finds an IP address with the lowest latency and returns this IP address in DNS response.
-          # upstream_mode = "parallel";
 
           safebrowsing_enabled = false;
           parental_enabled = false;
           safesearch_enabled = false;
 
-          edns_client_subnet = {
-            enabled = true;
-            use_custom = true;
-            custom_ip = "200.20.186.76";
-          };
-          ecs_use_subnet_opt = true;
           ratelimit = 0; # no per-client rate limit
 
           # Edge quick cache (AGH) in front of the slow-but-huge unbound+valkey
@@ -106,18 +83,19 @@ in
           cache_ttl_max = 300;
           # Optimistic refresh: on expiry AGH serves the stale answer (with TTL
           # cache_optimistic_answer_ttl) and re-resolves in the background on
-          # EVERY expired hit, so client latency stays ~0. max_age is NOT a
-          # refresh cadence: it only bounds how long a *failed* refresh may
-          # still be served past expiry (only matters when local unbound is
-          # down). 1h instead of the 12h default -- this is a short edge cache.
+          # EVERY expired hit, so client latency stays ~0. max_age bounds how
+          # long a *failed* refresh may still be served past expiry while local
+          # unbound restarts.
           cache_optimistic = true;
           cache_optimistic_answer_ttl = "30s";
           cache_optimistic_max_age = "1h";
           enable_dnssec = true;
           ipv6_disabled = false;
           max_goroutines = 1000;
-          upstream_timeout = "2s";
-          serve_http3 = true;
+          # Accommodate ~130-310ms ISP root/TLD RTT + QNAME minimisation + DNSSEC chains.
+          upstream_timeout = "5s";
+          # nginx terminates DoH over TCP (:443 and :3443); UDP :3443 is closed.
+          serve_http3 = false;
           # Nix YAML: omitted bools unmarshal false; AGH then forwards DDR to Unbound.
           handle_ddr = true;
         };
@@ -128,6 +106,9 @@ in
           blocking_ipv6 = addresses.network.sinkhole.ipv6.host;
           blocked_response_ttl = 60;
 
+          # Internal .lan/.ts host records and PTRs live authoritatively in
+          # Unbound. Only split-horizon baseDomain routes and out-of-store
+          # private rewrites stay here.
           rewrites = [
             {
               domain = "ssh.${baseDomain}";
@@ -144,28 +125,15 @@ in
               answer = yirukouLan;
               enabled = true;
             }
-          ]
-          ++ hostRewrites;
+          ];
         };
 
         filters = [
-          {
-            id = 1;
-            url = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt";
-            name = "AdGuard Home Default Filter";
-            enabled = false;
-          }
           {
             id = 2;
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt";
             name = "Hagezi Multi PRO";
             enabled = true;
-          }
-          {
-            id = 3;
-            url = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt";
-            name = "Hagezi Multi PRO++";
-            enabled = false;
           }
           {
             id = 4;
@@ -233,20 +201,20 @@ in
         fi
       '';
 
-      bindsTo = lib.optional config.services.unbound.enable "unbound.service";
-      partOf = lib.optional config.services.unbound.enable "unbound.service";
+      # Loose coupling (wants/after, not bindsTo/partOf): an Unbound restart
+      # must not tear down AdGuard Home or defeat cache_optimistic_max_age.
       wants = [
         "network-online.target"
-        "unbound.service"
-      ];
+      ]
+      ++ lib.optional config.services.unbound.enable "unbound.service";
       after = [
         "network-online.target"
-        "unbound.service"
       ]
-      ++ (lib.optional config.services.tailscale.enable "tailscaled.service");
+      ++ lib.optional config.services.unbound.enable "unbound.service"
+      ++ lib.optional config.services.tailscale.enable "tailscaled.service";
 
       environment = {
-        GOMEMLIMIT = "2560MiB";
+        GOMEMLIMIT = "1024MiB";
       };
     };
   };

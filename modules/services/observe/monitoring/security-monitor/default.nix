@@ -105,11 +105,8 @@ let
   # gateway presents the same leaf it proxies with).
   inherit (allAddresses) monitoring;
   hostName = config.networking.hostName;
-  edgeTarget =
-    if hostName == monitoring.proxyHost then
-      "${allAddresses.hosts.yirukou.network.lan.ipv4.host}:443"
-    else
-      "";
+  onProxy = lib.optionalString (hostName == monitoring.proxyHost);
+  proxyLan = allAddresses.hosts.${monitoring.proxyHost}.network.lan.ipv4.host;
   mtlsIngress =
     allAddresses.hosts.${monitoring.centralHost}.network.lan.ipv4.host
     + ":${toString allAddresses.hosts.${monitoring.centralHost}.services.ingress.port}";
@@ -137,12 +134,22 @@ let
       pkgs.gnugrep
       pkgs.openssl
     ];
+    # The arguments are positional, so empty ones must survive as ''.
     text = ''
-      exec ${pkgs.bash}/bin/bash ${./scripts/crypto-audit.sh} \
-        "${nodeTextfileDir}" \
-        "${config.services.openssh.package}/bin/sshd" \
-        "${edgeTarget}" \
-        ${lib.concatStringsSep " " mtlsProbeArgs}
+      exec ${pkgs.bash}/bin/bash ${./scripts/crypto-audit.sh} ${
+        lib.escapeShellArgs (
+          [
+            nodeTextfileDir
+            "${config.services.openssh.package}/bin/sshd"
+            (onProxy "${proxyLan}:443")
+          ]
+          ++ mtlsProbeArgs
+          ++ [
+            (onProxy "${proxyLan}:853")
+            (onProxy "dns.${allAddresses.baseDomain}")
+          ]
+        )
+      }
     '';
   };
 

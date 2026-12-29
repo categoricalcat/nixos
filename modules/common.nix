@@ -42,6 +42,9 @@
       DNSStubListener = lib.mkDefault "no";
       DNSSEC = lib.mkDefault "no";
       Cache = lib.mkDefault "no";
+      MulticastDNS = lib.mkDefault "no";
+      LLMNR = lib.mkDefault "no";
+      FallbackDNS = lib.mkDefault [ ];
     };
   };
 

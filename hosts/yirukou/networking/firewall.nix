@@ -75,6 +75,8 @@ let
   yifuwuqi = allAddresses.hosts.yifuwuqi.network;
   magicDns = allAddresses.tailscale.magicDns;
   publicDnsV4 = join allAddresses.publicDnsResolvers.ipv4;
+  quad9V4 = join allAddresses.dnsProviders.quad9.ipv4;
+  rejectOffNetDns = import ../../../modules/networking/dns-firewall.nix;
   ourDnsV4 = join [
     lan.ipv4.host
     untrusted.ipv4.host
@@ -185,10 +187,15 @@ in
             chain forward {
               type filter hook forward priority filter - 10; policy accept;
 
-              iifname @dns_client_ifaces oifname @wan_ifaces meta l4proto tcp th dport 853 reject with tcp reset comment "no off-net DoT"
-              iifname @dns_client_ifaces oifname @wan_ifaces meta l4proto udp th dport 853 reject with icmpx type port-unreachable comment "no off-net DoQ"
-              iifname @dns_client_ifaces oifname @wan_ifaces ip daddr @public_dns_v4 meta l4proto tcp th dport 443 reject with tcp reset comment "no off-net DoH"
-              iifname @dns_client_ifaces oifname @wan_ifaces ip daddr @public_dns_v4 meta l4proto udp th dport 443 reject with icmpx type port-unreachable comment "no off-net DoH3"
+              # yifuwuqi already rejects container :853 egress locally, so this
+              # admits only yifuwuqi host dns-recovery DoT failover to Quad9 when
+              # yirukou's DNS daemons are down while routing remains up.
+              iifname "${lan.interface}" oifname @wan_ifaces ip saddr ${yifuwuqi.lan.ipv4.host} ip daddr { ${quad9V4} } meta l4proto tcp th dport 853 accept comment "allow yifuwuqi dns-recovery DoT failover"
+              ${rejectOffNetDns {
+                prefix = "iifname @dns_client_ifaces oifname @wan_ifaces";
+                publicDnsExpr = "@public_dns_v4";
+                commentPrefix = "no ";
+              }}
               iifname @wan_ifaces meta nfproto ipv6 drop comment "disable inbound ipv6 forwarding on wan"
               oifname @wan_ifaces meta nfproto ipv6 drop comment "disable outbound ipv6 forwarding on wan"
               iifname "${untrusted.interface}" oifname "${lan.interface}" drop comment "isolate untrusted from lan"

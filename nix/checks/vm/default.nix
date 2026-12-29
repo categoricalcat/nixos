@@ -76,27 +76,28 @@
           }
         );
 
-        # Runs the yirukou DNS recovery module against systemd-resolved
-        # configured as on yirukou, with a stub standing in for AdGuard (:53) and
-        # Unbound (its loopback listener).
+        # Runs the shared dns-recovery module on yirukou against systemd-resolved
+        # with stubs standing in for AdGuard (::1:53, 127.0.0.1:53) and Unbound
+        # (127.0.0.1:5335).
         yirukou-dns-recovery =
           let
-            allAddresses = import ../../../modules/addresses.nix;
             edge = self.nixosConfigurations.yirukou.config;
             unboundPort = toString edge.services.unbound.settings.server.port;
+            recCfg = edge.yi.networking.dnsRecovery;
           in
           pkgs.testers.runNixOSTest {
             name = "yirukou-dns-recovery";
             nodes.router = {
-              imports = [ ../../../hosts/yirukou/networking/dns-recovery.nix ];
-              _module.args = {
-                inherit allAddresses;
-                addresses = allAddresses.hosts.yirukou;
-                systemdHardening = (import ../../../modules/hardening).baseline;
-              };
-              services = {
-                resolved = { inherit (edge.services.resolved) enable settings; };
-                unbound.settings.server.port = edge.services.unbound.settings.server.port;
+              imports = [ ../../../modules/networking/dns-recovery.nix ];
+              _module.args.systemdHardening = (import ../../../modules/hardening).baseline;
+              services.resolved = { inherit (edge.services.resolved) enable settings; };
+              yi.networking.dnsRecovery = {
+                inherit (recCfg)
+                  enable
+                  after
+                  fallbackServers
+                  probeScript
+                  ;
               };
             };
             testScript = ''
@@ -112,16 +113,17 @@
                   ]
 
               def check(expected):
-                  # reset-failed also clears the start-rate counter; the timer
-                  # runs once a minute, this test starts the unit seven times.
                   router.succeed("systemctl reset-failed dns-recovery.service")
                   router.succeed("systemctl start dns-recovery.service")
                   router.succeed(f"test {'-e' if expected == FALLBACK else '! -e'} {DROPIN}")
+                  if expected == FALLBACK:
+                      dropin = router.succeed(f"cat {DROPIN}")
+                      assert "DNSOverTLS=yes" in dropin, dropin
+                      assert "9.9.9.9#dns.quad9.net" in dropin, dropin
                   assert nameservers() == expected, nameservers()
 
               router.wait_for_unit("systemd-resolved.service")
               router.wait_for_unit("dns-recovery.timer")
-              # Manual runs below must not race a timer-triggered one.
               router.succeed("systemctl stop dns-recovery.timer")
               assert nameservers() == LOCAL, nameservers()
 
@@ -129,16 +131,20 @@
               check(FALLBACK)
               check(FALLBACK)
 
-              # /tmp/servfail-<port> makes that listener answer SERVFAIL, which dig
-              # still reports with exit status 0.
+              # Stub on ::1:53, 127.0.0.1:53, and 127.0.0.1:5335; /tmp/servfail-<tag>
+              # flips that listener to SERVFAIL.
               router.succeed(
                   """${lib.getExe pkgs.python3} - <<'PY' >/tmp/stub.log 2>&1 &
               import os, select, socket, struct
               listeners = {}
-              for port in (53, ${unboundPort}):
-                  s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                  s.bind(("127.0.0.1", port))
-                  listeners[s] = port
+              for fam, addr, port, tag in (
+                  (socket.AF_INET6, "::1", 53, "v6-53"),
+                  (socket.AF_INET, "127.0.0.1", 53, "v4-53"),
+                  (socket.AF_INET, "127.0.0.1", ${unboundPort}, "unbound"),
+              ):
+                  s = socket.socket(fam, socket.SOCK_DGRAM)
+                  s.bind((addr, port))
+                  listeners[s] = tag
               open("/tmp/stub-ready", "w").close()
               while True:
                   for s in select.select(list(listeners), [], [])[0]:
@@ -151,14 +157,248 @@
               check(LOCAL)
               check(LOCAL)
 
-              # Unbound failing while AdGuard still answers from its rewrite table.
-              router.succeed("touch /tmp/servfail-${unboundPort}")
+              # Unbound failing while AdGuard still answers both loopback families.
+              router.succeed("touch /tmp/servfail-unbound")
               check(FALLBACK)
-              router.succeed("rm /tmp/servfail-${unboundPort}")
+              router.succeed("rm /tmp/servfail-unbound")
               check(LOCAL)
 
-              router.succeed("touch /tmp/servfail-53")
+              # IPv6 ::1:53 failing while IPv4 127.0.0.1:53 still answers.
+              router.succeed("touch /tmp/servfail-v6-53")
               check(FALLBACK)
+              router.succeed("rm /tmp/servfail-v6-53")
+              check(LOCAL)
+
+              # IPv4 127.0.0.1:53 failing.
+              router.succeed("touch /tmp/servfail-v4-53")
+              check(FALLBACK)
+            '';
+          };
+
+        # Runs yifuwuqi's shared dns-recovery module against a verified DoT stub
+        # on 10.42.0.1:853 (dns.aset.love) proving non-flapping failover to
+        # Quad9 DoT and automatic restoration when yirukou:853 recovers.
+        yifuwuqi-dns-recovery =
+          let
+            allAddresses = import ../../../modules/addresses.nix;
+            central = self.nixosConfigurations.yifuwuqi.config;
+            recCfg = central.yi.networking.dnsRecovery;
+            yirukouIp = allAddresses.hosts.yirukou.network.lan.ipv4.host;
+            dnsDomain = "dns.${allAddresses.baseDomain}";
+            testCerts = pkgs.runCommand "test-dot-certs" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+              mkdir -p "$out"
+              openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+                -keyout "$out/ca.key" -out "$out/ca.crt" -days 30 \
+                -subj "/CN=Test DNS CA"
+              openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+                -keyout "$out/server.key" -out "$out/server.csr" \
+                -subj "/CN=${dnsDomain}"
+              printf 'subjectAltName=DNS:%s,IP:%s\nextendedKeyUsage=serverAuth\n' \
+                "${dnsDomain}" "${yirukouIp}" > ext.cnf
+              openssl x509 -req -in "$out/server.csr" -CA "$out/ca.crt" -CAkey "$out/ca.key" \
+                -CAcreateserial -out "$out/server.crt" -days 30 -extfile ext.cnf
+            '';
+          in
+          pkgs.testers.runNixOSTest {
+            name = "yifuwuqi-dns-recovery";
+            nodes.central = {
+              imports = [ ../../../modules/networking/dns-recovery.nix ];
+              _module.args.systemdHardening = (import ../../../modules/hardening).baseline;
+              security.pki.certificateFiles = [ "${testCerts}/ca.crt" ];
+              services.resolved = {
+                enable = true;
+                settings.Resolve = {
+                  inherit (central.services.resolved.settings.Resolve)
+                    DNS
+                    DNSOverTLS
+                    FallbackDNS
+                    MulticastDNS
+                    LLMNR
+                    Cache
+                    DNSSEC
+                    ;
+                  # Keep default loopback stub in the single-node VM.
+                  DNSStubListener = "yes";
+                };
+              };
+              yi.networking.dnsRecovery = {
+                inherit (recCfg)
+                  enable
+                  fallbackServers
+                  probeScript
+                  ;
+                after = [ ];
+              };
+              environment.systemPackages = [ pkgs.iproute2 ];
+            };
+            testScript = ''
+              DROPIN = "/run/systemd/resolved.conf.d/99-dns-recovery.conf"
+
+              def check(expect_fallback):
+                  central.succeed("systemctl reset-failed dns-recovery.service")
+                  central.succeed("systemctl start dns-recovery.service")
+                  central.succeed(f"test {'-e' if expect_fallback else '! -e'} {DROPIN}")
+                  status = central.succeed("resolvectl dns")
+                  if expect_fallback:
+                      dropin = central.succeed(f"cat {DROPIN}")
+                      assert "DNSOverTLS=yes" in dropin, dropin
+                      assert "9.9.9.9#dns.quad9.net" in dropin, dropin
+                      assert "9.9.9.9#dns.quad9.net" in status, status
+                  else:
+                      assert "${yirukouIp}#${dnsDomain}" in status, status
+                      assert "9.9.9.9#dns.quad9.net" not in status, status
+
+              central.wait_for_unit("systemd-resolved.service")
+              central.wait_for_unit("dns-recovery.timer")
+              central.succeed("systemctl stop dns-recovery.timer")
+              central.succeed("ip addr add ${yirukouIp}/32 dev lo")
+
+              # yirukou:853 unreachable -> Quad9 DoT fallback active.
+              check(True)
+              check(True)
+
+              # Bring up a verified TLS DoT listener on 10.42.0.1:853.
+              central.succeed(
+                  """${lib.getExe pkgs.python3} - <<'PY' >/tmp/dot-stub.log 2>&1 &
+              import os, socket, ssl, struct
+
+              ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+              ctx.load_cert_chain("${testCerts}/server.crt", "${testCerts}/server.key")
+
+              srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+              srv.bind(("${yirukouIp}", 853))
+              srv.listen(8)
+              open("/tmp/dot-ready", "w").close()
+
+              while True:
+                  conn, _ = srv.accept()
+                  try:
+                      with ctx.wrap_socket(conn, server_side=True) as tls:
+                          hdr = tls.recv(2)
+                          if len(hdr) < 2:
+                              continue
+                          n = struct.unpack("!H", hdr)[0]
+                          q = b""
+                          while len(q) < n:
+                              chunk = tls.recv(n - len(q))
+                              if not chunk:
+                                  break
+                              q += chunk
+                          # The probe asks for a random name, so healthy is NXDOMAIN (3).
+                          rcode = 2 if os.path.exists("/tmp/servfail-853") else 3
+                          resp = q[:2] + struct.pack("!H", 0x8400 | rcode) + q[4:]
+                          tls.sendall(struct.pack("!H", len(resp)) + resp)
+                  except Exception:
+                      pass
+              PY"""
+              )
+              central.wait_for_file("/tmp/dot-ready")
+
+              # Primary DoT healthy -> drop-in removed and does not flap on rerun.
+              check(False)
+              check(False)
+
+              # Primary DoT returns SERVFAIL -> fails over to Quad9 DoT, then recovers.
+              central.succeed("touch /tmp/servfail-853")
+              check(True)
+              central.succeed("rm /tmp/servfail-853")
+              check(False)
+            '';
+          };
+
+        # Exercises the real yirukou AdGuard Home + Unbound + Valkey DNS stack
+        # offline: proves authoritative .lan/.ts A/AAAA/PTR/NXDOMAIN, AGH
+        # use_private_ptr_resolvers, split-horizon aset.love rewrites, Unbound
+        # survival without killing AGH, and unbound-checkconf on the full
+        # production config (including RFC 8806 auth-zone).
+        yirukou-dns-authority =
+          let
+            allAddresses = import ../../../modules/addresses.nix;
+            edge = self.nixosConfigurations.yirukou.config;
+            unboundPort = toString edge.services.unbound.settings.server.port;
+            prodUnboundConf = edge.environment.etc."unbound/unbound.conf".source;
+          in
+          pkgs.testers.runNixOSTest {
+            name = "yirukou-dns-authority";
+            nodes.router =
+              { lib, ... }:
+              {
+                imports = [
+                  ../../../modules/networking/sysctl-base.nix
+                  ../../../modules/services/valkey.nix
+                  ../../../modules/services/dns/unbound.nix
+                  ../../../modules/services/dns/adguardhome.nix
+                ];
+                _module.args = {
+                  inherit allAddresses;
+                  addresses = allAddresses.hosts.yirukou;
+                };
+                networking.hostName = "yirukou";
+                yi.services.valkey.enable = true;
+                services = {
+                  unbound = {
+                    enable = true;
+                    # Offline sandbox cannot download root.zone; production config
+                    # syntax (with auth-zone) is verified via unbound-checkconf below.
+                    settings.auth-zone = lib.mkForce [ ];
+                  };
+                  adguardhome = {
+                    enable = true;
+                    # Offline sandbox cannot download external Hagezi blocklists.
+                    settings.filters = lib.mkForce [ ];
+                  };
+                };
+                environment.systemPackages = [
+                  pkgs.dnsutils
+                  edge.services.unbound.package
+                ];
+              };
+            testScript = ''
+              start_all()
+              router.wait_for_unit("redis.service")
+              router.wait_for_unit("unbound.service")
+              router.wait_for_unit("adguardhome.service")
+
+              # Validate the full production yirukou unbound.conf (including RFC 8806 auth-zone).
+              router.succeed("unbound-checkconf ${prodUnboundConf}")
+
+              # Forward A/AAAA through AdGuard (::1 and 127.0.0.1) -> authoritative Unbound.
+              assert router.succeed("dig +short @127.0.0.1 yifuwuqi.lan A").strip() == "10.42.0.2"
+              assert router.succeed("dig +short @::1 yifuwuqi.lan AAAA").strip() == "fd75:c55f:6d19:1::2"
+              assert router.succeed("dig +short @127.0.0.1 yirukou.ts A").strip() == "100.69.0.1"
+              assert router.succeed("dig +short @127.0.0.1 yitaishi.ts A").strip() == "100.69.0.4"
+
+              # Direct Unbound query carries AA (authoritative answer) flag.
+              ub_out = router.succeed("dig @127.0.0.1 -p ${unboundPort} yifuwuqi.lan A")
+              assert " aa" in ub_out, ub_out
+
+              # Reverse PTRs through AdGuard (proves use_private_ptr_resolvers = true).
+              assert router.succeed("dig +short @127.0.0.1 -x 10.42.0.2").strip() == "yifuwuqi.lan."
+              assert router.succeed("dig +short @::1 -x fd75:c55f:6d19:1::2").strip() == "yifuwuqi.lan."
+              assert router.succeed("dig +short @127.0.0.1 -x 100.69.0.4").strip() == "yitaishi.ts."
+
+              # Nonexistent names in static zones return local NXDOMAIN without WAN.
+              assert "status: NXDOMAIN" in router.succeed("dig @127.0.0.1 nope.lan A")
+              assert "status: NXDOMAIN" in router.succeed("dig @127.0.0.1 nope.ts A")
+
+              # Split-horizon aset.love rewrites remain in AdGuard.
+              assert router.succeed("dig +short @127.0.0.1 dns.aset.love A").strip() == "10.42.0.1"
+              assert router.succeed("dig +short @127.0.0.1 ssh.aset.love A").strip() == "10.42.0.2"
+
+              # Restarting Unbound must NOT stop AdGuard Home (no bindsTo/partOf).
+              ag_pid_before = router.succeed("systemctl show -p MainPID --value adguardhome.service").strip()
+              router.succeed("systemctl restart unbound.service")
+              router.wait_for_unit("unbound.service")
+              assert router.succeed("systemctl is-active adguardhome.service").strip() == "active"
+              ag_pid_after = router.succeed("systemctl show -p MainPID --value adguardhome.service").strip()
+              assert ag_pid_before == ag_pid_after, f"adguardhome restarted: {ag_pid_before} -> {ag_pid_after}"
+
+              # With Unbound dead AdGuard still answers cached names, so only an
+              # uncached name exposes the outage (yifuwuqi's dns-recovery probe).
+              router.succeed("systemctl stop unbound.service")
+              assert "status: NOERROR" in router.succeed("dig @127.0.0.1 yifuwuqi.lan A")
+              assert "status: SERVFAIL" in router.succeed("dig @127.0.0.1 uncached.lan A")
             '';
           };
 

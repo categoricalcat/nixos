@@ -8,7 +8,7 @@
 # keys enumerated, binary strings, `debug netmap` — all silent). Deferred
 # upstream; the plan's 6c tracker holds it.
 #
-# usage: crypto-audit.sh <textfile-dir> <sshd-bin> [edge-target] [mtls-target mtls-ca mtls-cert mtls-key]
+# usage: crypto-audit.sh <textfile-dir> <sshd-bin> [edge-target] [mtls-target mtls-ca mtls-cert mtls-key] [dot-target dot-sni]
 set -euo pipefail
 
 TEXTFILE_DIR="${1:-/var/lib/prometheus-node-exporter/textfile}"
@@ -18,6 +18,8 @@ MTLS_TARGET="${4:-}"
 MTLS_CA="${5:-}"
 MTLS_CERT="${6:-}"
 MTLS_KEY="${7:-}"
+DOT_TARGET="${8:-}"
+DOT_SNI="${9:-}"
 
 mkdir -p "$TEXTFILE_DIR"
 OUT="$TEXTFILE_DIR/security_crypto.prom.$$"
@@ -54,36 +56,36 @@ else
 fi
 
 tls_header_shown=0
-tls_probe() { # target ca cert key -> 0/1 in $?
-  local target=$1 ca=$2 cert=$3 key=$4
-  local -a a=(-connect "$target" -tls1_3 -brief -groups SecP384r1MLKEM1024:X25519MLKEM768 -ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256)
-  [ "$ca" != "" ] && a+=(-CAfile "$ca")
-  [ "$cert" != "" ] && a+=(-cert "$cert" -key "$key")
-  timeout 10 openssl s_client "${a[@]}" </dev/null >"$WORK" 2>&1 || return 1
-  grep -q 'CONNECTION ESTABLISHED' "$WORK"
+tls_probe() { # label target [extra s_client args...]
+  local label=$1 target=$2 ok=0
+  shift 2
+  if [ "$tls_header_shown" = 0 ]; then
+    emit '# HELP security_crypto_tls_pq 1 when the target negotiates TLS 1.3 with PQ-only groups (edge and mtls also require 256-bit suites)'
+    emit '# TYPE security_crypto_tls_pq gauge'
+    tls_header_shown=1
+  fi
+  if timeout 10 openssl s_client -connect "$target" -tls1_3 -brief \
+    -groups SecP384r1MLKEM1024:X25519MLKEM768 "$@" </dev/null >"$WORK" 2>&1 &&
+    grep -q 'CONNECTION ESTABLISHED' "$WORK"; then
+    ok=1
+  fi
+  emit "security_crypto_tls_pq{target=\"$label\"} $ok"
 }
+strict_suites=(-ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256)
 
 if [ "$EDGE_TARGET" != "" ]; then
-  emit '# HELP security_crypto_tls_pq 1 when the target negotiates TLS 1.3 with PQ-only groups and 256-bit suites'
-  emit '# TYPE security_crypto_tls_pq gauge'
-  tls_header_shown=1
-  if tls_probe "$EDGE_TARGET" "" "" ""; then
-    emit 'security_crypto_tls_pq{target="edge"} 1'
-  else
-    emit 'security_crypto_tls_pq{target="edge"} 0'
-  fi
+  tls_probe edge "$EDGE_TARGET" "${strict_suites[@]}"
+fi
+
+# AdGuard Home DoT (:853) uses Go stdlib TLS 1.3 which prefers AES-128-GCM
+# (golang/go#81228), so probe PQ-hybrid KEX groups without pinning 256-bit suites.
+if [ "$DOT_TARGET" != "" ]; then
+  tls_probe dot "$DOT_TARGET" -servername "$DOT_SNI"
 fi
 
 if [ "$MTLS_TARGET" != "" ]; then
-  [ "$tls_header_shown" = 1 ] || {
-    emit '# HELP security_crypto_tls_pq 1 when the target negotiates TLS 1.3 with PQ-only groups and 256-bit suites'
-    emit '# TYPE security_crypto_tls_pq gauge'
-  }
-  if tls_probe "$MTLS_TARGET" "$MTLS_CA" "$MTLS_CERT" "$MTLS_KEY"; then
-    emit 'security_crypto_tls_pq{target="mtls"} 1'
-  else
-    emit 'security_crypto_tls_pq{target="mtls"} 0'
-  fi
+  tls_probe mtls "$MTLS_TARGET" "${strict_suites[@]}" \
+    -CAfile "$MTLS_CA" -cert "$MTLS_CERT" -key "$MTLS_KEY"
 
   emit '# HELP security_crypto_mtls_leaf_expiry_days days until the mTLS server leaf expires (probed end to end)'
   emit '# TYPE security_crypto_mtls_leaf_expiry_days gauge'

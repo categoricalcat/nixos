@@ -2,7 +2,7 @@
 # entries. Consumed by the address registry.
 {
   baseDomain,
-  sharedDnsUpstreams,
+  dnsProviders,
 }:
 let
   mkAddr = host: prefixLength: {
@@ -148,7 +148,6 @@ in
           yifuwuqiLanIpv4
           tsIpv4
         ];
-        domain = "vpn";
       };
 
       network = {
@@ -599,14 +598,14 @@ in
           yirukouLanIpv4
           yifuwuqiLanIpv4
         ];
-        # dns-recovery's lockout fallback. IPv4 only: yirukou-edge drops WAN
-        # IPv6 output.
-        fallbackServers = [
-          (builtins.elemAt sharedDnsUpstreams.quad9 5)
-          (builtins.elemAt sharedDnsUpstreams.quad9 6)
+        lanServersV6 = [
+          yirukouLanIpv6
+          yifuwuqiLanIpv6
         ];
-      }
-      // sharedDnsUpstreams;
+        # dns-recovery's lockout fallback. IPv4-only DoT: yirukou-edge drops WAN
+        # IPv6 output.
+        fallbackServers = map (ip: "${ip}#${dnsProviders.quad9.dotHost}") dnsProviders.quad9.ipv4;
+      };
 
       network = {
         vpn = tailscale;
@@ -696,14 +695,14 @@ in
             tailscale.ipv4.host
           ];
         };
-        # yirukou is the primary LAN resolver, so it gets the larger L2 cap.
+        # yirukou is the primary LAN resolver, so it gets a host-local L2 cap.
         # Ceiling, not a reservation: the db self-cleans via unbound's EX TTLs
         # and sits far below this (~1-15 MiB) unless a key flood outpaces
-        # expiry. This box has 7.5 GiB total and also carries unbound's 300m
-        # msg + 600m rrset in-memory caches.
+        # expiry. This box has 7.5 GiB total and also carries unbound's 128m
+        # msg + 256m rrset in-memory caches and a 2 GiB tmpfs root.
         valkey = {
           inherit (sharedServices.valkey) port;
-          maxMemory = "1gb";
+          maxMemory = "512mb";
         };
       };
     };

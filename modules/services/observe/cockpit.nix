@@ -55,8 +55,8 @@
             ];
             allowed-origins = [
               "http://localhost:${port}"
-              "http://${addresses.hostName}.local:${port}"
-              "https://${addresses.hostName}.local:${port}"
+              "http://${addresses.hostName}.lan:${port}"
+              "https://${addresses.hostName}.lan:${port}"
               "https://${cockpit.domain}"
             ];
             settings = {
