@@ -73,6 +73,7 @@
         firecrawl-mcp-vm = pkgs.testers.runNixOSTest (
           import ./firecrawl-mcp-test.nix {
             firecrawlMcpPackage = config.packages.firecrawl-mcp;
+            hostConfig = self.nixosConfigurations.yifuwuqi.config;
           }
         );
 

@@ -30,19 +30,18 @@ let
     confineWhy = "internal loopback Arr automation / upstream seerr; outside Phase 3b custom-exposed scope";
   };
   agentMinus = {
+    # ProtectHome and RemoveIPC are mandatory for both dedicated service accounts.
     minus = [
       "ProtectSystem"
-      "ProtectHome"
       "PrivateDevices"
       "RestrictNamespaces"
       "MemoryDenyWriteExecute"
       "SystemCallFilter"
-      "RemoveIPC"
       "ProcSubset"
     ];
-    why = "agent runtime reads/writes its home tree (ProtectSystem=full), spawns PTYs, JITs, and runs arbitrary user commands. User=yi so RemoveIPC would wipe the interactive session's IPC when the last agent stops. ProcSubset=pid hides non-pid /proc. The baseline filter rejects bwrap (@mount, pivot_root, capset) and libuv copyfile (@chown); SystemCallErrorNumber=EPERM does not make those calls succeed (modules/services/ai/opencode.nix, modules/services/ai/dsh/default.nix)";
+    why = "Agent runtimes spawn PTYs, JIT code and run developer tools. ProcSubset=pid hides required non-pid files. The baseline syscall filter blocks bwrap mounts, pivot_root, capset and libuv copyfile (modules/services/ai/opencode.nix, modules/services/ai/dsh/default.nix).";
     confine = false;
-    confineWhy = "interactive agent daemon runs arbitrary host developer tools in /home/yi and bwrap";
+    confineWhy = "Interactive agent daemons run host developer tools in private state directories and nested sandboxes.";
   };
   gpuMinus = {
     minus = [

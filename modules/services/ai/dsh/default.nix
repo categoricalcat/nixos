@@ -15,7 +15,7 @@
 }:
 let
   host = allAddresses.hosts.${config.networking.hostName};
-  home = config.users.users.yi.home;
+  personalHome = config.users.users.yi.home;
   domain = host.services.dsh.domain;
   ingressCredential = "dsh-ingress-credential";
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
@@ -99,25 +99,8 @@ in
         ]
         ++ lib.optional config.services.searx.enable "searx.service";
 
-        # dsh-bash-sandbox execs `bash -c` inside bwrap, and the agent runs
-        # developer commands as yi; systemd's defaultPath only has coreutils,
-        # findutils, grep, sed and systemd (no bash, node, nix, ...). Expose
-        # yi's profile and the system profile (no /run/wrappers; NNP blocks
-        # setuid anyway) while pinning bash in the unit closure.
-        path = [
-          config.home-manager.users.yi.home.profileDirectory
-          "/run/current-system/sw"
-          pkgs.bash
-        ];
-
-        # HM relinks the home patch without changing this unit, and firecrawl-mcp
-        # exposes SearXNG's `/config` categories in `tools/list` at startup;
-        # restart whenever either changes (After=searx.service stops old searx
-        # first, and firecrawl-mcp retries transient connect errors during init).
-        restartTriggers = [
-          config.home-manager.users.yi.home.file.".dsh/cordis.patch.yml".source
-        ]
-        ++ lib.optionals config.services.searx.enable [
+        path = [ pkgs.bash ];
+        restartTriggers = lib.optionals config.services.searx.enable [
           config.services.searx.package
           (builtins.toJSON config.services.searx.settings)
         ];
@@ -130,8 +113,7 @@ in
         # and capset (outside @system-service), and the workspace-changes
         # plugin copies .git/index with fs.copyFile after every turn, where
         # libuv's copyfile calls fchown (@chown ⊂ @privileged). Appending
-        # @chown as the Node units do would still leave bwrap dying. RemoveIPC
-        # stays off because User=yi. ProcSubset=pid hides non-pid /proc.
+        # @chown as the Node units do would still leave bwrap dying. ProcSubset=pid hides non-pid /proc.
         #
         # ProtectKernelTunables and ProtectKernelLogs overmount paths inside
         # /proc (/proc/sys, /proc/acpi, ..., /proc/kmsg, /proc/kcore). Those
@@ -146,10 +128,8 @@ in
         serviceConfig =
           removeAttrs systemdHardening [
             "MemoryDenyWriteExecute"
-            "ProtectHome"
             "PrivateDevices"
             "ProcSubset"
-            "RemoveIPC"
             "RestrictNamespaces"
             "SystemCallFilter"
             "ProtectKernelTunables"
@@ -160,14 +140,13 @@ in
             ProtectHostname = "private";
             # Post-AI key boundary: bwrap children inherit this mount
             # namespace, so /home/yi/.ssh stays unreachable inside the sandbox.
-            InaccessiblePaths = [ "${home}/.ssh" ];
+            InaccessiblePaths = [ "${personalHome}/.ssh" ];
             UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
-            WorkingDirectory = home;
             LoadCredential = "ingress-token:/run/${ingressCredential}/token";
             EnvironmentFile = config.sops.templates."dsh.env".path;
             # PrivateTmp gives the unit an empty /tmp; dsh-sandbox rejects
             # additionalWritableRoots entries that do not physically exist.
-            ExecStartPre = "${lib.getExe' pkgs.coreutils "mkdir"} -p /tmp/ai";
+            ExecStartPre = [ "${lib.getExe' pkgs.coreutils "mkdir"} -p /tmp/ai" ];
             ExecStart = lib.concatStringsSep " " [
               (lib.getExe dsh)
               "web"
@@ -183,12 +162,9 @@ in
             ];
             Restart = "on-failure";
             RestartSec = 5;
-            User = "yi";
-            Group = "yi";
           };
 
         environment = {
-          HOME = home;
           LLAMA_CPP_API_KEY = "local";
           DSH_TELEMETRY_DISABLED = "1";
           DSH_INGRESS_TOKEN_CREDENTIAL = "ingress-token";

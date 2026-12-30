@@ -9,9 +9,11 @@
 let
   inherit (import ../../modules/addresses.nix) hosts;
   hostName = if osConfig != null then osConfig.networking.hostName else "";
-  onYifuwuqi = hostName == "yifuwuqi";
+  login = firecrawl.services.firecrawl-mcp.interactiveLogins.${config.home.username} or null;
+  onYifuwuqi = hostName == "yifuwuqi" && login != null;
   onYitaishi = hostName == "yitaishi" && config.home.username == "yi";
   firecrawl = hosts.yifuwuqi;
+  firecrawlDb = firecrawl.services.postgresql.databases.firecrawl-mcp;
 in
 {
   config = lib.mkIf (onYifuwuqi || onYitaishi) {
@@ -24,8 +26,9 @@ in
               command = lib.getExe (pkgs.callPackage ../../packages/firecrawl-mcp { });
               env = {
                 FIRECRAWL_API_URL = "http://localhost:${toString firecrawl.services.firecrawl.port}";
-                FIRECRAWL_QUEUE_DB = firecrawl.services.postgresql.databases.firecrawl-mcp;
-                FIRECRAWL_QUEUE_RUNTIME_ROLE = firecrawl.services.postgresql.databases.firecrawl-mcp;
+                FIRECRAWL_QUEUE_DB = firecrawlDb;
+                FIRECRAWL_QUEUE_RUNTIME_ROLE = firecrawlDb;
+                FIRECRAWL_QUEUE_USER = lib.mkIf (login != config.home.username) login;
                 FIRECRAWL_QUEUE_SOCKET = firecrawl.services.postgresql.socketDir;
                 SEARXNG_URL = "http://localhost:${toString firecrawl.services.searxng.port}";
               };

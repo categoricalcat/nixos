@@ -7,7 +7,9 @@
 }:
 
 let
-  postgres = allAddresses.hosts.yifuwuqi.services.postgresql;
+  services = allAddresses.hosts.yifuwuqi.services;
+  postgres = services.postgresql;
+  clients = services.firecrawl-mcp;
   package = pkgs.${postgres.packageAttr};
   schema = package.psqlSchema;
   dataDir = "${postgres.dataRoot}/${schema}";
@@ -74,7 +76,11 @@ in
       identMap = ''
         firecrawl-mcp ${firecrawlDb}        ${firecrawlDb}
         firecrawl-mcp ${firecrawlOwnerRole} ${firecrawlOwnerRole}
-        firecrawl-mcp yi                    yi
+        ${lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (user: role: "firecrawl-mcp ${user} ${role}") (
+            clients.interactiveLogins // lib.genAttrs clients.agents (_: firecrawlDb)
+          )
+        )}
       '';
     };
 

@@ -12,6 +12,18 @@
 }:
 let
   inherit (config.yi.services.arr) mediaDir;
+  inherit (addresses.services.firecrawl-mcp) agents;
+  managed = config.home-manager.users.yi;
+  agentFiles = {
+    opencode = [
+      ".config/opencode"
+      ".opencode/skills"
+    ];
+    dsh = [
+      ".dsh/AGENTS.md"
+      ".dsh/cordis.patch.yml"
+    ];
+  };
 in
 {
   imports = [
@@ -49,6 +61,47 @@ in
   ];
 
   docs.enable = true;
+
+  # Agent processes may execute arbitrary commands. Share immutable tools and
+  # configuration only, never the interactive user's writable home or UID.
+  users.groups = lib.genAttrs agents (_: { });
+  users.users = lib.genAttrs agents (name: {
+    isSystemUser = true;
+    group = name;
+    home = "/var/lib/${name}";
+  });
+  systemd.tmpfiles.rules = [
+    "d /var/lib/dsh 0700 dsh dsh -"
+    "d /var/lib/dsh/.dsh 0700 dsh dsh -"
+  ];
+  systemd.services = lib.genAttrs agents (
+    name:
+    let
+      home = config.users.users.${name}.home;
+      files = [ ".agents" ] ++ agentFiles.${name};
+    in
+    {
+      path = [
+        managed.home.path
+        "/run/current-system/sw"
+      ];
+      environment = {
+        HOME = home;
+        FIRECRAWL_QUEUE_USER = addresses.services.postgresql.databases.firecrawl-mcp;
+      };
+      serviceConfig = {
+        User = name;
+        Group = name;
+        WorkingDirectory = home;
+        StateDirectory = name;
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        # Unlike links in a writable HOME, mounted configurations cannot be
+        # replaced by an agent. DSH still stores sessions beside its patch.
+        BindReadOnlyPaths = map (file: "${managed.home-files}/${file}:${home}/${file}") files;
+      };
+    }
+  );
 
   yi = {
     ingress.role = "local";

@@ -8,7 +8,7 @@
 }:
 
 let
-  opencodeHome = config.users.users.yi.home;
+  opencodeHome = config.users.users.opencode.home;
   opencodeConfigHome = "${opencodeHome}/.config";
   opencodeConfigPath = "${opencodeConfigHome}/opencode/opencode.json";
   host = allAddresses.hosts.${config.networking.hostName};
@@ -86,12 +86,7 @@ in
       ]
       ++ lib.optional config.services.searx.enable "searx.service";
 
-      # Expose yi's profile and the system profile (matching dsh.service, so
-      # sessions reach ai-ssh, nix, and distributed builds) alongside pinned
-      # search tools and rtk for the RTK plugin.
       path = [
-        config.home-manager.users.yi.home.profileDirectory
-        "/run/current-system/sw"
         pkgs.fd
         pkgs.ripgrep
         pkgs.jq
@@ -100,41 +95,22 @@ in
         pkgs.rtk
       ];
 
-      # HM activation relinks opencode.json without changing this unit, and
-      # firecrawl-mcp exposes SearXNG's `/config` categories in `tools/list` at
-      # startup; restart whenever either changes (After=searx.service stops old
-      # searx first, and firecrawl-mcp retries transient connect errors).
-      restartTriggers = [
-        (builtins.toJSON config.home-manager.users.yi.programs.opencode.settings)
-      ]
-      ++ lib.optionals config.services.searx.enable [
+      restartTriggers = lib.optionals config.services.searx.enable [
         config.services.searx.package
         (builtins.toJSON config.services.searx.settings)
       ];
 
-      # The agent's job is running arbitrary user commands in home dirs: no
-      # ProtectHome, ProtectSystem stays full (not strict), and bun's JIT,
-      # spawned PTYs and sandboxed tools need the relaxed entries removed.
-      # SystemCallFilter goes too: children inherit it, and calls outside
-      # @system-service (chown, cp -p, podman, nested bwrap) still fail when
-      # the baseline SystemCallErrorNumber=EPERM is set. RemoveIPC stays off
-      # because User=yi; the last agent to stop would drop the session's IPC.
-      # ProcSubset=pid hides the non-pid /proc files those tools read.
+      # JITs, PTYs and nested sandboxes need a wider syscall set.
       serviceConfig =
         removeAttrs systemdHardening [
           "MemoryDenyWriteExecute"
-          "ProtectHome"
           "PrivateDevices"
           "ProcSubset"
-          "RemoveIPC"
           "RestrictNamespaces"
           "SystemCallFilter"
         ]
         // {
           ProtectSystem = "full";
-          # Post-AI key boundary: no agent daemon may read yi's key material;
-          # ai-ssh carries its own key under /var/lib/ai-ssh.
-          InaccessiblePaths = [ "${opencodeHome}/.ssh" ];
           UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
           EnvironmentFile = config.sops.templates."opencode.env".path;
           ExecStart = "${pkgs.opencode}/bin/opencode serve --port ${toString host.services.opencode.port} --hostname 127.0.0.1";
@@ -142,12 +118,9 @@ in
           SuccessExitStatus = [ 143 ];
           Restart = "on-failure";
           RestartSec = 5;
-          User = "yi";
-          Group = "yi";
         };
 
       environment = {
-        HOME = opencodeHome;
         XDG_CONFIG_HOME = opencodeConfigHome;
         OPENCODE_CONFIG = opencodeConfigPath;
       };

@@ -7,9 +7,7 @@
 # Only yifuwuqi orchestrates AI agents (opencode and dsh). Client hosts, edge
 # hosts, and standalone homeConfigurations.yijia carry no opencode/dsh
 # daemons, CLI packages, Home Manager files, or agent secrets; yifuwuqi keeps
-# both daemons, both secrets, and exposes yi's profile plus
-# /run/current-system/sw on opencode.service and dsh.service PATHs (for ai-ssh
-# and nix).
+# both daemons and both secrets. Services use immutable tools and private homes.
 let
   leakedAgentPkgs =
     pkgsList:
@@ -82,14 +80,47 @@ lib.map (
             (
               unit:
               let
-                unitPath = cfg.systemd.services.${unit}.environment.PATH or "";
+                service = cfg.systemd.services.${unit};
+                sc = service.serviceConfig;
+                unitPath = lib.splitString ":" (service.environment.PATH or "");
+                home = "/var/lib/${unit}";
+                requiredFiles = {
+                  opencode = [
+                    ".config/opencode"
+                    ".opencode/skills"
+                  ];
+                  dsh = [
+                    ".dsh/AGENTS.md"
+                    ".dsh/cordis.patch.yml"
+                  ];
+                };
               in
               lib.optional (
-                !lib.hasInfix "/run/current-system/sw/bin" unitPath
+                !lib.elem "/run/current-system/sw/bin" unitPath
               ) "${unit}.service PATH missing /run/current-system/sw/bin"
               ++ lib.optional (
-                hmYi == null || !lib.hasInfix "${hmYi.home.profileDirectory}/bin" unitPath
-              ) "${unit}.service PATH missing yi profileDirectory"
+                hmYi == null || !lib.elem "${hmYi.home.path}/bin" unitPath
+              ) "${unit}.service PATH missing immutable tools"
+              ++ lib.optional (
+                sc.User != unit
+                || sc.Group != unit
+                || !sc.ProtectHome
+                || !sc.RemoveIPC
+                || !sc.NoNewPrivileges
+                || !cfg.users.users.${unit}.isSystemUser
+                || cfg.users.users.${unit}.home != home
+                || service.environment.HOME != home
+                || sc.WorkingDirectory != home
+                || sc.StateDirectory != unit
+                || sc.StateDirectoryMode != "0700"
+                || sc.UMask != "0077"
+              ) "${unit}.service requires a dedicated account and private home"
+              ++ lib.optional (
+                hmYi == null
+                || !(lib.all (file: lib.elem "${hmYi.home-files}/${file}:${home}/${file}" sc.BindReadOnlyPaths) (
+                  [ ".agents" ] ++ requiredFiles.${unit}
+                ))
+              ) "${unit}.service must mount the managed policies and configuration read-only"
             )
             [
               "opencode"

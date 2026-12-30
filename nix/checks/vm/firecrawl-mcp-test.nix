@@ -1,4 +1,4 @@
-{ firecrawlMcpPackage }:
+{ firecrawlMcpPackage, hostConfig }:
 { lib, ... }:
 let
   allAddresses = import ../../../modules/addresses.nix;
@@ -10,6 +10,20 @@ let
   postgresCfg = host.services.postgresql;
   firecrawlDb = postgresCfg.databases.firecrawl-mcp;
   tsHost = host.network.tailscale.ipv4.host;
+  inherit (host.services.firecrawl-mcp) agents;
+  runtimeLogins = {
+    workd = hostConfig.home-manager.users.workd.programs.mcp.servers.firecrawl.env.FIRECRAWL_QUEUE_USER;
+  }
+  // lib.genAttrs agents (unit: hostConfig.systemd.services.${unit}.environment.FIRECRAWL_QUEUE_USER);
+  stdioCommand = lib.concatStringsSep " " [
+    "env"
+    "FIRECRAWL_API_URL=http://127.0.0.1:${toString firecrawlPort}"
+    "FIRECRAWL_QUEUE_DB=${firecrawlDb}"
+    "FIRECRAWL_QUEUE_SOCKET=${postgresCfg.socketDir}"
+    "SEARXNG_URL=http://127.0.0.1:${toString searxngPort}"
+    "mcp-stdio-probe"
+    (lib.getExe firecrawlMcpPackage)
+  ];
 in
 {
   name = "firecrawl-mcp";
@@ -322,6 +336,54 @@ in
         assert proc.wait() == 0
         print("STDIO_OK")
       '';
+
+      # Run the probe with the deployed mounts and account, without loading
+      # ingress credentials or starting the web servers.
+      agentProbes = lib.genAttrs agents (
+        name:
+        let
+          unit = hostConfig.systemd.services.${name};
+        in
+        {
+          environment = {
+            inherit (unit.environment) HOME FIRECRAWL_QUEUE_USER;
+          };
+          path = [ stdioProbe ];
+          serviceConfig = {
+            inherit (unit.serviceConfig)
+              User
+              Group
+              WorkingDirectory
+              StateDirectory
+              StateDirectoryMode
+              UMask
+              ProtectSystem
+              ProtectHome
+              RemoveIPC
+              NoNewPrivileges
+              CapabilityBoundingSet
+              BindReadOnlyPaths
+              ;
+            Type = "oneshot";
+          };
+          script = ''
+            test ! -r /home/visible
+            test -w "$HOME"
+            test "$(umask)" = 0077
+            test -r "$HOME/.agents/skills/nixos/SKILL.md"
+            for file in ${
+              if name == "dsh" then
+                ".dsh/cordis.patch.yml .dsh/AGENTS.md"
+              else
+                ".config/opencode/opencode.json .config/opencode/AGENTS.md"
+            }; do
+              test -r "$HOME/$file"
+              test ! -w "$HOME/$file"
+            done
+            ${stdioCommand}
+          '';
+        }
+      );
     in
     {
       imports = [
@@ -361,10 +423,15 @@ in
           oci-containers.containers = lib.mkForce { };
         };
 
-        users.users.yi = {
-          isNormalUser = true;
-          extraGroups = [ ];
-        };
+        users.groups = lib.genAttrs agents (_: { });
+        users.users =
+          lib.genAttrs agents (name: {
+            inherit (hostConfig.users.users.${name}) isSystemUser group home;
+          })
+          // {
+            yi.isNormalUser = true;
+            workd.isNormalUser = true;
+          };
 
         services.postgresql.enable = true;
 
@@ -384,7 +451,7 @@ in
           mcp.enable = true;
         };
 
-        systemd.services = {
+        systemd.services = agentProbes // {
           init-firecrawl-network = noopService;
           podman-firecrawl-redis = noopService;
           podman-firecrawl-postgres = noopService;
@@ -471,6 +538,21 @@ in
         "su -s /bin/sh nobody -c 'psql -h ${postgresCfg.socketDir} -d ${firecrawlDb} -U ${firecrawlDb} -c \"SELECT 1\"'"
     )
 
+    # Test the configured role and reject impersonation for every restricted client.
+    def peer_login(user: str, role: str) -> str:
+        return (
+            f"su -s /bin/sh {user} -c 'psql -XAt -h ${postgresCfg.socketDir} "
+            f"-d ${firecrawlDb} -U {role} -c \"SELECT current_user\"' 2>&1"
+        )
+
+    runtime_logins = ${builtins.toJSON runtimeLogins}
+    for user, role in runtime_logins.items():
+        login = server.succeed(peer_login(user, role)).strip()
+        assert login == "${firecrawlDb}", (user, login)
+        for denied_role in ("yi", "${firecrawlDb}-owner", "postgres"):
+            error = server.fail(peer_login(user, denied_role))
+            assert "Peer authentication failed" in error, error
+
     # Local yi connects over peer auth and transitions into DML runtime role with isolated session_user
     roles = server.succeed(
         "su -s /bin/sh yi -c 'psql -h ${postgresCfg.socketDir} -d ${firecrawlDb} -U yi -XAtc \"BEGIN; SET LOCAL ROLE \\\"${firecrawlDb}\\\"; SELECT session_user || chr(58) || current_user;\"'"
@@ -489,11 +571,15 @@ in
     ).strip()
     assert int(cached_scopes) >= 2, f"expected >=2 cached entries under ${firecrawlDb} scope, got {cached_scopes}"
 
-    # Stdio invocation as yi advertises async/job cleanly and writes under yi: scope
-    stdio_out = server.succeed(
-        "su -s /bin/sh yi -c 'env FIRECRAWL_API_URL=http://127.0.0.1:${toString firecrawlPort} FIRECRAWL_QUEUE_DB=${firecrawlDb} FIRECRAWL_QUEUE_SOCKET=${postgresCfg.socketDir} SEARXNG_URL=http://127.0.0.1:${toString searxngPort} mcp-stdio-probe ${lib.getExe firecrawlMcpPackage}'"
-    ).strip()
-    assert stdio_out == "STDIO_OK", stdio_out
+    # Exercise the real stdio client, including async jobs, for each Unix identity.
+    server.succeed("touch /home/visible && chmod 644 /home/visible")
+    for agent in ${builtins.toJSON agents}:
+        server.succeed(f"systemctl start {agent}.service")
+    for account, db_login in {"yi": "", "workd": runtime_logins["workd"]}.items():
+        stdio_out = server.succeed(
+            f"su -s /bin/sh {account} -c 'FIRECRAWL_QUEUE_USER={db_login} ${stdioCommand}'"
+        ).strip()
+        assert stdio_out == "STDIO_OK", (account, stdio_out)
 
     yi_cached = server.succeed(
         "su -s /bin/sh postgres <<'EOF'\n"

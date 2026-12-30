@@ -150,10 +150,7 @@ in
 
   environment = {
     systemPackages = lib.optional (config.services.opencode.enable or false) (
-      # Read-only mesh access lane: the opencode systemd unit runs as yi but
-      # does not see home-manager's ~/.nix-profile/bin, so this must be a
-      # system package rather than a devshell one. `nix-sanity` is a repo tool
-      # and lives in `nix develop`.
+      # Keep the read-only mesh client available outside personal profiles.
       pkgs.writeShellApplication {
         name = "ai-ssh";
         runtimeInputs = [ pkgs.coreutils ];

@@ -421,7 +421,18 @@ in
         # (local ingress); yirukou proxies each domain to it over mTLS.
         inherit (sharedServices) ingress;
         firecrawl.port = 24002;
-        firecrawl-mcp.port = 24012;
+        firecrawl-mcp = {
+          port = 24012;
+          # Only interactive clients get a Home Manager registration.
+          interactiveLogins = {
+            yi = "yi";
+            workd = pgDatabases.firecrawl-mcp;
+          };
+          agents = [
+            "opencode"
+            "dsh"
+          ];
+        };
         inherit (sharedServices) llama-cpp;
         valkey = {
           inherit (sharedServices.valkey) port;
