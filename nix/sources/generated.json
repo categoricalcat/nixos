@@ -73,11 +73,11 @@
         "pinned": false,
         "src": {
             "name": null,
-            "sha256": "sha256-NHsDpsijrdRFJvnaZgBjR4tKn1L75K6Yt8/AvmRLPaA=",
+            "sha256": "sha256-HgRhB1IFYbOdou5nemsUkgdZ4TVrhrVaO1LLR1zhIDU=",
             "type": "url",
-            "url": "https://registry.npmjs.org/effect/-/effect-4.2.2.tgz"
+            "url": "https://registry.npmjs.org/effect/-/effect-4.2.3.tgz"
         },
-        "version": "4.2.2"
+        "version": "4.2.3"
     },
     "faudio": {
         "cargoLock": null,
@@ -203,11 +203,11 @@
         "pinned": false,
         "src": {
             "name": null,
-            "sha256": "sha256-LeggrhCXkIrH5a3VySBTK7eM/Oa5npYwPKgx4q5IGm4=",
+            "sha256": "sha256-ganiDvvvm0IZN4hCKr9dTLB/XJzQc6sHwIUeRYixTbI=",
             "type": "url",
-            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.220037/appimage"
+            "url": "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1229.191201/appimage"
         },
-        "version": "2026.1228.220037"
+        "version": "2026.1229.191201"
     },
     "free-midi-chords": {
         "cargoLock": null,

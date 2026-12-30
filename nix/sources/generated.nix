@@ -43,10 +43,10 @@
   };
   effect = {
     pname = "effect";
-    version = "4.2.2";
+    version = "4.2.3";
     src = fetchurl {
-      url = "https://registry.npmjs.org/effect/-/effect-4.2.2.tgz";
-      sha256 = "sha256-NHsDpsijrdRFJvnaZgBjR4tKn1L75K6Yt8/AvmRLPaA=";
+      url = "https://registry.npmjs.org/effect/-/effect-4.2.3.tgz";
+      sha256 = "sha256-HgRhB1IFYbOdou5nemsUkgdZ4TVrhrVaO1LLR1zhIDU=";
     };
   };
   faudio = {
@@ -114,10 +114,10 @@
   };
   fluxer = {
     pname = "fluxer";
-    version = "2026.1228.220037";
+    version = "2026.1229.191201";
     src = fetchurl {
-      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1228.220037/appimage";
-      sha256 = "sha256-LeggrhCXkIrH5a3VySBTK7eM/Oa5npYwPKgx4q5IGm4=";
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1229.191201/appimage";
+      sha256 = "sha256-ganiDvvvm0IZN4hCKr9dTLB/XJzQc6sHwIUeRYixTbI=";
     };
   };
   free-midi-chords = {
