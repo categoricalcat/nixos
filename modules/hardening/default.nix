@@ -29,9 +29,21 @@ let
     confine = false;
     confineWhy = "internal loopback Arr automation / upstream seerr; outside Phase 3b custom-exposed scope";
   };
+  dshMinus = {
+    minus = agentMinus.minus ++ [
+      "ProtectKernelTunables"
+      "ProtectKernelLogs"
+      "ProtectHostname"
+    ];
+    why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/ai/dsh/default.nix)";
+    confine = false;
+    inherit (agentMinus) confineWhy;
+  };
   agentMinus = {
-    # ProtectHome and RemoveIPC are mandatory for both dedicated service accounts.
+    # Bind only the selected home and leave interactive IPC intact on stop.
     minus = [
+      "ProtectHome"
+      "RemoveIPC"
       "ProtectSystem"
       "PrivateDevices"
       "RestrictNamespaces"
@@ -41,7 +53,7 @@ let
     ];
     why = "Agent runtimes spawn PTYs, JIT code and run developer tools. ProcSubset=pid hides required non-pid files. The baseline syscall filter blocks bwrap mounts, pivot_root, capset and libuv copyfile (modules/services/ai/opencode.nix, modules/services/ai/dsh/default.nix).";
     confine = false;
-    confineWhy = "Interactive agent daemons run host developer tools in private state directories and nested sandboxes.";
+    confineWhy = "Interactive agent daemons run host developer tools in the selected home and nested sandboxes.";
   };
   gpuMinus = {
     minus = [
@@ -193,17 +205,10 @@ in
         confine = true;
       };
       vector = vectorMinus;
-      opencode = agentMinus;
-      dsh = {
-        minus = agentMinus.minus ++ [
-          "ProtectKernelTunables"
-          "ProtectKernelLogs"
-          "ProtectHostname"
-        ];
-        why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/ai/dsh/default.nix)";
-        confine = false;
-        inherit (agentMinus) confineWhy;
-      };
+      opencode-yi = agentMinus;
+      opencode-workd = agentMinus;
+      dsh-yi = dshMinus;
+      dsh-workd = dshMinus;
       sillytavern = nodeMinus // {
         confine = true;
       };

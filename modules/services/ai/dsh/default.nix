@@ -1,25 +1,14 @@
-# DeepSeek Harness web UI, published like Opencode: loopback on yifuwuqi,
-# yirukou terminates TLS, Authelia is the gate, the local ingress preserves Host.
-#
-# 0.3.0-rc.4 hardcodes a per-process browser token even behind a proxy, so the
-# package patch below verifies a shared 256-bit `X-DSH-Ingress-Token` header
-# injected only by the mTLS-verified local ingress (`dsh-ingress-credential`),
-# keeping co-hosted loopback processes out while preserving Host/Origin checks.
 {
   config,
   lib,
   pkgs,
-  allAddresses,
+  addresses,
   systemdHardening,
   ...
 }:
 let
-  host = allAddresses.hosts.${config.networking.hostName};
-  personalHome = config.users.users.yi.home;
-  domain = host.services.dsh.domain;
-  ingressCredential = "dsh-ingress-credential";
+  instances = lib.filterAttrs (_: instance: instance.app == "dsh") addresses.agentInstances;
   dsh = pkgs.deepseek-harness.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./disable-browser-auth.patch ];
     # Local models run 64k-96k windows; upstream's 65536 default headroom leaves
     # `contextWindow - headroomTokens <= 0` on 64k Qwen3.5 9B and silently disables
     # auto-compaction across all nested web presets. Lowering the default to
@@ -45,55 +34,25 @@ in
       content = ''
         DEEPSEEK_API_KEY=${config.sops.placeholder."tokens/deepseek"}
       '';
-      restartUnits = [ "dsh.service" ];
+      restartUnits = [ "dsh-yi.service" ];
     };
-    # The generator's location block and this include concatenate; mkBefore
-    # pins the include ahead of it regardless of module import order.
-    services.nginx.virtualHosts.${domain}.locations."/".extraConfig = lib.mkBefore ''
-      include /run/${ingressCredential}/*.conf;
-    '';
 
-    systemd.services = {
-      ${ingressCredential} = {
-        description = "Ingress token the local ingress presents to dsh";
-        wantedBy = [
-          "nginx.service"
-          "dsh.service"
-        ];
-        before = [
-          "nginx.service"
-          "dsh.service"
-        ];
-        script = ''
-          if [ ! -s "$RUNTIME_DIRECTORY/token" ] || [ ! -s "$RUNTIME_DIRECTORY/ingress-token.conf" ]; then
-            token=$(${lib.getExe' pkgs.coreutils "head"} -c 32 /dev/urandom | ${lib.getExe' pkgs.coreutils "base64"} --wrap=0)
-            printf '%s\n' "$token" >"$RUNTIME_DIRECTORY/token"
-            printf 'proxy_set_header X-DSH-Ingress-Token "%s";\n' "$token" >"$RUNTIME_DIRECTORY/ingress-token.conf"
-            ${lib.getExe' pkgs.coreutils "chmod"} 0400 "$RUNTIME_DIRECTORY/token"
-            ${lib.getExe' pkgs.coreutils "chmod"} 0440 "$RUNTIME_DIRECTORY/ingress-token.conf"
-          fi
-        '';
-        serviceConfig = systemdHardening // {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          Group = config.services.nginx.group;
-          RuntimeDirectory = ingressCredential;
-          RuntimeDirectoryMode = "0750";
-          RuntimeDirectoryPreserve = true;
-          UMask = "0077";
-        };
-      };
-
-      dsh = {
-        description = "DeepSeek Harness web UI";
+    systemd.services = lib.mapAttrs (
+      _:
+      {
+        user,
+        domain,
+        port,
+        ...
+      }:
+      {
+        description = "DeepSeek Harness web UI for ${user}";
         wantedBy = [ "multi-user.target" ];
-        requires = [ "${ingressCredential}.service" ];
         wants = [
           "network-online.target"
           "sops-install-secrets.service"
         ];
         after = [
-          "${ingressCredential}.service"
           "network-online.target"
           "sops-install-secrets.service"
         ]
@@ -127,6 +86,8 @@ in
         # the nixpkgs build ships no landlock-run binary.
         serviceConfig =
           removeAttrs systemdHardening [
+            "ProtectHome"
+            "RemoveIPC"
             "MemoryDenyWriteExecute"
             "PrivateDevices"
             "ProcSubset"
@@ -138,12 +99,8 @@ in
           // {
             ProtectSystem = "full";
             ProtectHostname = "private";
-            # Post-AI key boundary: bwrap children inherit this mount
-            # namespace, so /home/yi/.ssh stays unreachable inside the sandbox.
-            InaccessiblePaths = [ "${personalHome}/.ssh" ];
             UnsetEnvironment = [ "SSH_AUTH_SOCK" ];
-            LoadCredential = "ingress-token:/run/${ingressCredential}/token";
-            EnvironmentFile = config.sops.templates."dsh.env".path;
+            EnvironmentFile = lib.optional (user == "yi") config.sops.templates."dsh.env".path;
             # PrivateTmp gives the unit an empty /tmp; dsh-sandbox rejects
             # additionalWritableRoots entries that do not physically exist.
             ExecStartPre = [ "${lib.getExe' pkgs.coreutils "mkdir"} -p /tmp/ai" ];
@@ -154,7 +111,7 @@ in
               "--host"
               "127.0.0.1"
               "--port"
-              (toString host.services.dsh.port)
+              (toString port)
               "--public-url"
               "https://${domain}/"
               "--trusted-host"
@@ -167,9 +124,8 @@ in
         environment = {
           LLAMA_CPP_API_KEY = "local";
           DSH_TELEMETRY_DISABLED = "1";
-          DSH_INGRESS_TOKEN_CREDENTIAL = "ingress-token";
         };
-      };
-    };
+      }
+    ) instances;
   };
 }

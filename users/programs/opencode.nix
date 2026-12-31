@@ -7,6 +7,7 @@
 }:
 let
   ai = import ../../modules/services/ai/models.nix { inherit lib; };
+  personal = config.home.username == "yi";
   researchModel = ai.defaultModels.opencodeResearch;
   localModel = researchModel.route;
   fastVariant = "fast";
@@ -80,7 +81,7 @@ in
           (deny "tool.use" "websearch:*")
         ]
         ++ lib.map (id: allow "provider.use" id) (
-          [ "deepseek" ] ++ lib.mapAttrsToList (_: p: p.id) ai.llamaProviders
+          lib.optional personal "deepseek" ++ lib.mapAttrsToList (_: p: p.id) ai.llamaProviders
         )
         # OpenCode 2's wildcard matcher turns `*` into `.*` with no globstar
         # semantics, and FileAccess resolves interior paths relative without a
@@ -209,31 +210,32 @@ in
           };
         };
 
-        providers = {
-          deepseek.settings.apiKey = "{file:/run/secrets/tokens/deepseek}";
-        }
-        // lib.mapAttrs' (
-          host: p:
-          lib.nameValuePair p.id {
-            inherit (p) name;
-            package = "@opencode/ai/providers/openai-compatible";
-            settings.baseURL = p.baseURL;
-            models = lib.recursiveUpdate (ai.opencodeModelsForHost host) (
-              lib.optionalAttrs (host == researchModel.targetHost) {
-                ${researchModel.name}.variants = [
-                  {
-                    id = fastVariant;
-                    body.chat_template_kwargs.enable_thinking = false;
-                  }
-                  {
-                    id = researchVariant;
-                    body.temperature = 0.2;
-                  }
-                ];
-              }
-            );
+        providers =
+          lib.optionalAttrs personal {
+            deepseek.settings.apiKey = "{file:/run/secrets/tokens/deepseek}";
           }
-        ) ai.llamaProviders;
+          // lib.mapAttrs' (
+            host: p:
+            lib.nameValuePair p.id {
+              inherit (p) name;
+              package = "@opencode/ai/providers/openai-compatible";
+              settings.baseURL = p.baseURL;
+              models = lib.recursiveUpdate (ai.opencodeModelsForHost host) (
+                lib.optionalAttrs (host == researchModel.targetHost) {
+                  ${researchModel.name}.variants = [
+                    {
+                      id = fastVariant;
+                      body.chat_template_kwargs.enable_thinking = false;
+                    }
+                    {
+                      id = researchVariant;
+                      body.temperature = 0.2;
+                    }
+                  ];
+                }
+              );
+            }
+          ) ai.llamaProviders;
       }
       # Shared servers from programs.mcp in the v2
       # `mcp.servers` shape; Home Manager's `enableMcpIntegration` still

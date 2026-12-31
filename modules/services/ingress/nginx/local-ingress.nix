@@ -3,13 +3,16 @@
   config,
   lib,
   options,
+  pkgs,
   ...
 }:
 
 let
   proxyLib = import ./proxy-vhosts.nix { inherit lib config; };
   hasOpencode = (options.services ? opencode) && config.services.opencode.enable;
-  hasDsh = (options.services ? dsh) && config.services.dsh.enable;
+  credentials = lib.optionals hasOpencode (
+    map (user: "/run/opencode-${user}-ingress-credential") allAddresses.hosts.yifuwuqi.agentUsers
+  );
 in
 {
   config = lib.mkIf (config.yi.ingress.role == "local" && config.services.nginx.enable) {
@@ -18,20 +21,13 @@ in
       # and the grafana socket's nginx gid mapped; "self" would remap both to nobody.
       PrivateUsers = lib.mkForce "identity";
       BindPaths = lib.optionals config.services.grafana.enable [ "/run/grafana" ];
-      BindReadOnlyPaths =
-        lib.optionals hasOpencode [ "-/run/opencode-ingress-credential" ]
-        ++ lib.optionals hasDsh [ "-/run/dsh-ingress-credential" ];
+      BindReadOnlyPaths = map (path: "-${path}") credentials;
     };
     systemd.tmpfiles.rules =
       lib.optionals config.services.grafana.enable [
         "d /run/grafana 0755 grafana grafana -"
       ]
-      ++ lib.optionals hasOpencode [
-        "d /run/opencode-ingress-credential 0700 nginx nginx -"
-      ]
-      ++ lib.optionals hasDsh [
-        "d /run/dsh-ingress-credential 0750 root nginx -"
-      ];
+      ++ map (path: "d ${path} 0700 nginx nginx -") credentials;
 
     # One nginx listener on the LAN address fronts every proxied backend;
     # backends bind loopback (exceptions keep the LAN address). With
@@ -57,7 +53,7 @@ in
         }
       '';
 
-      virtualHosts = proxyLib.mkLocalVhosts { inherit allAddresses; };
+      virtualHosts = proxyLib.mkLocalVhosts { inherit allAddresses pkgs; };
     };
   };
 }

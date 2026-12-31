@@ -77,9 +77,7 @@ in
         firecrawl-mcp ${firecrawlDb}        ${firecrawlDb}
         firecrawl-mcp ${firecrawlOwnerRole} ${firecrawlOwnerRole}
         ${lib.concatStringsSep "\n" (
-          lib.mapAttrsToList (user: role: "firecrawl-mcp ${user} ${role}") (
-            clients.interactiveLogins // lib.genAttrs clients.agents (_: firecrawlDb)
-          )
+          lib.mapAttrsToList (user: role: "firecrawl-mcp ${user} ${role}") clients.interactiveLogins
         )}
       '';
     };

@@ -86,6 +86,36 @@ in
 {
   yifuwuqi =
     let
+      # 24012 is already assigned to Firecrawl MCP.
+      workspaceOffsets = {
+        yi = 0;
+        workd = 3;
+      };
+      agentUsers = builtins.attrNames workspaceOffsets;
+      agentApps = {
+        opencode = {
+          port = 24010;
+          proxy.bodySize = "1G";
+        };
+        dsh.port = 24011;
+      };
+      agentInstances = builtins.listToAttrs (
+        builtins.concatMap (
+          app:
+          map (user: {
+            name = "${app}-${user}";
+            value = {
+              inherit app user;
+              domain = "${app}-${user}.${baseDomain}";
+              port = agentApps.${app}.port + workspaceOffsets.${user};
+              proxy = (agentApps.${app}.proxy or { }) // {
+                longTimeouts = true;
+                workspace = true;
+              };
+            };
+          }) agentUsers
+        ) (builtins.attrNames agentApps)
+      );
       tsIpv4 = "100.69.0.6";
       lanInterface = "eno1";
       secondaryInterface = "enp4s0";
@@ -127,6 +157,7 @@ in
       ++ map (pool: pool.base) containerSubnetPools;
     in
     {
+      inherit agentUsers agentInstances;
       hostName = "yifuwuqi";
       # deploy-rs target; deploy derives its node list from this flag.
       # yichuang is absent from the registry entirely, so WSL stays out of deploy-rs.
@@ -402,11 +433,7 @@ in
           icon = "terminal.png";
           desktopIcon = "utilities-terminal.svg";
           domain = "opencode.${baseDomain}";
-          port = 24010;
-          proxy = {
-            bodySize = "1G";
-            longTimeouts = true;
-          };
+          proxy.selector = "opencode";
         };
         dsh = {
           name = "DeepSeek Harness";
@@ -414,8 +441,7 @@ in
           icon = "terminal.png";
           desktopIcon = "utilities-terminal.svg";
           domain = "dsh.${baseDomain}";
-          port = 24011;
-          proxy.longTimeouts = true;
+          proxy.selector = "dsh";
         };
         # One nginx listener on the LAN address fronts every proxied backend
         # (local ingress); yirukou proxies each domain to it over mTLS.
@@ -428,10 +454,6 @@ in
             yi = "yi";
             workd = pgDatabases.firecrawl-mcp;
           };
-          agents = [
-            "opencode"
-            "dsh"
-          ];
         };
         inherit (sharedServices) llama-cpp;
         valkey = {
@@ -481,7 +503,8 @@ in
           port = 24140;
           proxy.authExempt = "gating the login portal would loop the redirect";
         };
-      };
+      }
+      // agentInstances;
 
       nixBuild = mkNixBuild {
         remoteBuilder = true;

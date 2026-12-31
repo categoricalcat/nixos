@@ -10,11 +10,10 @@ let
   postgresCfg = host.services.postgresql;
   firecrawlDb = postgresCfg.databases.firecrawl-mcp;
   tsHost = host.network.tailscale.ipv4.host;
-  inherit (host.services.firecrawl-mcp) agents;
+  agents = lib.attrNames host.agentInstances;
   runtimeLogins = {
     workd = hostConfig.home-manager.users.workd.programs.mcp.servers.firecrawl.env.FIRECRAWL_QUEUE_USER;
-  }
-  // lib.genAttrs agents (unit: hostConfig.systemd.services.${unit}.environment.FIRECRAWL_QUEUE_USER);
+  };
   stdioCommand = lib.concatStringsSep " " [
     "env"
     "FIRECRAWL_API_URL=http://127.0.0.1:${toString firecrawlPort}"
@@ -354,8 +353,8 @@ in
               User
               Group
               WorkingDirectory
-              StateDirectory
-              StateDirectoryMode
+              BindPaths
+              InaccessiblePaths
               UMask
               ProtectSystem
               ProtectHome
@@ -369,10 +368,14 @@ in
           script = ''
             test ! -r /home/visible
             test -w "$HOME"
+            test "$(id -un)" = "${host.agentInstances.${name}.user}"
+            test "$FIRECRAWL_QUEUE_USER" = "${
+              host.services.firecrawl-mcp.interactiveLogins.${host.agentInstances.${name}.user}
+            }"
             test "$(umask)" = 0077
             test -r "$HOME/.agents/skills/nixos/SKILL.md"
             for file in ${
-              if name == "dsh" then
+              if host.agentInstances.${name}.app == "dsh" then
                 ".dsh/cordis.patch.yml .dsh/AGENTS.md"
               else
                 ".config/opencode/opencode.json .config/opencode/AGENTS.md"
@@ -423,15 +426,10 @@ in
           oci-containers.containers = lib.mkForce { };
         };
 
-        users.groups = lib.genAttrs agents (_: { });
-        users.users =
-          lib.genAttrs agents (name: {
-            inherit (hostConfig.users.users.${name}) isSystemUser group home;
-          })
-          // {
-            yi.isNormalUser = true;
-            workd.isNormalUser = true;
-          };
+        users.groups = lib.genAttrs host.agentUsers (_: { });
+        users.users = lib.genAttrs host.agentUsers (name: {
+          inherit (hostConfig.users.users.${name}) isNormalUser group home;
+        });
 
         services.postgresql.enable = true;
 

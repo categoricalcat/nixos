@@ -12,8 +12,8 @@
 }:
 let
   inherit (config.yi.services.arr) mediaDir;
-  inherit (addresses.services.firecrawl-mcp) agents;
-  managed = config.home-manager.users.yi;
+  inherit (addresses) agentInstances agentUsers;
+  agents = lib.unique (lib.mapAttrsToList (_: instance: instance.app) agentInstances);
   agentFiles = {
     opencode = [
       ".config/opencode"
@@ -62,46 +62,68 @@ in
 
   docs.enable = true;
 
-  # Agent processes may execute arbitrary commands. Share immutable tools and
-  # configuration only, never the interactive user's writable home or UID.
+  # Reserve the old owners for offline state and rollback.
   users.groups = lib.genAttrs agents (_: { });
   users.users = lib.genAttrs agents (name: {
     isSystemUser = true;
     group = name;
     home = "/var/lib/${name}";
   });
-  systemd.tmpfiles.rules = [
-    "d /var/lib/dsh 0700 dsh dsh -"
-    "d /var/lib/dsh/.dsh 0700 dsh dsh -"
-  ];
-  systemd.services = lib.genAttrs agents (
-    name:
+  assertions = map (
+    user:
     let
-      home = config.users.users.${name}.home;
-      files = [ ".agents" ] ++ agentFiles.${name};
+      account = config.users.users.${user};
     in
     {
+      assertion =
+        account.isNormalUser
+        && !account.isSystemUser
+        && account.uid != null
+        && account.uid > 0
+        && account.home == "/home/${user}";
+      message = "Agent workspace ${user} requires a dedicated normal login and home.";
+    }
+  ) agentUsers;
+
+  systemd.services = lib.mapAttrs (
+    _:
+    { user, app, ... }:
+    let
+      inherit (config.users.users.${user}) home group;
+      managed = config.home-manager.users.${user};
+    in
+    {
+      after = [ "home-manager-${user}.service" ];
+      requires = [ "home-manager-${user}.service" ];
       path = [
         managed.home.path
         "/run/current-system/sw"
       ];
+      restartTriggers = [ managed.home-files ];
       environment = {
         HOME = home;
-        FIRECRAWL_QUEUE_USER = addresses.services.postgresql.databases.firecrawl-mcp;
+        FIRECRAWL_QUEUE_USER = addresses.services.firecrawl-mcp.interactiveLogins.${user};
       };
       serviceConfig = {
-        User = name;
-        Group = name;
+        User = user;
+        Group = group;
         WorkingDirectory = home;
-        StateDirectory = name;
-        StateDirectoryMode = "0700";
+        Slice = "system-${app}.slice";
         UMask = "0077";
-        # Unlike links in a writable HOME, mounted configurations cannot be
-        # replaced by an agent. DSH still stores sessions beside its patch.
-        BindReadOnlyPaths = map (file: "${managed.home-files}/${file}:${home}/${file}") files;
+        # Show only this login's home. Never clean up an interactive user's IPC.
+        ProtectHome = "tmpfs";
+        BindPaths = [ home ];
+        RemoveIPC = false;
+        InaccessiblePaths = [
+          "-${home}/.ssh"
+          "-/persist/keys"
+        ];
+        BindReadOnlyPaths = map (file: "${managed.home-files}/${file}:${home}/${file}") (
+          [ ".agents" ] ++ agentFiles.${app}
+        );
       };
     }
-  );
+  ) agentInstances;
 
   yi = {
     ingress.role = "local";

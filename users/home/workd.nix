@@ -11,6 +11,8 @@
     ../../modules/options/server-mode.nix
     ../../modules/options/desktop.nix
     ./common.nix
+    ../programs/opencode.nix
+    ../../modules/services/ai/dsh/home.nix
   ];
 
   host = {

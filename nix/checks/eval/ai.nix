@@ -7,8 +7,9 @@
 # Only yifuwuqi orchestrates AI agents (opencode and dsh). Client hosts, edge
 # hosts, and standalone homeConfigurations.yijia carry no opencode/dsh
 # daemons, CLI packages, Home Manager files, or agent secrets; yifuwuqi keeps
-# both daemons and both secrets. Services use immutable tools and private homes.
+# the workspace units and their credentials.
 let
+  inherit ((import ../../../modules/addresses.nix).hosts.yifuwuqi) agentInstances;
   leakedAgentPkgs =
     pkgsList:
     lib.filter (
@@ -75,57 +76,74 @@ lib.map (
           && (deepseekSecret.owner != "yi" || deepseekSecret.group != "yi" || deepseekSecret.mode != "0400")
         ) "sops.secrets.\"tokens/deepseek\" must be 0400 yi:yi"
         ++ lib.optional (!hasOpencodeSecret) "sops.secrets.\"passwords/opencode\" missing"
-        ++
-          lib.concatMap
-            (
-              unit:
-              let
-                service = cfg.systemd.services.${unit};
-                sc = service.serviceConfig;
-                unitPath = lib.splitString ":" (service.environment.PATH or "");
-                home = "/var/lib/${unit}";
-                requiredFiles = {
-                  opencode = [
+        ++ lib.optional (
+          !(cfg.sops.secrets ? "passwords/opencode-workd")
+        ) "workd backend credential missing"
+        ++ lib.optional (
+          cfg.systemd.services ? dsh || cfg.systemd.services ? opencode
+        ) "shared agent still enabled"
+        ++ lib.optional (
+          cfg.home-manager.users.workd.programs.opencode.settings.providers ? deepseek
+        ) "workd inherited personal provider"
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            unit:
+            {
+              user,
+              app,
+              domain,
+              port,
+              ...
+            }:
+            let
+              service = cfg.systemd.services.${unit};
+              sc = service.serviceConfig;
+              account = cfg.users.users.${user};
+              hm = cfg.home-manager.users.${user};
+              inherit (account) home;
+              path = lib.splitString ":" service.environment.PATH;
+              location = cfg.services.nginx.virtualHosts.${domain}.locations."/";
+              files =
+                if app == "dsh" then
+                  [
+                    ".dsh/AGENTS.md"
+                    ".dsh/cordis.patch.yml"
+                  ]
+                else
+                  [
                     ".config/opencode"
                     ".opencode/skills"
                   ];
-                  dsh = [
-                    ".dsh/AGENTS.md"
-                    ".dsh/cordis.patch.yml"
-                  ];
-                };
-              in
-              lib.optional (
-                !lib.elem "/run/current-system/sw/bin" unitPath
-              ) "${unit}.service PATH missing /run/current-system/sw/bin"
-              ++ lib.optional (
-                hmYi == null || !lib.elem "${hmYi.home.path}/bin" unitPath
-              ) "${unit}.service PATH missing immutable tools"
-              ++ lib.optional (
-                sc.User != unit
-                || sc.Group != unit
-                || !sc.ProtectHome
-                || !sc.RemoveIPC
-                || !sc.NoNewPrivileges
-                || !cfg.users.users.${unit}.isSystemUser
-                || cfg.users.users.${unit}.home != home
-                || service.environment.HOME != home
-                || sc.WorkingDirectory != home
-                || sc.StateDirectory != unit
-                || sc.StateDirectoryMode != "0700"
-                || sc.UMask != "0077"
-              ) "${unit}.service requires a dedicated account and private home"
-              ++ lib.optional (
-                hmYi == null
-                || !(lib.all (file: lib.elem "${hmYi.home-files}/${file}:${home}/${file}" sc.BindReadOnlyPaths) (
-                  [ ".agents" ] ++ requiredFiles.${unit}
-                ))
-              ) "${unit}.service must mount the managed policies and configuration read-only"
-            )
-            [
-              "opencode"
-              "dsh"
-            ]
+            in
+            lib.optional (
+              !lib.elem "/run/current-system/sw/bin" path || !lib.elem "${hm.home.path}/bin" path
+            ) "${unit} missing managed tools"
+            ++ lib.optional (
+              !account.isNormalUser
+              || account.uid == 0
+              || sc.User != user
+              || sc.Group != account.group
+              || sc.WorkingDirectory != home
+              || service.environment.HOME != home
+              || sc.ProtectHome != "tmpfs"
+              || !lib.elem home sc.BindPaths
+              || !lib.elem "-${home}/.ssh" sc.InaccessiblePaths
+              || sc.RemoveIPC
+              || !sc.NoNewPrivileges
+              || sc.UMask != "0077"
+              || sc.Slice != "system-${app}.slice"
+            ) "${unit} workspace isolation mismatch"
+            ++ lib.optional (
+              !lib.all (file: lib.elem "${hm.home-files}/${file}:${home}/${file}" sc.BindReadOnlyPaths) (
+                [ ".agents" ] ++ files
+              )
+            ) "${unit} missing read-only policy mounts"
+            ++ lib.optional (
+              location.proxyPass != "http://127.0.0.1:${toString port}"
+              || !lib.hasInfix ''if ($http_remote_user != "yi") { return 403; }'' location.extraConfig
+            ) "${unit} route or identity guard mismatch"
+          ) agentInstances
+        )
       else
         let
           leakedSysPkgs = leakedAgentPkgs cfg.environment.systemPackages;

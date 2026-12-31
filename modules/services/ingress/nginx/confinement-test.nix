@@ -239,14 +239,14 @@ in
         systemd = {
           tmpfiles.rules = [
             "d /run/grafana 0755 grafana grafana -"
-            "d /run/opencode-ingress-credential 0700 nginx nginx -"
+            "d /run/opencode-yi-ingress-credential 0700 nginx nginx -"
           ];
           services = {
             # Exercises local-ingress.nix's /run/grafana + credential binds without
             # booting full Grafana/OpenCode stacks inside the VM.
             nginx.serviceConfig = {
               BindPaths = [ "/run/grafana" ];
-              BindReadOnlyPaths = [ "-/run/opencode-ingress-credential" ];
+              BindReadOnlyPaths = [ "-/run/opencode-yi-ingress-credential" ];
             };
             grafana-stub = {
               description = "Unix socket stub mimicking grafana.service RuntimeDirectoryPreserve";
@@ -286,7 +286,7 @@ in
                 "/grafana/".proxyPass = "http://unix:/run/grafana/grafana.sock:/";
                 "/cred".extraConfig = ''
                   set $injected "missing";
-                  include /run/opencode-ingress-credential/*.conf;
+                  include /run/opencode-yi-ingress-credential/*.conf;
                   default_type text/plain;
                   return 200 "$injected\n";
                 '';
@@ -384,9 +384,9 @@ in
       # Prove empty credential dir allows startup and reload sees later writes in-place.
       local.succeed(f"{mtls_curl} https://local.test:24120/cred | grep -qx 'missing'")
       local.succeed(
-          "printf 'set $injected \"present\";\\n' >/run/opencode-ingress-credential/basic-auth.conf && "
-          "chown nginx:nginx /run/opencode-ingress-credential/basic-auth.conf && "
-          "chmod 0600 /run/opencode-ingress-credential/basic-auth.conf && "
+          "printf 'set $injected \"present\";\\n' >/run/opencode-yi-ingress-credential/basic-auth.conf && "
+          "chown nginx:nginx /run/opencode-yi-ingress-credential/basic-auth.conf && "
+          "chmod 0600 /run/opencode-yi-ingress-credential/basic-auth.conf && "
           "systemctl reload nginx"
       )
       local.wait_until_succeeds(f"{mtls_curl} https://local.test:24120/cred | grep -qx 'present'")
