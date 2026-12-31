@@ -1,42 +1,87 @@
---- a/src/input/cursor.cpp
-+++ b/src/input/cursor.cpp
-@@ -1663,7 +1663,38 @@
-     if (entered && alreadyFocused) {
-       m_server->focus().notePointerHover(view, true);
-     } else if (entered) {
--      m_server->focus().focusView(view, FocusReason::PointerHover);
-+      struct Pending {
-+        Cursor* cursor = nullptr;
-+        View* view = nullptr;
-+        wlr_surface* focused = nullptr;
-+        wl_event_source* timer = nullptr;
-+      };
-+      static Pending pending;
-+      pending.cursor = this;
-+      pending.view = view;
-+      pending.focused = seat->keyboard_state.focused_surface;
-+      if (pending.timer == nullptr) {
-+        pending.timer = wl_event_loop_add_timer(
-+            wl_display_get_event_loop(m_server->display()),
-+            [](void* data) {
-+              auto* p = static_cast<Pending*>(data);
-+              wl_event_source_remove(p->timer);
-+              p->timer = nullptr;
-+              if (config().input.focus.followsMouseEnabled()
-+                  && p->cursor->m_server->seat()->wlr()->keyboard_state.focused_surface == p->focused
-+                  && p->cursor->hoverRaiseTarget() == p->view && p->view->mapped()
-+                  && !p->view->inputDelegate()->activated()
-+                  && !p->cursor->hoverKeepsFocus(*p->view, false)) {
-+                p->cursor->m_server->focus().focusView(p->view, FocusReason::PointerHover);
-+              }
-+              return 0;
-+            },
-+            &pending
-+        );
-+      }
-+      if (pending.timer != nullptr) {
-+        wl_event_source_timer_update(pending.timer, 500);
-+      }
-       // Scroll may have moved another surface under the cursor; refresh hit-test for
-       // pointer notify only. Keyboard focus stays on the entered view until a real enter.
-       const SceneHit refreshed = m_server->focus().sceneHitAt(m_cursor->x, m_cursor->y);
+--- a/src/input/hover_focus.cpp
++++ b/src/input/hover_focus.cpp
+@@ -30,12 +30,18 @@
+     if (m_sceneIdle != nullptr) {
+       wl_event_source_remove(m_sceneIdle);
+     }
++    if (m_focusTimer != nullptr) {
++      wl_event_source_remove(m_focusTimer);
++    }
+   }
+ 
+   void HoverFocus::forgetView(const View* view) {
+     if (m_view == view) {
+       m_view = nullptr;
+     }
++    if (m_pendingView == view) {
++      m_pendingView = nullptr;
++    }
+   }
+ 
+   void HoverFocus::crossOutput(bool allowFocusChange) {
+@@ -112,7 +118,14 @@
+       m_targets.focus.notePointerHover(view, true);
+       return pointed;
+     }
+-    m_targets.focus.focusView(view, FocusReason::PointerHover);
++    m_pendingView = view;
++    m_pendingSurface = m_session.seat.surface();
++    if (m_focusTimer == nullptr) {
++      m_focusTimer = wl_event_loop_add_timer(wl_display_get_event_loop(seat->display), onFocusTimer, this);
++    }
++    if (m_focusTimer != nullptr) {
++      wl_event_source_timer_update(m_focusTimer, 500);
++    }
+     // Scroll may have moved another surface under the cursor; refresh hit-test for
+     // pointer notify only. Keyboard focus stays on the entered view until a real enter.
+     const SceneHit refreshed = m_targets.hitTest.sceneHitAt(x, y);
+@@ -125,6 +138,21 @@
+     return landed;
+   }
+ 
++  int HoverFocus::onFocusTimer(void* data) {
++    auto* self = static_cast<HoverFocus*>(data);
++    View* view = std::exchange(self->m_pendingView, nullptr);
++    if (view != nullptr
++        && config().input.focus.followsMouseEnabled()
++        && self->m_session.seat.surface() == self->m_pendingSurface
++        && self->m_cursor.hoverRaiseTarget() == view
++        && view->mapped()
++        && !view->attachment().inputDelegate()->activation().activated()
++        && !self->keepsFocus(*view, false)) {
++      self->m_targets.focus.focusView(view, FocusReason::PointerHover);
++    }
++    return 0;
++  }
++
+   bool HoverFocus::keepsFocus(View& view, bool afterStripScroll) const {
+     // Keyboard focus is an escape from rule confinement. While the pointer remains inside that window, hover must not
+     // immediately focus it again. A real re-entry (or a click) can still focus it.
+--- a/src/input/hover_focus.h
++++ b/src/input/hover_focus.h
+@@ -6,6 +6,7 @@
+ 
+ struct wl_event_source;
+ struct wlr_output;
++struct wlr_surface;
+ 
+ namespace umbriel {
+ 
+@@ -62,6 +63,7 @@
+     // the focused transient (except after an explicit strip scroll revealed the parent).
+     bool keepsFocus(View& view, bool afterStripScroll) const;
+     static void onSceneIdle(void* data);
++    static int onFocusTimer(void* data);
+     void applySceneRefocus();
+ 
+     Cursor& m_cursor;
+@@ -76,6 +78,9 @@
+     wlr_output* m_output = nullptr;
+     bool m_scenePending = false;
+     wl_event_source* m_sceneIdle = nullptr;
++    View* m_pendingView = nullptr;
++    wlr_surface* m_pendingSurface = nullptr;
++    wl_event_source* m_focusTimer = nullptr;
+   };
+ 
+ } // namespace umbriel

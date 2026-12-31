@@ -7,6 +7,7 @@
       imports = [
         inputs.treefmt-nix.flakeModule
         inputs.git-hooks.flakeModule
+        ./nix/nixpkgs.nix
         ./nix/hosts.nix
         ./nix/packages.nix
         ./nix/treefmt.nix

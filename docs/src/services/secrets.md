@@ -191,7 +191,8 @@ first):
 | `nix/access-tokens`                        | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                       |
 | `passwords/nextcloud`                      | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                             |
 | `passwords/opencode`                       | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                      |
-| `passwords/yi`                             | crypt hash        | `yi`'s OS login hash (`hashedPasswordFile`): `nix shell nixpkgs#mkpasswd -c mkpasswd -m yescrypt`                   |
+| `passwords/yi`                             | crypt hash        | OS login on SOPS hosts, managed by `mk-passwd yi`                                                                   |
+| `passwords/root`                           | crypt hash        | Client root login, managed by `mk-passwd root`                                                                      |
 | `services/authelia/storage-encryption-key` | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP           |
 | `services/authelia/session-secret`         | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                             |
 | `services/authelia/users/yi`               | argon2id digest   | The Authelia login: `nix run nixpkgs#authelia -- crypto hash generate argon2` (prompts for the password)            |
@@ -281,7 +282,27 @@ nix run .#secrets
 
 Always run `nix run .#secrets` after editing `secrets/secrets.yaml`
 so `/persist/keys/sops/secrets.yaml` (`0600 root:root`) stays in sync with the
-repo copy. Do not edit `/persist/keys/sops/secrets.yaml` directly.
+repo copy on shared hosts.
+
+### Login passwords
+
+As root in the repository root, run `mk-passwd yi` or `mk-passwd root`. Before
+installation, use `nix run .#mk-passwd -- yi` or `nix run .#mk-passwd -- root`.
+Each invocation asks twice and replaces one encrypted yescrypt hash.
+
+- On `yitaishi`, `yifuwuqi` and `yirukou`, the helper edits `secrets/secrets.yaml`.
+  All three can decrypt both hashes. Only `yitaishi` applies the root hash.
+  Distribute the same updated checkout and run `nix run .#secrets` on each
+  affected host before switching. Never edit the shared hosts' runtime copies.
+- On `yixiaoqing`, the helper updates the local encrypted file directly.
+  Set both entries independently here. Never copy the shared file onto this host.
+- `yichuang` has no SOPS login passwords.
+
+Before upgrading either client, seed `passwords/root` and ensure `passwords/yi`
+is present. The previous local root seed is no longer used. Keep a root shell
+open through the switch and test a fresh login and `su -` before closing it.
+Activation restores managed hashes even after a manual `passwd` change or lock.
+Other accounts remain mutable.
 
 ## Dev Certificates
 
@@ -293,8 +314,7 @@ the CA trust anchor stays host-wide.
 ## Internal Service mTLS Certificates
 
 `/persist/keys/mtls/` holds the PKI for the `yirukou` \<-> `yifuwuqi` hops,
-consumed by `modules/services/ingress/mtls/default.nix`. Like `/persist/keys/passwords/root`,
-these files are **not** sops secrets and **not** in git or the Nix store: nix
+consumed by `modules/services/ingress/mtls/default.nix`. These files are **not** sops secrets and **not** in git or the Nix store: nix
 declares only the paths (`yi.mtls.*File`), and the material is placed on each
 host once. Missing files make nginx fail to start — the boot still completes,
 so it is recoverable over SSH.

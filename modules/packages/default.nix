@@ -13,6 +13,7 @@
   environment.systemPackages = [
     pkgs.git
     pkgs.sops
+    (pkgs.callPackage ../../secrets/mk-passwd.nix { })
   ];
 
   programs.nh = {

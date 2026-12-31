@@ -118,6 +118,9 @@ in
           umbrielPortal = yitaishiCfg.xdg.portal.config.umbriel;
           barScreenPreferences =
             (lib.head yitaishiHm.programs.dank-material-shell.settings.barConfigs).screenPreferences;
+          xwaylandPrimaryOutput = yitaishiHm.programs.umbriel.settings.general.xwayland_primary_output or "";
+          dmsLockScreenPrefs =
+            yitaishiHm.programs.dank-material-shell.settings.screenPreferences.lockScreen or [ ];
         };
         yixiaoqing = {
           hasFocusPatch = hasFocusPatch yixiaoqingHm;
@@ -148,6 +151,8 @@ in
             "org.freedesktop.impl.portal.FileChooser" = "dfiles";
           };
           barScreenPreferences = [ "DP-1" ];
+          xwaylandPrimaryOutput = "DP-1";
+          dmsLockScreenPrefs = [ "DP-1" ];
         };
         yixiaoqing = {
           hasFocusPatch = true;

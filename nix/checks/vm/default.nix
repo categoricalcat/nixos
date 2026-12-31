@@ -360,6 +360,9 @@
               router.wait_for_unit("redis.service")
               router.wait_for_unit("unbound.service")
               router.wait_for_unit("adguardhome.service")
+              # The unit is active before AdGuard binds its DNS listeners.
+              router.wait_for_open_port(53, "127.0.0.1")
+              router.wait_for_open_port(53, "::1")
 
               # Validate the full production yirukou unbound.conf (including RFC 8806 auth-zone).
               router.succeed("unbound-checkconf ${prodUnboundConf}")

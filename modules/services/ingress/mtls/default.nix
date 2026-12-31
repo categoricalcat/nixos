@@ -3,9 +3,7 @@
 # One CA signs a server leaf per host and a client leaf per host. The material
 # is NOT committed, NOT in the Nix store, and NOT a sops secret: it lives on
 # each host under /persist/keys/mtls/, placed there once out of band, and this
-# module only names the paths. That mirrors `hashedPasswordFile =
-# "/persist/keys/passwords/root"`: Nix declares where identity lives, never
-# what it contains.
+# module only names the paths.
 #
 # A host needs five files: the shared CA cert plus its own server and client
 # pairs. No peer certificate is ever read, so no peer key ever travels.

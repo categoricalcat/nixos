@@ -29,6 +29,7 @@
         ts-lib = pkgs.callPackage ../packages/ts-lib { };
         eslint-env = pkgs.callPackage ../packages/ts-lib/eslint { };
         secrets = pkgs.callPackage ../secrets { };
+        mk-passwd = pkgs.callPackage ../secrets/mk-passwd.nix { };
         update-hashes = pkgs.callPackage ../packages/update-hashes { };
       };
 

@@ -62,8 +62,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:80921372e00d7cf191d669be47c0f4f1e414b10a62bcc1d7b6243a60ba91aaad";
-      sha256 = "sha256-ctR2lCYwI1UJJEUBpQAIqZcw2UokDEJkxXS135FpiZI=";
+      imageDigest = "sha256:543d0009e21d2f888478ed6e9e97381c147c6194b4c58b29538a75f34490beaa";
+      sha256 = "sha256-B/UXRnVUoZ4VaHwauHcD6kHXqzxb5uiQHjCimgMY5cg=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -73,8 +73,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/nuq-postgres";
-      imageDigest = "sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5";
-      sha256 = "sha256-Zv17MhgzG8EdN2y3D/XVZDzLuxbv2GhuDWLL/rAqaWY=";
+      imageDigest = "sha256:2f94aba07125fde1308de08cec41f65b2cc7dd374b6b8998b9b2b1bd25f3dbd0";
+      sha256 = "sha256-ehyffmB7iwFaWMryE4L01VI48o/8JyYyRg/zGqmq4Vc=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -114,10 +114,10 @@
   };
   fluxer = {
     pname = "fluxer";
-    version = "2026.1229.191201";
+    version = "2026.1230.214704";
     src = fetchurl {
-      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1229.191201/appimage";
-      sha256 = "sha256-ganiDvvvm0IZN4hCKr9dTLB/XJzQc6sHwIUeRYixTbI=";
+      url = "https://pkgs.fluxer.com/desktop/stable/linux/x64/2026.1230.214704/appimage";
+      sha256 = "sha256-wvygFsjyODhrDsrGOyiy37bampHV57WWUSkelNkn/tw=";
     };
   };
   free-midi-chords = {
@@ -141,11 +141,23 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:c82194893755302d2c4207e8a1a78a465eda14ca905e840b67b52bd248e82c44";
-      sha256 = "sha256-m+xNK71kzFS0cURTnNtbLWwfc1GLqQ7haZrWFrErufA=";
+      imageDigest = "sha256:c7efbbfde069f96cb52a9ff423e9fd39e8816e71db1c65f9cc90492218198c01";
+      sha256 = "sha256-pRojnti4xhO8yA498ShdMWxQj+DqRCzF/1BmKWZhxSE=";
       finalImageTag = "latest";
       arch = "amd64";
     };
+  };
+  hid-fanatecff = {
+    pname = "hid-fanatecff";
+    version = "ada1c07d91e15c8311419eb1b834feb13304c6f5";
+    src = fetchFromGitHub {
+      owner = "gotzl";
+      repo = "hid-fanatecff";
+      rev = "ada1c07d91e15c8311419eb1b834feb13304c6f5";
+      fetchSubmodules = false;
+      sha256 = "sha256-LYuiJYFMTnsOGdhyXg4Km1I/5ganM5eeW2cww2VCjsc=";
+    };
+    date = "2026-12-30";
   };
   localtonet = {
     pname = "localtonet";

@@ -29,7 +29,11 @@
       type = lib.types.listOf lib.types.str;
       default = [ "all" ];
       example = [ "DP-1" ];
-      description = "Outputs the desktop shell bar is shown on, or \"all\" for every output.";
+      description = ''
+        Outputs the desktop shell bar is shown on, or "all" for every output.
+        When not "all", the same list limits DMS notifications, OSD, lock screen, and related overlays;
+        Umbriel's XWayland primary output is the first list entry only.
+      '';
     };
 
     vr = lib.mkOption {

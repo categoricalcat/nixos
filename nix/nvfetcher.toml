@@ -27,6 +27,11 @@ fetch.url = "https://github.com/OpenSauce/rustortion/releases/download/v$ver/Rus
 
 # --- GitHub branches ----------------------------------------------------------
 
+[hid-fanatecff]
+src.git = "https://github.com/gotzl/hid-fanatecff.git"
+src.branch = "master"
+fetch.github = "gotzl/hid-fanatecff"
+
 [yabridge]
 src.git = "https://github.com/robbert-vdh/yabridge.git"
 src.branch = "master"

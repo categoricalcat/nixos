@@ -10,6 +10,12 @@
 
 let
   inherit (config.desktop) hdr mouse;
+  inherit (config.host) barScreenPreferences;
+  xwaylandPrimary =
+    if barScreenPreferences == [ ] || lib.elem "all" barScreenPreferences then
+      null
+    else
+      lib.head barScreenPreferences;
   animation = config.desktop.animation;
   dmsTheme = (import ./dms/theme.nix { inherit theme; }).dark;
   withAlpha = alpha: hex: "${hex}${alpha}";
@@ -37,6 +43,9 @@ in
           xwayland = true;
           show_cheatsheet = false;
           attach_modal_dialogs = true;
+        }
+        // lib.optionalAttrs (xwaylandPrimary != null) {
+          xwayland_primary_output = xwaylandPrimary;
         };
 
         inherit (common) environment;
@@ -65,6 +74,9 @@ in
               }
               // lib.optionalAttrs (hdrOn && m.hdrReferenceLuminance != null) {
                 sdr_white = m.hdrReferenceLuminance;
+              }
+              // lib.optionalAttrs (xwaylandPrimary != null && m.connector == xwaylandPrimary) {
+                focus_at_startup = true;
               };
             }
           ) config.desktop.monitors

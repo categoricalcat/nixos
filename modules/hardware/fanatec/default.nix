@@ -2,7 +2,6 @@
   config,
   lib,
   pkgs,
-  inputs,
   ...
 }:
 
@@ -11,9 +10,24 @@ let
   fanatecDir = "/home/yi/.config/fanatec";
   profileDir = "${fanatecDir}/profiles";
   seedDir = ../../../hosts/yitaishi/fanatec;
-  hid-fanatecff =
-    config.boot.kernelPackages.callPackage "${inputs.nixpkgs}/pkgs/os-specific/linux/hid-fanatecff"
-      { };
+  source = (pkgs.callPackage ../../../nix/sources/generated.nix { }).hid-fanatecff;
+  # nixpkgs ships 0.2.3; track gotzl/hid-fanatecff master for 0.3.x+ HIDRAW
+  # simulation descriptor (#22), uaccess 71-fanatec.rules (#190/#195), CSL DD
+  # 8-bit damper guard (#198), periodic PID FFB (#201), and SHO on/off.
+  # Drop once nixpkgs catches up past 0.3.2 + post-0.3.2 fixes.
+  hid-fanatecff = config.boot.kernelPackages.hid-fanatecff.overrideAttrs {
+    version = "unstable-${source.date}-${builtins.substring 0 7 source.version}";
+    inherit (source) src;
+    postPatch = ''
+      substituteInPlace 71-fanatec.rules \
+        --replace-fail '/usr/bin/evdev-joystick' '${lib.getExe' pkgs.linuxconsoletools "evdev-joystick"}' \
+        --replace-fail '/bin/sh' '${lib.getExe pkgs.bashNonInteractive}'
+    '';
+    postInstall = ''
+      install -Dm644 71-fanatec.rules \
+        "$out/lib/udev/rules.d/71-fanatec.rules"
+    '';
+  };
 in
 {
   options.hardware.fanatec.enable = lib.mkEnableOption "Fanatec CSL DD profiles";
@@ -22,6 +36,8 @@ in
 
     boot.extraModulePackages = [ hid-fanatecff ];
     services.udev.packages = [ hid-fanatecff ];
+    # 71-fanatec.rules assigns GROUP="games" on hidraw and sysfs tuning/LED nodes.
+    users.groups.games = { };
 
     systemd.tmpfiles.rules = [
       "d ${fanatecDir} 0755 yi yi -"
@@ -32,7 +48,7 @@ in
     ];
 
     services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="hid", ATTRS{idVendor}=="0eb7", ATTRS{idProduct}=="0020", TAG+="systemd", ENV{SYSTEMD_WANTS}="fanatec-tuning.service"
+      ACTION=="add", SUBSYSTEM=="ftec_tuning", ATTRS{idVendor}=="0eb7", ATTRS{idProduct}=="0020", TAG+="systemd", ENV{SYSTEMD_WANTS}="fanatec-tuning.service"
     '';
 
     systemd.services.fanatec-tuning = {
@@ -51,8 +67,6 @@ in
 
               profileFile="${profileDir}/$(tr -d '[:space:]' < "$pointerFile").env"
               [ -r "$profileFile" ] || exit 0
-
-              sleep 2
 
               declare -A attrs=()
               while IFS= read -r line || [ -n "$line" ]; do
@@ -83,11 +97,24 @@ in
               do
                 [ -d "$dev" ] || continue
 
-                for attr in SLOT SEN FF SHO BLI FFS DRI FOR SPR DPR NDP NFR FEI ACP INT NIN FUL; do
+                # Event-driven init populates SLOT asynchronously; driver rejects
+                # writes with -EINVAL until the base reports initial tuning data.
+                i=0
+                while [ "$i" -lt 50 ]; do
+                  slot=$(cat "$dev/SLOT" 2>/dev/null || true)
+                  [ -n "$slot" ] && [ "$slot" != "-1" ] && break
+                  sleep 0.1
+                  i=$((i + 1))
+                done
+
+                for attr in SLOT SEN FF SHO BLI FFS DRI FOR SPR DPR NDP NFR brF FEI ACP INT NIN FUL; do
                   value="''${attrs[$attr]-}"
                   [ -n "$value" ] || continue
                   [ -e "$dev/$attr" ] || continue
                   printf '%s' "$value" > "$dev/$attr"
+                  # Work around gotzl/hid-fanatecff#202: rapid writes race with the
+                  # base's 1.3-4.1 ms status report overwriting ftec_tuning_data.
+                  sleep 0.05
                 done
               done
             '';

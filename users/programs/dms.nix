@@ -8,6 +8,7 @@
 }:
 
 let
+  inherit (config.host) barScreenPreferences;
   themeAssets = import ../../modules/theme-assets.nix { inherit inputs pkgs; };
   yimokaTheme = import ./dms/theme.nix { inherit theme; };
   dmsSettings = builtins.fromJSON (builtins.readFile ./dms/settings.json);
@@ -108,9 +109,15 @@ in
       };
       fontFamily = themeAssets.fonts.sansSerif.name;
       monoFontFamily = themeAssets.fonts.monospace.name;
-      barConfigs = map (
-        bar: bar // { screenPreferences = config.host.barScreenPreferences; }
-      ) dmsSettings.barConfigs;
+      barConfigs = map (bar: bar // { screenPreferences = barScreenPreferences; }) dmsSettings.barConfigs;
+      # DMS treats [ "all" ] and [ ] here as every output.
+      screenPreferences = lib.genAttrs [
+        "notifications"
+        "osd"
+        "toast"
+        "lockScreen"
+        "notepad"
+      ] (_: barScreenPreferences);
       animationDuration = scaleMs baseMs;
       popoutAnimationDuration = scaleMs 150;
       modalAnimationDuration = scaleMs 150;

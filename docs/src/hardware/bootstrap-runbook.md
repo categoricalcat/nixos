@@ -135,17 +135,13 @@ This script deterministically generates:
 1. `~yi/.ssh/id_git_ed25519` (Git signing & commit key)
 1. `~yi/.ssh/id_ai_ed25519` (Restricted `ai-ssh` read-only key)
 
-### Client Root Password Seed (`yitaishi` / `yixiaoqing`)
+### Client login passwords (`yitaishi` / `yixiaoqing`)
 
-Because `sudo` is disabled gang-wide and `yi` is not in `wheel`, interactive client machines (`yitaishi`, `yixiaoqing`) elevate locally via `su -` backed by `/persist/keys/passwords/root` (while servers lock local root passwords and accept key-based `ssh root@<server>` from client root). On a new client host, seed `/persist/keys/passwords/root` as `root`:
-
-```bash
-install -d -m 0700 -o root -g root /persist/keys/passwords
-mkpasswd -m yescrypt > /persist/keys/passwords/root
-chmod 0600 /persist/keys/passwords/root
-```
-
-*(User passwords for `yi` and `workd` are mutable in `/etc/shadow`; set them after boot with `passwd yi` as root.)*
+Before the first switch, prepare both SOPS entries as root from the repository
+root. Run `nix run .#mk-passwd -- root` and, if needed, `nix run .#mk-passwd -- yi`.
+Follow the [login password rollout](../services/secrets.md#login-passwords).
+The clients use separate encrypted files. Keep a root shell open until a new
+login and `su -` both work. Servers do not use the client root password.
 
 ______________________________________________________________________
 

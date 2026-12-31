@@ -21,6 +21,7 @@ let
     "networkmanager"
     "tss"
     "plugdev"
+    "games"
     "podman"
     "docker"
     "media"
@@ -29,6 +30,23 @@ let
   # Only hosts with a sops identity can decrypt the hash.
   sopsHost = keys.hosts ? ${hostName};
 
+  passwordUsers = [
+    "yi"
+  ]
+  ++ lib.optional (lib.elem hostName [
+    "yitaishi"
+    "yixiaoqing"
+  ]) "root";
+  passwordFile = user: config.sops.secrets."passwords/${user}".path;
+  applyPasswords = pkgs.writeShellApplication {
+    name = "apply-login-passwords";
+    runtimeInputs = [
+      pkgs.getent
+      pkgs.shadow
+    ];
+    text = builtins.readFile ./apply-passwords.sh;
+  };
+
   desktopGroups = [
     "audio"
     "input"
@@ -36,7 +54,21 @@ let
   ];
 in
 {
-  sops.secrets."passwords/yi" = lib.mkIf sopsHost { neededForUsers = true; };
+  sops.secrets = lib.mkIf sopsHost (
+    lib.genAttrs' passwordUsers (user: lib.nameValuePair "passwords/${user}" { neededForUsers = true; })
+  );
+
+  # Mutable accounts only receive hashedPasswordFile at creation.
+  system.activationScripts.loginPasswords = lib.mkIf sopsHost {
+    deps = [ "users" ];
+    text = lib.escapeShellArgs (
+      [ (lib.getExe applyPasswords) ]
+      ++ lib.concatMap (user: [
+        user
+        (passwordFile user)
+      ]) passwordUsers
+    );
+  };
 
   users = {
     mutableUsers = true;
@@ -65,21 +97,13 @@ in
     ];
 
     users = lib.mkMerge [
+      (lib.mkIf sopsHost (
+        lib.genAttrs passwordUsers (user: {
+          hashedPasswordFile = passwordFile user;
+        })
+      ))
       {
-        root = lib.mkMerge [
-          {
-            openssh.authorizedKeys.keys = keys.access.root.${hostName};
-          }
-          (lib.mkIf
-            (lib.elem hostName [
-              "yitaishi"
-              "yixiaoqing"
-            ])
-            {
-              hashedPasswordFile = "/persist/keys/passwords/root";
-            }
-          )
-        ];
+        root.openssh.authorizedKeys.keys = keys.access.root.${hostName};
 
         yi = {
           uid = 1000;
@@ -92,9 +116,6 @@ in
           ]
           ++ grantedGroups
           ++ lib.optionals (config.host.desktopEnvironment != null) desktopGroups;
-          # With mutableUsers the hash is written only when the account is
-          # created: a fresh install, or every boot once / is ephemeral.
-          hashedPasswordFile = lib.mkIf sopsHost config.sops.secrets."passwords/yi".path;
         };
 
         nix-builder = {

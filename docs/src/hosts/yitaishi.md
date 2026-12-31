@@ -50,11 +50,11 @@ ______________________________________________________________________
 └──────────────────────────┴──────────────────────────┴───────────────────────┘
 ```
 
-- **Compositor & Shell**: Umbriel Wayland scrolling-tiling compositor (`inputs.umbriel`) paired with DankMaterialShell (`inputs.dms`); the bar shows on `DP-1` only (`host.barScreenPreferences`).
+- **Compositor & Shell**: Umbriel Wayland scrolling-tiling compositor (`inputs.umbriel`) paired with DankMaterialShell (`inputs.dms`); `host.barScreenPreferences = [ "DP-1" ]` puts the bar, DMS overlays (notifications, OSD, lock screen), and Umbriel `general.xwayland_primary_output` on the ultrawide (`DP-1`) so X11/Wine games see `2560x1080` modes instead of the 4K TV as XRandR primary.
 - **tuigreet**: Clean, lightweight TUI login manager powered by greetd; boots straight into Umbriel as `yi` (`desktop.autologinUser`).
 - **Stylix Theming**: Dark polarity base16 theme (`theme.nix`), custom fonts and cursors (`theme-assets.nix`), GTK/Qt/GRUB/Plymouth targets enabled.
 - **Lan Mouse KVM**: Software KVM configured to seamlessly move cursor across the right screen boundary onto laptop `yixiaoqing`.
-- **FIDO2 Authentication**: PAM U2F authentication enabled for system login (`sudo` is disabled gang-wide; local root elevation uses `su -` with `/persist/keys/passwords/root`).
+- **FIDO2 Authentication**: PAM U2F authentication enabled for system login (`sudo` is disabled gang-wide; local root elevation uses `su -` with the SOPS `passwords/root` entry).
 
 ______________________________________________________________________
 
