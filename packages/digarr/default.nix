@@ -62,7 +62,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "digarr";
-  version = "2.7.0";
+  version = "2.8.0";
 
   __structuredAttrs = true;
   strictDeps = true;
@@ -71,12 +71,12 @@ stdenv.mkDerivation (finalAttrs: {
     owner = "iuliandita";
     repo = "digarr";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-PZpw24p3Ycg6mhuLIGR3Ip/7nAJjTaY8/t6fIAgnk7w=";
+    hash = "sha256-31n3EuC2b05KgfS+EVsIq6XCSh0tIkYZZtYRXE5QaK0=";
   };
 
   bunDeps = fetchBunDeps {
     inherit (finalAttrs) pname version src;
-    hash = "sha256-j/Ae1+hWTuNT3Gg0cdi4eE4CqMiNO03GPpQKKDIAzsE=";
+    hash = "sha256-yfk+ITbpd8SG+NWKTy8UgOrpTwa3XZYXUh1LhY2jYLs=";
   };
 
   nativeBuildInputs = [
