@@ -2,6 +2,8 @@
   pkgs,
   inputs,
   antigravityCli,
+  antigravityHub,
+  antigravityIde,
 }:
 let
   # Devshell PATH and flake packages. Launchers stay out: they re-enter `nxd`
@@ -11,8 +13,7 @@ let
       builtins.readFile ../nix/scripts/lock-to-changelog.sh
     );
 
-    # nixpkgs ships the Antigravity CLI as `antigravity-cli` with an `agy` binary;
-    # the pin comes from flake.lock's nixpkgs, so the agent binary stays locked.
+    # Antigravity packages come from inputs.antigravity (Hy4ri/antigravity-flake).
     nxd-agy = pkgs.writeShellScriptBin "nxd-agy" ''
       exec ${pkgs.lib.getExe antigravityCli} "$@"
     '';
@@ -30,8 +31,15 @@ let
     '';
 
     nxd-antigravity = pkgs.writeShellScriptBin "nxd-antigravity" ''
-      exec nix run github:jacopone/antigravity-nix#google-antigravity-ide -- "$@"
+      exec ${pkgs.lib.getExe antigravityIde} "$@"
     '';
+
+    nxd-antigravity-app = pkgs.writeShellApplication {
+      name = "nxd-antigravity-app";
+      text = ''
+        exec ${pkgs.lib.getExe antigravityHub} "$@"
+      '';
+    };
 
     nxd-commit-diff = pkgs.writeShellScriptBin "nxd-commit-diff" (
       builtins.readFile ../nix/scripts/nxd-commit-diff.sh

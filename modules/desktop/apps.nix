@@ -16,7 +16,9 @@ in
 
     vscode-fhs
     code-cursor-fhs
-    antigravity-ide-fhs
+    antigravity-cli
+    antigravity
+    antigravity-fhs
     chatgpt
     onlyoffice-desktopeditors
     discord

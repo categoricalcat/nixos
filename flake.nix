@@ -137,5 +137,10 @@
       url = "github:SpicyMarinara/SillyTavern-Settings/main";
       flake = false;
     };
+
+    antigravity = {
+      url = "github:Hy4ri/antigravity-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 }

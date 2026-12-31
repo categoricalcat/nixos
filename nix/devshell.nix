@@ -31,9 +31,8 @@
         '';
       };
 
-      # cursor-cli and antigravity-cli are unfree; keep allowUnfree scoped to
-      # those two packages instead of the whole perSystem, so
-      # treefmt/pre-commit/packages stay honest.
+      # Unfree agent CLIs and Antigravity surfaces stay scoped to this package
+      # set instead of the whole perSystem, so checks and packages stay honest.
       unfreePkgs = import inputs.nixpkgs {
         inherit system;
         config.allowUnfreePredicate =
@@ -41,13 +40,17 @@
           builtins.elem (lib.getName p) [
             "cursor-cli"
             "antigravity-cli"
+            "antigravity"
+            "antigravity-ide"
           ];
-        overlays = [ ];
+        overlays = (import ./overlays.nix) ++ [ inputs.antigravity.overlays.default ];
       };
 
       wrappers = import ../packages/wrappers.nix {
         inherit pkgs inputs;
         antigravityCli = unfreePkgs.antigravity-cli;
+        antigravityHub = unfreePkgs.antigravity;
+        antigravityIde = unfreePkgs.antigravity-fhs;
       };
 
       # Dev/admin CLIs that used to be installed system-wide on every developer
@@ -64,7 +67,7 @@
         pkgs.gnumake
         unfreePkgs.k6
         pkgs.kubectl
-        pkgs.python3
+        (unfreePkgs.python3.withPackages (ps: [ ps.antigravity-sdk ]))
         pkgs.rclone
         pkgs.screen
         pkgs.systemd

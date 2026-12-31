@@ -1,6 +1,7 @@
 {
   lib,
   config,
+  inputs,
   ...
 }:
 
@@ -29,7 +30,7 @@
   nixpkgs.config = {
     allowUnfree = true;
   };
-  nixpkgs.overlays = import ../nix/overlays.nix;
+  nixpkgs.overlays = (import ../nix/overlays.nix) ++ [ inputs.antigravity.overlays.default ];
   environment.defaultPackages = lib.mkForce [ ];
 
   systemd.tmpfiles.rules = [

@@ -14,6 +14,8 @@ let
     (import ../packages/wrappers.nix {
       inherit pkgs inputs;
       antigravityCli = pkgs.antigravity-cli;
+      antigravityHub = pkgs.antigravity;
+      antigravityIde = pkgs.antigravity-fhs;
     }).launchers
       { nix = config.nix.package; };
 in

@@ -86,7 +86,7 @@ in
       pkgs = import inputs.nixpkgs {
         system = "x86_64-linux";
         config.allowUnfree = true;
-        overlays = import ./overlays.nix;
+        overlays = (import ./overlays.nix) ++ [ inputs.antigravity.overlays.default ];
       };
       extraSpecialArgs = {
         inherit inputs global theme;
