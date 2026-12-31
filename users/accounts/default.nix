@@ -7,6 +7,7 @@
 
 let
   keys = import ../../secrets/keys.nix;
+  passwordRegistry = import ../../secrets/passwords.nix;
   hostName = config.networking.hostName;
   hasForgejoRunner = config.services.forgejo-runner.instances != { };
 
@@ -30,13 +31,21 @@ let
   # Only hosts with a sops identity can decrypt the hash.
   sopsHost = keys.hosts ? ${hostName};
 
-  passwordUsers = [
+  # Accounts this module creates that can carry a managed hash. Existence is
+  # this module's business; the registry only decides which hosts manage which.
+  # Reading config.users.users here would recurse through hashedPasswordFile.
+  declaredLogins = [
     "yi"
+    "root"
   ]
-  ++ lib.optional (lib.elem hostName [
-    "yitaishi"
-    "yixiaoqing"
-  ]) "root";
+  ++ lib.optional config.host.workd "workd";
+  passwordUsers = builtins.filter (user: lib.elem user declaredLogins) (
+    builtins.attrNames (
+      lib.filterAttrs (
+        _: spec: spec.hosts == null || lib.elem hostName spec.hosts
+      ) passwordRegistry.logins
+    )
+  );
   passwordFile = user: config.sops.secrets."passwords/${user}".path;
   applyPasswords = pkgs.writeShellApplication {
     name = "apply-login-passwords";

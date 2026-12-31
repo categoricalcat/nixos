@@ -190,8 +190,9 @@ first):
 | `tokens/deepseek`                          | raw API key       | DeepSeek console API key. OpenCode reads the file; `dsh.service` receives it as `DEEPSEEK_API_KEY`                  |
 | `nix/access-tokens`                        | nix.conf fragment | Optional GitHub token for Nix flake fetches; see recipe below                                                       |
 | `passwords/nextcloud`                      | plain password    | Initial Nextcloud admin password; generate with `openssl rand -base64 24` or choose one                             |
-| `passwords/opencode`                       | plain password    | OpenCode server password (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it                      |
+| `passwords/opencode`                       | plain password    | OpenCode server password for `yi` (`OPENCODE_PASSWORD`); the local ingress presents it, nobody types it             |
 | `passwords/yi`                             | crypt hash        | OS login on SOPS hosts, managed by `mk-passwd yi`                                                                   |
+| `passwords/workd`                          | crypt hash        | OS login on `yifuwuqi`, `yitaishi` and `yixiaoqing`, managed by `mk-passwd workd`                                   |
 | `passwords/root`                           | crypt hash        | Client root login, managed by `mk-passwd root`                                                                      |
 | `services/authelia/storage-encryption-key` | random string     | Encrypts Authelia's TOTP secrets at rest: `openssl rand -hex 32`. Keep stable; losing it loses every TOTP           |
 | `services/authelia/session-secret`         | random string     | Encrypts Authelia's Valkey sessions: `openssl rand -hex 32`. Keep stable across reboots                             |
@@ -286,21 +287,32 @@ repo copy on shared hosts.
 
 ### Login passwords
 
-As root in the repository root, run `mk-passwd yi` or `mk-passwd root`. Before
-installation, use `nix run .#mk-passwd -- yi` or `nix run .#mk-passwd -- root`.
-Each invocation asks twice and replaces one encrypted yescrypt hash.
+As root in the repository root, run `mk-passwd yi`, `mk-passwd workd` or
+`mk-passwd root`. Before installation, use `nix run .#mk-passwd -- yi` and so
+on. `secrets/passwords.nix` is the registry: `logins` lists the accounts whose
+`passwords/<login>` hash is applied at activation, and `generated` maps
+SOPS-backed services to their credentials. The helper's argument
+list, the sops manifest and the eval contract all derive from it.
+
+A login invocation asks twice and replaces one encrypted yescrypt hash.
+`mk-passwd opencode-yi` generates the backend password for `yi`.
+On `yifuwuqi`, `opencode-workd-password.service` generates a separate password
+under `/run` once per boot for OpenCode and nginx. Rotating the `workd` login
+does not affect this password.
 
 - On `yitaishi`, `yifuwuqi` and `yirukou`, the helper edits `secrets/secrets.yaml`.
-  All three can decrypt both hashes. Only `yitaishi` applies the root hash.
+  All three can decrypt every hash. Only `yitaishi` and `yixiaoqing` apply the
+  root hash; `workd` is applied on `yifuwuqi`, `yitaishi` and `yixiaoqing`.
   Distribute the same updated checkout and run `nix run .#secrets` on each
   affected host before switching. Never edit the shared hosts' runtime copies.
 - On `yixiaoqing`, the helper updates the local encrypted file directly.
-  Set both entries independently here. Never copy the shared file onto this host.
+  Set every entry independently here. Never copy the shared file onto this host.
 - `yichuang` has no SOPS login passwords.
 
 Before upgrading either client, seed `passwords/root` and ensure `passwords/yi`
-is present. The previous local root seed is no longer used. Keep a root shell
-open through the switch and test a fresh login and `su -` before closing it.
+and `passwords/workd` are present. The previous local root seed is no longer
+used. Keep a root shell open through the switch and test a fresh login and
+`su -` before closing it.
 Activation restores managed hashes even after a manual `passwd` change or lock.
 Other accounts remain mutable.
 

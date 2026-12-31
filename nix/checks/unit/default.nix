@@ -411,6 +411,10 @@ in
     in
     {
       checks = {
+        # mk-passwd's target lookup against stubs; a lookup regression (shfmt
+        # once rewrote the loop into a one-element array) breaks here first.
+        mk-passwd = import ./mk-passwd.nix { inherit pkgs lib; };
+
         nix-unit-tests =
           if nixUnitFailures != [ ] then
             throw "nix-unit-tests failed: ${builtins.toJSON nixUnitFailures}"

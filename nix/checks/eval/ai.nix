@@ -10,6 +10,12 @@
 # the workspace units and their credentials.
 let
   inherit ((import ../../../modules/addresses.nix).hosts.yifuwuqi) agentInstances;
+  passwordRegistry = import ../../../secrets/passwords.nix;
+  # Every registered consumer instance must find its credential in the sops
+  # manifest; the registry is the only place the mapping is written down.
+  generatedSecrets = lib.mapAttrsToList (
+    _name: spec: "passwords/${spec.key}"
+  ) passwordRegistry.generated;
   leakedAgentPkgs =
     pkgsList:
     lib.filter (
@@ -47,7 +53,6 @@ lib.map (
     dshSvc = cfg.services.dsh.enable or false;
     hmYi = lib.attrByPath [ "home-manager" "users" "yi" ] null cfg;
     hasDeepseekSecret = cfg.sops.secrets ? "tokens/deepseek";
-    hasOpencodeSecret = cfg.sops.secrets ? "passwords/opencode";
     issues =
       if host == "yifuwuqi" then
         let
@@ -75,10 +80,12 @@ lib.map (
           hasDeepseekSecret
           && (deepseekSecret.owner != "yi" || deepseekSecret.group != "yi" || deepseekSecret.mode != "0400")
         ) "sops.secrets.\"tokens/deepseek\" must be 0400 yi:yi"
-        ++ lib.optional (!hasOpencodeSecret) "sops.secrets.\"passwords/opencode\" missing"
+        ++ lib.concatMap (
+          secret: lib.optional (!(cfg.sops.secrets ? ${secret})) "backend credential missing: ${secret}"
+        ) generatedSecrets
         ++ lib.optional (
-          !(cfg.sops.secrets ? "passwords/opencode-workd")
-        ) "workd backend credential missing"
+          cfg.sops.secrets ? "passwords/opencode-workd" || !(cfg.systemd.services ? opencode-workd-password)
+        ) "workd OpenCode must use a boot-local credential"
         ++ lib.optional (
           cfg.systemd.services ? dsh || cfg.systemd.services ? opencode
         ) "shared agent still enabled"
@@ -155,7 +162,9 @@ lib.map (
         ) "environment.systemPackages carries agent packages: ${toString leakedSysPkgs}"
         ++ lib.concatLists (lib.mapAttrsToList hmNonOrchestratorIssues (cfg.home-manager.users or { }))
         ++ lib.optional hasDeepseekSecret "sops.secrets.\"tokens/deepseek\" must not exist"
-        ++ lib.optional hasOpencodeSecret "sops.secrets.\"passwords/opencode\" must not exist";
+        ++ lib.concatMap (
+          secret: lib.optional (cfg.sops.secrets ? ${secret}) "sops.secrets.${secret} must not exist"
+        ) generatedSecrets;
   in
   contractIssues "ai-orchestrator-placement" host issues
 ) (lib.attrNames self.nixosConfigurations)

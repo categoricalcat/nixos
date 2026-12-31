@@ -8,9 +8,11 @@ die() {
   exit 1
 }
 
-[[ $# == 1 && ($1 == yi || $1 == root) ]] || die 'Usage: mk-passwd {yi|root}'
+[[ $# == 1 ]] || die "Usage: mk-passwd {$PASSWORD_USAGE}"
 ((EUID == 0)) || die 'Run as root.'
+# HOST overrides the detected name, the same hook sync-secrets.sh uses.
 IFS= read -r host </proc/sys/kernel/hostname
+host=${HOST:-$host}
 case " $GANG_CIPHER_HOSTS " in
 *" $host "*) file=secrets/secrets.yaml ;;
 *)
@@ -20,15 +22,27 @@ case " $GANG_CIPHER_HOSTS " in
 esac
 [[ -f $file ]] || die "Missing $file. Run from the repository root."
 
-printf 'Updating passwords/%s in %s\n' "$1" "$file" >&2
-IFS= read -rs -p 'New password: ' first </dev/tty
-printf '\n' >&2
-[[ -n $first ]] || die 'Empty password.'
-IFS= read -rs -p 'Confirm password: ' second </dev/tty
-printf '\n' >&2
-[[ $first == "$second" ]] || die 'Passwords differ.'
+target=''
+read -r -a targets <<<"$PASSWORD_TARGETS"
+for pair in "${targets[@]}"; do
+  [[ ${pair%%=*} == "$1" ]] && target=${pair#*=}
+done
+[[ -n $target ]] || die "Unknown target $1."
 
-hash=$(printf '%s\n' "$first" | mkpasswd -m yescrypt -s)
-unset first second
-[[ $hash == \$y\$* ]] || die 'Hashing failed.'
-printf '%s' "$hash" | jq -Rs . | sops set --value-stdin "$file" "[\"passwords\"][\"$1\"]"
+printf 'Updating passwords/%s in %s\n' "$target" "$file" >&2
+if [[ " $GENERATED_TARGETS " == *" $1 "* ]]; then
+  # Presented by the ingress, never typed: mint once and keep it stable.
+  value=$(openssl rand -base64 24 | tr -d '\n')
+else
+  IFS= read -rs -p 'New password: ' first </dev/tty
+  printf '\n' >&2
+  [[ -n $first ]] || die 'Empty password.'
+  IFS= read -rs -p 'Confirm password: ' second </dev/tty
+  printf '\n' >&2
+  [[ $first == "$second" ]] || die 'Passwords differ.'
+  value=$(printf '%s\n' "$first" | mkpasswd -m yescrypt -s)
+  unset first second
+  [[ $value == \$y\$* ]] || die 'Hashing failed.'
+fi
+printf '%s' "$value" | jq -Rs . | sops set --value-stdin "$file" "[\"passwords\"][\"$target\"]"
+unset value

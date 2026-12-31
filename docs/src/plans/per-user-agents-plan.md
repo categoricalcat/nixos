@@ -31,7 +31,7 @@ OpenCode 2.6.7 recognizes `OPENCODE_PASSWORD` in `packages/cli/src/env.ts`, line
 ## Decisions
 
 Keep yi as the sole Authelia login with 2FA. Let yi select yi or workd after login.
-Leave workd without a password. Preserve entry URLs and use separate workspace
+Keep the workd login separate from OpenCode. Preserve entry URLs and use separate workspace
 hostnames under the wildcard certificate. Selecting a workspace grants command
 execution as that account, including access to writable startup files.
 Preserve SSH restrictions and old service homes. Start with fresh private sessions.
@@ -48,7 +48,8 @@ Preserve SSH restrictions and old service homes. Start with fresh private sessio
 - [x] (AI) Parse, format and lint the edited Nix files. Evaluate the address registry and proxy generator in isolation.
 - [x] (AI) Evaluate both host derivations and check workspace identities and routes in the flake configuration.
 - [ ] (User) Review native authentication findings before rollout.
-- [ ] (User) Provision `passwords/opencode-workd` with `sops secrets/secrets.yaml`. Keep `passwords/opencode` for yi. These are backend credentials only.
+- [x] (AI) Generate the workd OpenCode backend credential once per boot on yifuwuqi. Keep `passwords/opencode` for yi.
+- [ ] (User) Provision the `passwords/workd` login hash with `mk-passwd workd` if missing.
 - [ ] (AI) Run pre-commit checks, evaluate both hosts and inspect rendered units, nginx and Authelia policies.
 - [ ] (AI) Test home and project access, session separation across switches, logout and reconnect, persistence after restart and SSH restrictions in a VM. Reject forged or missing identity, unknown workspaces and unauthenticated backend requests.
 
