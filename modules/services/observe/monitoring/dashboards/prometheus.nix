@@ -18,7 +18,7 @@ dashLib.mkDashboard {
     })
     (dashLib.mkStat {
       title = "Target Health";
-      expr = "up";
+      expr = ''up{job!~"llama-cpp|node-workstation"}'';
       gridPos = dashLib.mkGridPos 0 8 24 4;
       legendFormat = "{{job}} ({{instance}})";
     })

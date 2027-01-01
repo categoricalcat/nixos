@@ -14,6 +14,18 @@
       sha256 = "sha256-YwFomxfqNkuggdGcItTYh7CHRTkMV0nEyvTg17//lUE=";
     };
   };
+  carla = {
+    pname = "carla";
+    version = "97a9e0740baf6df2df942495c02532a624c44682";
+    src = fetchFromGitHub {
+      owner = "falkTX";
+      repo = "Carla";
+      rev = "97a9e0740baf6df2df942495c02532a624c44682";
+      fetchSubmodules = false;
+      sha256 = "sha256-Gsfka//OW84La3MA1gGkd5DZ4wQTdPAvLf32lfN2DGU=";
+    };
+    date = "2026-03-19";
+  };
   cloudflared = {
     pname = "cloudflared";
     version = "latest";
@@ -62,8 +74,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:199a553e875e8f351030bc1f677c7253dc4be0d0c6970b56c1722f1322d046da";
-      sha256 = "sha256-SJJDskXmqFaUjYQ3y+ZTcjpeSiDNEPQLJO1vKPTVVBU=";
+      imageDigest = "sha256:7230a10f67b89ddd6455c2495b152c82eb77d19d9133a315379f77996a2018b6";
+      sha256 = "sha256-ERG30J7eNice/pTuUq/DAOYJW513vAXvE59h1ssjnwI=";
       finalImageTag = "latest";
       arch = "amd64";
     };
@@ -141,8 +153,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:c7efbbfde069f96cb52a9ff423e9fd39e8816e71db1c65f9cc90492218198c01";
-      sha256 = "sha256-pRojnti4xhO8yA498ShdMWxQj+DqRCzF/1BmKWZhxSE=";
+      imageDigest = "sha256:0d0967e284defb6057872de46664cbad03ab10de0eada59752bf60bcbbe9a4de";
+      sha256 = "sha256-Gg04lYjIcOgnPmXun1UzrgdK2mC0HYqkyFN+cn1novw=";
       finalImageTag = "latest";
       arch = "amd64";
     };

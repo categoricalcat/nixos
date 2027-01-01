@@ -1,6 +1,7 @@
 {
   self,
   lib,
+  addresses,
   contractIssues,
   ...
 }:
@@ -9,7 +10,7 @@
 # daemons, CLI packages, Home Manager files, or agent secrets; yifuwuqi keeps
 # the units, which run as yi, and their credentials.
 let
-  inherit ((import ../../../modules/addresses.nix).hosts.yifuwuqi) services;
+  inherit (addresses.hosts.yifuwuqi) services;
   passwordRegistry = import ../../../secrets/passwords.nix;
   # Every registered consumer instance must find its credential in the sops
   # manifest; the registry is the only place the mapping is written down.
@@ -154,3 +155,15 @@ lib.map (
     hmNonOrchestratorIssues "yijia" self.homeConfigurations.yijia.config
   ))
 ]
+++ lib.mapAttrsToList (
+  host: units:
+  let
+    hostServices = self.nixosConfigurations.${host}.config.systemd.services;
+    missing = lib.filter (unit: !(hostServices ? ${unit})) units;
+  in
+  contractIssues "ai-units-exist" host (
+    lib.optional (
+      missing != [ ]
+    ) "monitoring.aiUnits missing from systemd.services: ${toString missing}"
+  )
+) addresses.monitoring.aiUnits

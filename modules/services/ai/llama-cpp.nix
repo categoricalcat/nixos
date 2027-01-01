@@ -92,6 +92,7 @@ let
             jinja = true;
             no-mmproj = true;
             dedup-cache-models = true;
+            metrics = true;
             sleep-idle-seconds = cfg.sleepIdleSeconds;
             cache-ram = cfg.cacheRamMiB;
           };

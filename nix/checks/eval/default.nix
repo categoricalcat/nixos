@@ -64,7 +64,8 @@ let
     ]
     ++ networking.resolverPath
     ++ networking.listenerExposure
-    ++ networking.llamaCppIngress;
+    ++ networking.llamaCppIngress
+    ++ networking.aiMonitoringIngress;
 in
 {
   perSystem = { pkgs, ... }: {

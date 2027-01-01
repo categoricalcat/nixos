@@ -32,6 +32,11 @@ src.git = "https://github.com/gotzl/hid-fanatecff.git"
 src.branch = "master"
 fetch.github = "gotzl/hid-fanatecff"
 
+[carla]
+src.git = "https://github.com/falkTX/Carla.git"
+src.branch = "main"
+fetch.github = "falkTX/Carla"
+
 [yabridge]
 src.git = "https://github.com/robbert-vdh/yabridge.git"
 src.branch = "master"

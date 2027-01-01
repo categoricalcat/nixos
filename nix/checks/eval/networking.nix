@@ -3,6 +3,7 @@
   lib,
   addresses,
   contractIssues,
+  lines,
   ...
 }:
 {
@@ -477,4 +478,145 @@
         ) "extraInputRules must admit allowedClients (${toString clients}) on port ${toString port}"
       )
     ) llamaHosts;
+
+  # --- ai-monitoring-ingress -------------------------------------------------
+  # Workstation node exporter (yitaishi:9100) and tailnet Loki push proxy
+  # (yifuwuqi:24101) must be peer-scoped in extraInputRules on tailscale0 and
+  # never opened globally or interface-wide.
+  aiMonitoringIngress =
+    let
+      checkPeerPort =
+        {
+          host,
+          port,
+          peerIp,
+          destIp,
+          iface,
+        }:
+        let
+          fw = self.nixosConfigurations.${host}.config.networking.firewall;
+          portStr = toString port;
+          inRange = r: port >= r.from && port <= r.to;
+          ifacePorts = lib.concatLists (lib.mapAttrsToList (_: i: i.allowedTCPPorts or [ ]) fw.interfaces);
+          allRanges =
+            (fw.allowedTCPPortRanges or [ ])
+            ++ lib.concatLists (lib.mapAttrsToList (_: i: i.allowedTCPPortRanges or [ ]) fw.interfaces);
+          portLines = lib.filter (
+            line:
+            !lib.hasPrefix "#" line
+            && lib.hasInfix "tcp dport " line
+            && builtins.match ".*tcp dport[^#]*[^0-9]${portStr}([^0-9].*|$)" line != null
+          ) (lines fw.extraInputRules);
+          exactRule =
+            line:
+            lib.hasInfix ''iifname "${iface}"'' line
+            && lib.hasInfix "ip saddr ${peerIp} " line
+            && lib.hasInfix "ip daddr ${destIp} " line
+            && lib.hasInfix "tcp dport ${portStr} " line
+            && lib.hasInfix " accept" line;
+        in
+        contractIssues "ai-monitoring-ingress" "${host}:${portStr}" (
+          lib.optional (lib.elem iface (
+            fw.trustedInterfaces or [ ]
+          )) "interface ${iface} must not be in trustedInterfaces"
+          ++ lib.optional (
+            lib.elem port (fw.allowedTCPPorts or [ ]) || lib.elem port ifacePorts || lib.any inRange allRanges
+          ) "port ${portStr} must not be opened globally or interface-wide"
+          ++ lib.optional (
+            portLines == [ ] || !lib.all exactRule portLines
+          ) "extraInputRules must admit only ${peerIp} -> ${destIp} on ${iface} tcp dport ${portStr}"
+        );
+      yitaishiCfg = self.nixosConfigurations.yitaishi.config;
+      yifuwuqiCfg = self.nixosConfigurations.yifuwuqi.config;
+      yitaishiNode = yitaishiCfg.services.prometheus.exporters.node;
+      loki = addresses.hosts.yifuwuqi.services.loki;
+      lokiPushVhost = yifuwuqiCfg.services.nginx.virtualHosts._loki-push or null;
+      lokiProxySocket = yifuwuqiCfg.systemd.sockets.loki-tailnet-proxy or null;
+      lokiProxyService = yifuwuqiCfg.systemd.services.loki-tailnet-proxy or null;
+      workstationScrape = lib.findFirst (
+        j: j.job_name == "node-workstation"
+      ) null yifuwuqiCfg.services.prometheus.scrapeConfigs;
+      expectedNodeTarget = "${yitaishiNode.listenAddress}:${toString yitaishiNode.port}";
+      yitaishiTsIp = addresses.hosts.yitaishi.network.tailscale.ipv4.host;
+      yifuwuqiTsIp = addresses.hosts.yifuwuqi.network.tailscale.ipv4.host;
+    in
+    [
+      (checkPeerPort {
+        host = "yitaishi";
+        inherit (yitaishiNode) port;
+        peerIp = addresses.hosts.yifuwuqi.network.vpn.ipv4.host;
+        destIp = addresses.hosts.yitaishi.network.vpn.ipv4.host;
+        iface = addresses.hosts.yitaishi.network.vpn.interface;
+      })
+      (checkPeerPort {
+        host = "yifuwuqi";
+        port = loki.tailnetPort;
+        peerIp = yitaishiTsIp;
+        destIp = yifuwuqiTsIp;
+        iface = addresses.hosts.yifuwuqi.network.tailscale.interface;
+      })
+      (contractIssues "ai-monitoring-ingress" "yifuwuqi:node-workstation-target" (
+        lib.optional (
+          workstationScrape == null
+          ||
+            lib.concatMap (sc: sc.targets) (workstationScrape.static_configs or [ ]) != [
+              expectedNodeTarget
+            ]
+        ) "node-workstation scrape target must match yitaishi node exporter (${expectedNodeTarget})"
+      ))
+      (contractIssues "ai-monitoring-ingress" "yifuwuqi:loki-push-vhost" (
+        lib.optional (lokiPushVhost == null) "_loki-push vhost missing"
+        ++ lib.optionals (lokiPushVhost != null) (
+          let
+            vhostLines = lines lokiPushVhost.extraConfig;
+            pushLoc = lokiPushVhost.locations."= /loki/api/v1/push" or null;
+            pushLines = if pushLoc == null then [ ] else lines pushLoc.extraConfig;
+          in
+          lib.optional (
+            map (l: { inherit (l) addr port ssl; }) lokiPushVhost.listen != [
+              {
+                addr = "127.0.0.1";
+                port = loki.pushPort;
+                ssl = false;
+              }
+            ]
+          ) "_loki-push must listen only on loopback 127.0.0.1:${toString loki.pushPort}"
+          ++ lib.optional (
+            !lib.elem "allow 127.0.0.1;" vhostLines || !lib.elem "deny all;" vhostLines
+          ) "_loki-push must restrict access to 127.0.0.1"
+          ++ lib.optional (
+            lib.attrNames lokiPushVhost.locations != [
+              "/"
+              "= /loki/api/v1/push"
+            ]
+            || (lokiPushVhost.locations."/".return or null) != 404
+            || (pushLoc.proxyPass or null) != "http://127.0.0.1:${toString loki.port}/loki/api/v1/push"
+            || !lib.elem "if ($request_method != POST) {" pushLines
+            || !lib.elem "return 404;" pushLines
+          ) "_loki-push must allow only POST /loki/api/v1/push and return 404 otherwise"
+        )
+        ++ lib.optional (
+          lokiProxySocket == null
+          ||
+            (lokiProxySocket.socketConfig.ListenStream or null)
+            != "${yifuwuqiTsIp}:${toString loki.tailnetPort}"
+          || !(lokiProxySocket.socketConfig.FreeBind or false)
+        ) "loki-tailnet-proxy.socket must FreeBind ${yifuwuqiTsIp}:${toString loki.tailnetPort}"
+        ++
+          lib.optional
+            (
+              lokiProxyService == null
+              || (lokiProxyService.serviceConfig.IPAddressDeny or null) != "any"
+              ||
+                (lokiProxyService.serviceConfig.IPAddressAllow or [ ]) != [
+                  "localhost"
+                  "${yitaishiTsIp}/32"
+                ]
+              || !lib.hasSuffix " 127.0.0.1:${toString loki.pushPort}" (
+                lokiProxyService.serviceConfig.ExecStart or ""
+              )
+            )
+            "loki-tailnet-proxy.service must forward only localhost/${yitaishiTsIp} to 127.0.0.1:${toString loki.pushPort}"
+      ))
+    ];
 }

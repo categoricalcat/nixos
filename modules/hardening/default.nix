@@ -193,6 +193,7 @@ in
         why = "Go ring/memberlist interface autodetect needs AF_NETLINK, and the process reads non-pid /proc (modules/services/observe/monitoring/loki.nix)";
         confine = true;
       };
+      loki-tailnet-proxy.confine = true;
       vector = vectorMinus;
       opencode = agentMinus;
       dsh = {
@@ -242,6 +243,7 @@ in
         confine = false;
         confineWhy = "one-shot HuggingFace weight downloader writing CacheDirectory; outside Phase 3b scope";
       };
+      vector = vectorMinus;
     };
 
     yixiaoqing = { };
@@ -324,6 +326,7 @@ in
       lastlog2-import = reason.lastlog;
       nordvpnd = "upstream NordVPN daemon";
       inherit (reason) nscd;
+      prometheus-node-exporter = reason.exporter;
       reload-systemd-vconsole-setup = reason.vconsole;
       inherit (reason) sshd;
       tailscaled = reason.tailscale;

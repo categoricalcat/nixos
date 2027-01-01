@@ -2,12 +2,18 @@
   allAddresses,
   config,
   lib,
+  pkgs,
   ...
 }:
 
 let
   inherit (allAddresses) monitoring;
   monitoringLib = import ./lib.nix;
+  aiModels = import ../../ai/models.nix { inherit lib; };
+  aiRuleFile = import ./rules/ai.nix {
+    inherit lib pkgs;
+    inherit (monitoring) aiUnits;
+  };
   centralHost = monitoringLib.getCentralHost allAddresses;
   prometheus = centralHost.services.prometheus;
   exporterMetadata = monitoring.exporters;
@@ -120,6 +126,45 @@ let
     ];
   }
   // ingressTls;
+  llamaCppScrapeConfig = {
+    job_name = "llama-cpp";
+    scrape_timeout = "5s";
+    params.autoload = [ "false" ];
+    static_configs = lib.concatMap (
+      host:
+      let
+        addr =
+          if host == monitoring.centralHost then
+            "127.0.0.1"
+          else
+            allAddresses.hosts.${host}.network.vpn.ipv4.host;
+        target = "${addr}:${toString allAddresses.hosts.${host}.services.llama-cpp.port}";
+      in
+      map (model: {
+        targets = [ target ];
+        labels = {
+          inherit host model;
+          __param_model = model;
+        };
+      }) (lib.attrNames (aiModels.modelsForHost host))
+    ) (lib.attrNames aiModels.llamaProviders);
+    relabel_configs = monitoringLib.hostRelabelConfig;
+  };
+
+  workstationNodeScrapeConfig = {
+    job_name = "node-workstation";
+    scrape_interval = "30s";
+    scrape_timeout = "5s";
+    static_configs = [
+      {
+        targets = [
+          "${allAddresses.hosts.yitaishi.network.vpn.ipv4.host}:${toString monitoring.exporters.node.settings.port}"
+        ];
+        labels.host = "yitaishi";
+      }
+    ];
+    relabel_configs = monitoringLib.hostRelabelConfig;
+  };
 in
 {
   imports = [ ../../ingress/mtls ];
@@ -154,6 +199,7 @@ in
           ./rules/crypto.yml
           ./rules/dns.yml
           ./rules/nix-cache.yml
+          aiRuleFile
         ];
 
         scrapeConfigs = [
@@ -161,6 +207,8 @@ in
           (mkCentralIngressJob "loki" "/loki/metrics")
           (mkCentralIngressJob "grafana" "/grafana/metrics")
           probeScrapeConfig
+          llamaCppScrapeConfig
+          workstationNodeScrapeConfig
         ]
         ++ lib.optionals (config.yi.services.nixCache.enable or false) [
           (mkCentralScrapeJob "nix-cache" "127.0.0.1:${toString centralHost.services.nix-cache.port}" { })

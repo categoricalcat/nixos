@@ -224,7 +224,11 @@ in
             noBuffering = true;
           };
         };
-        loki.port = 24100;
+        loki = {
+          port = 24100;
+          tailnetPort = 24101;
+          pushPort = 24102;
+        };
         postgresql = {
           packageAttr = "postgresql_18";
           socketDir = pgSocketDir;

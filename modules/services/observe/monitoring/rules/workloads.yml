@@ -29,8 +29,10 @@ groups:
           or time() - node_disk_scan_timestamp_seconds{host="yifuwuqi"} > 129600
           or time() - arr_audit_last_success_seconds{host="yifuwuqi"} > 93600
           or time() - arr_drift_last_success_seconds{host="yifuwuqi"} > 3600
+          or time() - arr_catalog_last_success_seconds{host="yifuwuqi"} > 3600
           or absent(arr_drift_last_success_seconds{host="yifuwuqi"})
           or absent(arr_audit_last_success_seconds{host="yifuwuqi"})
+          or absent(arr_catalog_last_success_seconds{host="yifuwuqi"})
         for: 30m
         labels:
           severity: warning

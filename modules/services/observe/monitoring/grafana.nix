@@ -28,6 +28,7 @@ let
     "containers"
     "disk"
     "arr-media"
+    "ai-stack"
   ];
 
   mkDashboardLink =

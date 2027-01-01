@@ -31,6 +31,9 @@ let
       ''
         iifname "${addresses.network.tailscale.interface}" ip saddr ${allAddresses.hosts.yitaishi.network.tailscale.ipv4.host} ip daddr ${addresses.network.tailscale.ipv4.host} tcp dport ${toString addresses.services.firecrawl-mcp.port} accept comment "allow yitaishi to Firecrawl MCP"
       '';
+  lokiPushRule = lib.optionalString config.services.loki.enable ''
+    iifname "${addresses.network.tailscale.interface}" ip saddr ${allAddresses.hosts.yitaishi.network.tailscale.ipv4.host} ip daddr ${addresses.network.tailscale.ipv4.host} tcp dport ${toString addresses.services.loki.tailnetPort} accept comment "allow yitaishi to Loki push proxy"
+  '';
 in
 
 {
@@ -73,6 +76,7 @@ in
 
       extraInputRules = ''
         ${firecrawlMcpRule}
+        ${lokiPushRule}
 
         # The gateway (and SNAT'd tailnet clients arriving with its address)
         # reaches only the mTLS ingress. A SNAT'd source is a routing fact,

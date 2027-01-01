@@ -96,16 +96,24 @@ let
       links ? [ ],
       mappings ? [ ],
       thresholds ? null,
+      instant ? null,
+      noValue ? null,
+      textMode ? null,
     }:
     {
       type = "stat";
       inherit title gridPos;
-      targets = [ (mkPrometheusTarget { inherit expr legendFormat; }) ];
+      targets = [
+        (mkPrometheusTarget {
+          inherit expr legendFormat instant;
+        })
+      ];
       fieldConfig = {
         defaults = withLinks links (
           {
             inherit unit mappings;
           }
+          // (if noValue != null then { inherit noValue; } else { })
           // (
             if thresholds != null then
               {
@@ -116,7 +124,8 @@ let
           )
         );
       };
-    };
+    }
+    // (if textMode != null then { options.textMode = textMode; } else { });
 
   mkBarGauge =
     {

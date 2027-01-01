@@ -132,11 +132,48 @@ let
         }
       )
     ) (builtins.length items);
+  # Every app prints its own level token and journald priority is always info,
+  # while Loki's detected_level leaves most of these formats "unknown".
+  logLevels = {
+    error = {
+      color = "red";
+      tokens = "ERROR|ERR|FATAL|FTL|PANIC|CRITICAL|Error|Fatal|error\\]|fatal\\]";
+    };
+    warn = {
+      color = "orange";
+      tokens = "WARNING|WARN|WRN|Warn|warn\\]";
+    };
+    info = {
+      color = "green";
+      tokens = "INFO|INF|LOG|Info|info\\]";
+    };
+    debug = {
+      color = "blue";
+      tokens = "DEBUG|DBG|TRACE|TRC|Debug|Trace|debug\\]|trace\\]";
+    };
+  };
+  logLevelNames = builtins.attrNames logLevels;
+  logLevelPattern = builtins.concatStringsSep "|" (
+    map (level: "(?P<${level}>${logLevels.${level}.tokens})") logLevelNames
+  );
+  logLevelTemplate =
+    builtins.concatStringsSep "" (map (level: "{{if .${level}}}${level}{{end}}") logLevelNames)
+    + "{{if not (or ${
+      builtins.concatStringsSep " " (map (level: ".${level}") logLevelNames)
+    })}}other{{end}}";
+  logLevelStages = [
+    "| regexp `^.{0,90}?(?:^|[\\[\\s|])(?:${logLevelPattern})(?:[\\]\\s|:\\[]|$)`"
+    "| label_format level=`${logLevelTemplate}`"
+    "| drop detected_level, ${builtins.concatStringsSep ", " logLevelNames}"
+  ];
 in
 panels
 // {
   inherit
     defaultLokiLinks
+    logLevelNames
+    logLevels
+    logLevelStages
     mkCustomVariable
     mkDashboard
     mkGridPos

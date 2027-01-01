@@ -8,7 +8,7 @@ let
   nativeDaemons =
     lib.splitString " " "jellyfin radarr sonarr lidarr bazarr prowlarr seerr digarr"
     ++ lib.optional ((import ../../../../addresses.nix).hosts.yifuwuqi.services ? readarr) "readarr";
-  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile arr-sync-check arr-audit arr-drift digarr-reconcile bitmagnet-prune qbittorrent-trackers recyclarr soularr restart-gluetun";
+  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile arr-sync-check arr-audit arr-drift arr-catalog digarr-reconcile bitmagnet-prune qbittorrent-trackers recyclarr soularr restart-gluetun";
   containerNames = lib.splitString " " "gluetun qbittorrent slskd flaresolverr torrent-indexer torrent-indexer-valkey bitmagnet bitmagnet-db pinepods pinepods-db pinepods-valkey";
   containerServices = map (name: "podman-${name}") containerNames;
   allServices = nativeDaemons ++ containerServices ++ nativeOneshots;
@@ -19,6 +19,7 @@ let
   mediaTimers = units "timer" [
     "arr-audit"
     "arr-drift"
+    "arr-catalog"
     "recyclarr"
     "soularr"
     "bitmagnet-prune"
@@ -48,45 +49,17 @@ let
       }
   );
 
-  # Every app prints its own level token and journald priority is always info,
-  # while Loki's detected_level leaves most of these formats "unknown".
-  logLevels = {
-    error = {
-      color = "red";
-      tokens = "ERROR|ERR|FATAL|FTL|PANIC|CRITICAL|Error|Fatal|error\\]|fatal\\]";
-    };
-    warn = {
-      color = "orange";
-      tokens = "WARNING|WARN|WRN|Warn|warn\\]";
-    };
-    info = {
-      color = "green";
-      tokens = "INFO|INF|LOG|Info|info\\]";
-    };
-    debug = {
-      color = "blue";
-      tokens = "DEBUG|DBG|TRACE|TRC|Debug|Trace|debug\\]|trace\\]";
-    };
-  };
-  levelNames = lib.attrNames logLevels;
-  levelPattern = lib.concatStringsSep "|" (
-    lib.mapAttrsToList (level: { tokens, ... }: "(?P<${level}>${tokens})") logLevels
-  );
-  levelTemplate =
-    lib.concatMapStrings (level: "{{if .${level}}}${level}{{end}}") levelNames
-    + "{{if not (or ${lib.concatMapStringsSep " " (level: ".${level}") levelNames})}}other{{end}}";
-
   # qBittorrent logs a usable WebUI password on start and Readarr logs indexer
   # URLs with their API key; keep both off the board.
-  mediaLogs = lib.concatStringsSep " " [
-    "{host=\"${host}\", unit=~\"$unit\"}"
-    "!= `temporary password`"
-    "| decolorize"
-    "| line_format `{{regexReplaceAll \"(?i)api_?key=[0-9a-z]+\" __line__ \"apikey=REDACTED\"}}`"
-    "| regexp `^.{0,90}?(?:^|[\\[\\s|])(?:${levelPattern})(?:[\\]\\s|:\\[]|$)`"
-    "| label_format level=`${levelTemplate}`"
-    "| drop detected_level, ${lib.concatStringsSep ", " levelNames}"
-  ];
+  mediaLogs = lib.concatStringsSep " " (
+    [
+      "{host=\"${host}\", unit=~\"$unit\"}"
+      "!= `temporary password`"
+      "| decolorize"
+      "| line_format `{{regexReplaceAll \"(?i)api_?key=[0-9a-z]+\" __line__ \"apikey=REDACTED\"}}`"
+    ]
+    ++ dashLib.logLevelStages
+  );
 
   mkLogCountStat =
     level: y: thresholds:
@@ -107,7 +80,7 @@ dashLib.mkDashboard {
   refresh = "30s";
   templating = [
     (dashLib.mkCustomVariable "unit" "Log service" (map (name: "${name}.service") allServices))
-    (dashLib.mkCustomVariable "level" "Log level" (levelNames ++ [ "other" ]))
+    (dashLib.mkCustomVariable "level" "Log level" (dashLib.logLevelNames ++ [ "other" ]))
     {
       name = "search";
       label = "Log search (regex)";
@@ -195,7 +168,7 @@ dashLib.mkDashboard {
                 };
               }
             ];
-          }) logLevels;
+          }) dashLib.logLevels;
         }
       ))
       (dashLib.onLoki "range" (

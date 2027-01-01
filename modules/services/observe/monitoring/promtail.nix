@@ -11,24 +11,41 @@ let
   monitoringLib = import ./lib.nix;
   hostName = config.networking.hostName;
   centralHost = monitoringLib.getCentralHost allAddresses;
+  isLogHost = lib.elem hostName allAddresses.monitoring.logHosts;
   mtls = config.yi.mtls;
 
-  # Loki binds loopback, so the ingress is its only reachable front door even
-  # with mTLS off; only the scheme changes then.
+  # Log hosts ship the full journal through the mTLS ingress; other hosts
+  # (workstation) push only registered AI units through the push-only tailnet proxy.
   scheme = if mtls.enable then "https" else "http";
-  endpoint = "${scheme}://${monitoringLib.ingressAddress centralHost}/loki";
+  endpoint =
+    if isLogHost then
+      "${scheme}://${monitoringLib.ingressAddress centralHost}/loki"
+    else
+      "http://${centralHost.network.tailscale.ipv4.host}:${toString centralHost.services.loki.tailnetPort}";
 in
 {
   imports = [ ../../ingress/mtls ];
 
   config = lib.mkIf config.services.vector.enable {
+    assertions = [
+      {
+        assertion = isLogHost || (allAddresses.monitoring.aiUnits ? ${hostName});
+        message = "modules/services/observe/monitoring/promtail.nix: ${hostName} must be in monitoring.logHosts or monitoring.aiUnits";
+      }
+    ];
+
     services.vector = {
       journaldAccess = true;
       # Cap shutdown flush retries when Loki is unreachable (nixpkgs defaults to 60s).
       gracefulShutdownLimitSecs = 5;
 
       settings = {
-        sources.journald.type = "journald";
+        sources.journald = {
+          type = "journald";
+        }
+        // lib.optionalAttrs (!isLogHost) {
+          include_units = map (unit: "${unit}.service") allAddresses.monitoring.aiUnits.${hostName};
+        };
 
         transforms.enrich_journal = {
           type = "remap";
@@ -57,6 +74,9 @@ in
             unit = "{{ unit }}";
           };
           encoding.codec = "text";
+        }
+        // lib.optionalAttrs (!isLogHost) {
+          healthcheck.enabled = false;
         }
         // lib.optionalAttrs mtls.enable {
           tls = {

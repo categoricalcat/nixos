@@ -835,6 +835,8 @@ in
                       values: '0+300x12'
                     - series: 'arr_drift_last_success_seconds{host="yifuwuqi"}'
                       values: '0+300x12'
+                    - series: 'arr_catalog_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
                     - series: 'arr_drift_changes{host="yifuwuqi"}'
                       values: '1x12'
                     - series: 'node_systemd_unit_state{host="yifuwuqi",name="arr-reconcile.service",state="failed"}'
@@ -866,6 +868,156 @@ in
                             severity: warning
                           exp_annotations:
                             summary: 'Arr health or configuration needs review on yifuwuqi'
+                - interval: 5m
+                  input_series:
+                    - series: 'node_disk_scan_success{host="yifuwuqi"}'
+                      values: '1x12'
+                    - series: 'node_disk_scan_timestamp_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_audit_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_drift_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_catalog_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                  alert_rule_test:
+                    - eval_time: 35m
+                      alertname: ArrInventoryIncomplete
+                      exp_alerts: []
+                - interval: 5m
+                  input_series:
+                    - series: 'node_disk_scan_success{host="yifuwuqi"}'
+                      values: '1x12'
+                    - series: 'node_disk_scan_timestamp_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_audit_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_drift_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                  alert_rule_test:
+                    - eval_time: 35m
+                      alertname: ArrInventoryIncomplete
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            severity: warning
+                          exp_annotations:
+                            summary: 'Arr inventory or maintenance data is incomplete or stale'
+              YAML
+              promtool test rules "$work/test.yml"
+              touch "$out"
+            '';
+
+        prometheus-ai-rules =
+          let
+            aiRuleFile = import ../../../modules/services/observe/monitoring/rules/ai.nix {
+              inherit lib pkgs;
+              inherit (addresses.monitoring) aiUnits;
+            };
+          in
+          assert lib.elem aiRuleFile yifuwuqiCfg.services.prometheus.ruleFiles;
+          pkgs.runCommand "check-prometheus-ai-rules"
+            {
+              nativeBuildInputs = [ pkgs.prometheus.cli ];
+            }
+            ''
+              promtool check rules ${aiRuleFile}
+              work=$(mktemp -d)
+              cp ${aiRuleFile} "$work/ai.yml"
+              cat >"$work/test.yml" <<'YAML'
+              rule_files:
+                - ai.yml
+              evaluation_interval: 1m
+              tests:
+                - interval: 1m
+                  input_series:
+                    - series: 'node_systemd_unit_state{host="yifuwuqi",name="llama-cpp.service",state="failed"}'
+                      values: '1x10'
+                    - series: 'node_systemd_unit_state{host="yitaishi",name="sd-cpp.service",state="failed"}'
+                      values: '1x10'
+                    - series: 'systemd_service_restart_total{host="yifuwuqi",name="sillytavern.service"}'
+                      values: '0 0 1 1 2 2 2 2 2 2'
+                    - series: 'llamacpp:requests_deferred{job="llama-cpp",host="yifuwuqi",model="qwen3.5-9b"}'
+                      values: '1x20'
+                  alert_rule_test:
+                    - eval_time: 4m
+                      alertname: AiUnitFailed
+                      exp_alerts: []
+                    - eval_time: 6m
+                      alertname: AiUnitFailed
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            name: llama-cpp.service
+                            severity: warning
+                            state: failed
+                          exp_annotations:
+                            summary: 'llama-cpp.service failed on yifuwuqi'
+                        - exp_labels:
+                            host: yitaishi
+                            name: sd-cpp.service
+                            severity: warning
+                            state: failed
+                          exp_annotations:
+                            summary: 'sd-cpp.service failed on yitaishi'
+                    - eval_time: 6m
+                      alertname: AiServiceRestartLoop
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            name: sillytavern.service
+                            severity: warning
+                          exp_annotations:
+                            summary: 'sillytavern.service is restarting repeatedly on yifuwuqi'
+                    - eval_time: 14m
+                      alertname: LlamaQueueBacklog
+                      exp_alerts: []
+                    - eval_time: 16m
+                      alertname: LlamaQueueBacklog
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            job: llama-cpp
+                            model: qwen3.5-9b
+                            severity: warning
+                          exp_annotations:
+                            summary: 'Requests queued in loaded model qwen3.5-9b on yifuwuqi'
+                - interval: 1m
+                  input_series:
+                    - series: 'node_systemd_unit_state{host="yifuwuqi",name="llama-cpp.service",state="failed"}'
+                      values: '0x20'
+                    - series: 'node_systemd_unit_state{host="yifuwuqi",name="unrelated.service",state="failed"}'
+                      values: '1x20'
+                    - series: 'node_systemd_unit_state{host="yifuwuqi",name="sd-cpp.service",state="failed"}'
+                      values: '1x20'
+                    - series: 'node_systemd_unit_state{host="yitaishi",name="sillytavern.service",state="failed"}'
+                      values: '1x20'
+                    - series: 'node_systemd_unit_state{host="yitaishi",name="llama-cpp.service",state="failed"}'
+                      values: '0 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _'
+                    - series: 'up{host="yitaishi",job="node-workstation"}'
+                      values: '1 1 1 0x17'
+                    - series: 'up{host="yifuwuqi",job="llama-cpp",model="starry-ocean-12b-uncensored"}'
+                      values: '0x20'
+                    - series: 'up{host="yitaishi",job="llama-cpp",model="qwen4-35b-a3b"}'
+                      values: '0x20'
+                    - series: 'systemd_service_restart_total{host="yifuwuqi",name="opencode.service"}'
+                      values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+                    - series: 'systemd_service_restart_total{host="yifuwuqi",name="unrelated.service"}'
+                      values: '0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+                    - series: 'systemd_service_restart_total{host="yitaishi",name="llama-cpp.service"}'
+                      values: '0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3'
+                    - series: 'llamacpp:requests_deferred{job="llama-cpp",host="yifuwuqi",model="qwen3.5-9b"}'
+                      values: '0x20'
+                  alert_rule_test:
+                    - eval_time: 16m
+                      alertname: AiUnitFailed
+                      exp_alerts: []
+                    - eval_time: 16m
+                      alertname: AiServiceRestartLoop
+                      exp_alerts: []
+                    - eval_time: 16m
+                      alertname: LlamaQueueBacklog
+                      exp_alerts: []
               YAML
               promtool test rules "$work/test.yml"
               touch "$out"

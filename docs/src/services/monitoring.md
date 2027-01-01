@@ -39,7 +39,8 @@ ______________________________________________________________________
 
 - **Central Host (`yifuwuqi`)**: Hosts the storage engines (Prometheus, Loki, PostgreSQL), Grafana UI, and central scrapers.
 - **Scrape Hosts (`yirukou`, `yifuwuqi`)**: Monitored endpoints. Every exporter binds `127.0.0.1` and is reached only through its host's mTLS ingress at `/<name>/metrics`; no exporter port is exposed to the LAN.
-- **Log Shipping**: Vector agents on each host stream systemd journal entries to Loki through the `yifuwuqi` mTLS ingress at `/loki/`.
+- **Workstation (`yitaishi`)**: Stays outside `scrapeHosts` and `logHosts` (no mTLS, smokeping, blackbox, or smartctl). Exposes `node` (`systemd` scoped to `aiUnits.yitaishi` + `drm`) on `100.69.0.4:9100` via a source-scoped firewall rule admitting only `yifuwuqi` (scraped as `node-workstation` every `30s`, `5s` timeout) and serves llama.cpp `/metrics` per base model (`autoload=false`) over Tailscale.
+- **Log Shipping**: Vector agents on `logHosts` stream the full systemd journal to Loki through the `yifuwuqi` mTLS ingress at `/loki/`. On `yitaishi`, Vector ships only `aiUnits.yitaishi` to `http://100.69.0.6:24101`, where a `FreeBind` socket (`loki-tailnet-proxy.socket`, firewall-scoped to `yitaishi`) forwards via `systemd-socket-proxyd` to a loopback nginx vhost (`127.0.0.1:24102`) that proxies only `POST /loki/api/v1/push` and returns `404` otherwise.
 
 ______________________________________________________________________
 
@@ -54,7 +55,7 @@ check blocks drift). Scrape interval is `15s` everywhere except Smartctl
 
 {{#include ../generated/monitoring.md}}
 
-Connection notes: Node carries the systemd and textfile collectors; Nginx
+Connection notes: Node carries the `systemd`, `drm` (amdgpu load/VRAM/GTT), and `textfile` collectors on `scrapeHosts` (`yitaishi` omits `textfile` and scopes `systemd` via `--collector.systemd.unit-include`); Nginx
 scrapes `http://127.0.0.1/nginx_status`; Postgres connects over the local unix
 socket `/run/postgresql` as superuser `postgres`; AdGuard scrapes the AGH API
 on `:3333`; Unbound reads the control socket `/run/unbound/unbound.ctl`; Redis
@@ -193,7 +194,9 @@ ______________________________________________________________________
   - `Loki` (uid: `loki`, url: `http://127.0.0.1:24100`; Loki binds loopback and is otherwise reachable only through the mTLS ingress)
 - **Provisioned Dashboards**:
   - **Vendored JSON Dashboards**: `adguard.json` (grafana.com 23579 rev 3) and `unbound.json` (grafana.com 21006), sanitized during Nix build with `jq` to remove stale IDs and remap datasources.
-  - **Nix Declarative Dashboards**: `systemd-units.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `security.json`, `containers.json`, `workloads.json`, `disk.json`, `arr-media.json`.
+  - **Nix Declarative Dashboards**: `systemd-units.json`, `fail2ban.json`, `prometheus.json`, `loki.json`, `grafana.json`, `postgres.json`, `valkey.json`, `internet.json`, `security.json`, `containers.json`, `workloads.json`, `disk.json`, `arr-media.json`, `ai-stack.json`.
+
+The **AI Stack** dashboard tracks `yitaishi` reachability, loaded models per host (`llama-cpp` job scraping `/metrics?model=<id>&autoload=false` for each base model in `modules/services/ai/models.nix`), prompt/generation token throughput computed from monotonic counters, active and queued loaded-model requests (excluding router model-swap waits), context peak, speculative draft acceptance, amdgpu load/VRAM/GTT (`node_drm_*`), AI unit state across both hosts (leaving offline `yitaishi` windows blank), `yifuwuqi` cgroup CPU/memory/restarts, and filtered AI service logs from Loki. `Prometheus (Self)` scopes `Target Health` to `up{job!~"llama-cpp|node-workstation"}` so offline `yitaishi` and unloaded models do not turn it red. Generated alert rules (`rules/ai.nix`, driven by `monitoring.aiUnits`) define `AiUnitFailed`, `AiServiceRestartLoop`, and `LlamaQueueBacklog`.
 
 The **Arr & Media Stack** dashboard combines Jellyfin's loopback `/metrics` (`prometheus-net` request rate, p95 latency, in-flight requests; blocked with `404` on the `jellyfin.aset.love` vhost), native + Podman unit health/restarts/network for Jellyfin, Seerr, Pinepods, Gluetun, qBittorrent, slskd, and the \*arr stack, sync timer ages, and `/persist/media/*` disk sizes. Native service CPU and memory come from cAdvisor's `/system.slice/<unit>` cgroups, so child processes such as `ffmpeg` count towards their service.
 
@@ -215,9 +218,9 @@ ______________________________________________________________________
 
 Log shipping uses **Vector** (`services.vector`):
 
-- **Source**: `sources.journald.type = "journald"` with full systemd journal access.
-- **Sink**: `sinks.loki.type = "loki"` pointing at `https://10.42.0.2:24120/loki`, with `ca_file`/`crt_file`/`key_file` from the mTLS material so the push is client-authenticated.
-- **Labels Attached**: `host = <hostName>`, `job = "systemd-journal"`.
+- **Source**: `sources.journald.type = "journald"` with full systemd journal access on `logHosts`; on `yitaishi`, `include_units` restricts collection to `allAddresses.monitoring.aiUnits.yitaishi` so desktop logs stay local.
+- **Sink**: `sinks.loki.type = "loki"` pointing at `https://10.42.0.2:24120/loki` with mTLS client certs on `logHosts`, and at `http://100.69.0.6:24101` (`healthcheck.enabled = false`) on `yitaishi` through the push-only tailnet proxy (`loki-tailnet-proxy.socket` -> `127.0.0.1:24102`).
+- **Labels Attached**: `host = <hostName>`, `job = "systemd-journal"`, `unit = "{{ unit }}"`. Launch tokens matching `token=...` are redacted before shipping.
 
 ______________________________________________________________________
 
@@ -231,6 +234,7 @@ ______________________________________________________________________
 - `modules/services/observe/monitoring/blackbox.yml`
 - `modules/services/observe/monitoring/adguard-exporter/`
 - `modules/services/observe/monitoring/dashboards/`
+- `modules/services/observe/monitoring/rules/`
 
 ______________________________________________________________________
 

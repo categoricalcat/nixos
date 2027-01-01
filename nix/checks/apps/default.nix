@@ -98,17 +98,49 @@
                       assert base[name].getint("sleep-idle-seconds") == idle
                       assert base[name].getint("cache-ram") == cache
                       assert base[name]["fit"] == "off"
+                      assert base[name].getboolean("metrics") is True
                   assert base[agent].getfloat("temperature") == 1 and base[agent].getfloat("top-p") == 0.95
                   assert base[agent].getint("top-k") == 20 and base[agent].getfloat("min-p") == 0
                   for name in trial.sections():
+                      assert trial[name].getboolean("metrics") is True
                       assert "chat-template-kwargs" not in trial[name] and not name.endswith("-no-kwargs")
                       if name.startswith(rp):
                           assert trial[name]["reasoning"] == "off" and trial[name]["reasoning-budget"] == "0"
                           assert "spec-type" not in trial[name]
 
+              def check_unloaded_metrics(path, model):
+                  sock = os.path.basename(path) + "-metrics.sock"
+                  with subprocess.Popen([os.environ["server"], "--host", sock, "--offline",
+                                         "--no-ui", "--models-preset", path]) as router:
+                      try:
+                          initial = json.loads(subprocess.check_output([
+                              "curl", "-fs", "--retry", "5", "--retry-all-errors", "--retry-delay", "1",
+                              "--max-time", "3", "--unix-socket", sock,
+                              "http://localhost/models",
+                          ]))["data"]
+                          assert {row["id"]: row for row in initial}[model]["status"]["value"] == "unloaded", initial
+                          resp = subprocess.check_output([
+                              "curl", "-s", "--max-time", "3", "--unix-socket", sock,
+                              "-w", "\n%{http_code}",
+                              f"http://localhost/metrics?model={model}&autoload=false",
+                          ], text=True)
+                          body, status = resp.rsplit("\n", 1)
+                          assert status == "400", (status, body)
+                          err = json.loads(body)
+                          assert err["error"]["message"] == "model is not loaded", err
+                          rows = json.loads(subprocess.check_output([
+                              "curl", "-fs", "--max-time", "3", "--unix-socket", sock,
+                              "http://localhost/models",
+                          ]))["data"]
+                      finally:
+                          router.terminate()
+                  by_id = {row["id"]: row for row in rows}
+                  assert by_id[model]["status"]["value"] == "unloaded", by_id[model]
+
               local = render("${presets yifuwuqi false}")
               small = render("${presets yifuwuqi true}")
               check(local, small, "qwen3.5-9b", "starry-ocean-12b-uncensored", 300, 512)
+              check_unloaded_metrics("${presets yifuwuqi false}", "qwen3.5-9b")
               assert all("override-tensor" not in small[name] and "spec-type" not in small[name] for name in small.sections())
               assert set(small.sections()) - set(local.sections()) == (
                   {"qwen3.5-9b-" + s for s in ("Q4_K_M", "Q5_K_M", "nullpo-heretic", "gemma4-12b-qat")}

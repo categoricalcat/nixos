@@ -140,11 +140,37 @@ in
     "yifuwuqi"
     "yirukou"
   ];
+  aiUnits = {
+    yifuwuqi = [
+      "llama-cpp"
+      "llama-cpp-idle-unload"
+      "sillytavern"
+      "opencode"
+      "dsh"
+      "searx"
+      "firecrawl-mcp"
+      "podman-firecrawl"
+      "podman-firecrawl-redis"
+      "podman-firecrawl-postgres"
+      "podman-firecrawl-rabbitmq"
+      "podman-firecrawl-playwright"
+    ];
+    yitaishi = [
+      "llama-cpp"
+      "llama-cpp-idle-unload"
+      "sd-cpp"
+      "sd-cpp-fetch"
+    ];
+  };
   exporters = {
     node = {
       hosts = "scrapeHosts";
       settings = {
-        enabledCollectors = [ "systemd" ];
+        port = 9100;
+        enabledCollectors = [
+          "systemd"
+          "drm"
+        ];
         extraFlags = [ "--collector.textfile.directory=${nodeTextfileDir}" ];
       };
     };
