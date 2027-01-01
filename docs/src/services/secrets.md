@@ -295,10 +295,7 @@ SOPS-backed services to their credentials. The helper's argument
 list, the sops manifest and the eval contract all derive from it.
 
 A login invocation asks twice and replaces one encrypted yescrypt hash.
-`mk-passwd opencode-yi` generates the backend password for `yi`.
-On `yifuwuqi`, `opencode-workd-password.service` generates a separate password
-under `/run` once per boot for OpenCode and nginx. Rotating the `workd` login
-does not affect this password.
+`mk-passwd opencode` generates the OpenCode backend password.
 
 - On `yitaishi`, `yifuwuqi` and `yirukou`, the helper edits `secrets/secrets.yaml`.
   All three can decrypt every hash. Only `yitaishi` and `yixiaoqing` apply the

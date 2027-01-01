@@ -29,16 +29,6 @@ let
     confine = false;
     confineWhy = "internal loopback Arr automation / upstream seerr; outside Phase 3b custom-exposed scope";
   };
-  dshMinus = {
-    minus = agentMinus.minus ++ [
-      "ProtectKernelTunables"
-      "ProtectKernelLogs"
-      "ProtectHostname"
-    ];
-    why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/ai/dsh/default.nix)";
-    confine = false;
-    inherit (agentMinus) confineWhy;
-  };
   agentMinus = {
     # Bind only the selected home and leave interactive IPC intact on stop.
     minus = [
@@ -204,10 +194,17 @@ in
         confine = true;
       };
       vector = vectorMinus;
-      opencode-yi = agentMinus;
-      opencode-workd = agentMinus;
-      dsh-yi = dshMinus;
-      dsh-workd = dshMinus;
+      opencode = agentMinus;
+      dsh = {
+        minus = agentMinus.minus ++ [
+          "ProtectKernelTunables"
+          "ProtectKernelLogs"
+          "ProtectHostname"
+        ];
+        why = "${agentMinus.why}; its bwrap sandbox mounts a fresh /proc for a PID namespace, which the kernel refuses while locked overmounts (/proc/sys, /proc/kmsg, /proc/sys/kernel/hostname, ...) cover the unit's /proc, so ProtectHostname=private keeps only the UTS namespace (modules/services/ai/dsh/default.nix)";
+        confine = false;
+        inherit (agentMinus) confineWhy;
+      };
       sillytavern = nodeMinus // {
         confine = true;
       };

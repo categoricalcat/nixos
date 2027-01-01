@@ -42,6 +42,8 @@ in
               unit = "system"
             }
             .unit = unit
+            # Loki answers any local account, so a logged launch token would cross accounts.
+            .message = replace(string(.message) ?? "", r'token=[^\s&"]+', "token=<redacted>")
           '';
         };
 

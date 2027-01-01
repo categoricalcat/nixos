@@ -192,7 +192,7 @@ in
   # through via the maps in the local-ingress module. The peer's client
   # certificate is the identity; the address allowlist is defence in depth.
   mkLocalVhosts =
-    { allAddresses, pkgs }:
+    { allAddresses }:
     let
       host = allAddresses.hosts.${hostName};
       lan = monitoringLib.ingressHost host;
@@ -243,43 +243,21 @@ in
             allow ${gateway};
             deny all;
           '';
-          locations."/" =
-            if spec ? selector then
-              {
-                # Serve after the access phase so the gateway allowlist applies.
-                root = toString (
-                  pkgs.writeTextDir "index.html" ''
-                    <!doctype html>
-                    <title>Choose a workspace</title>
-                    <h1>${service.name}</h1>
-                    ${lib.concatMapStringsSep "\n" (
-                      user:
-                      ''<p><a href="https://${host.agentInstances."${spec.selector}-${user}".domain}/">${user}</a></p>''
-                    ) host.agentUsers}
-                  ''
-                );
-                tryFiles = "/index.html =404";
-                extraConfig = ''
-                  ${identityCheck}
-                  add_header Cache-Control "no-store" always;
-                '';
-              }
-            else
-              {
-                proxyPass = "http://${upstreamAuthority}";
-                proxyWebsockets = websockets spec;
-                extraConfig = ''
-                  ${optionalString (spec.workspace or false) identityCheck}
-                  # proxy_set_header replaces inherited headers wholesale at
-                  # location level, so every location spells out the standard set.
-                  proxy_set_header Host $host;
-                  proxy_set_header X-Real-IP $forwarded_addr;
-                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                  proxy_set_header X-Forwarded-Host $forwarded_host;
-                  proxy_set_header X-Forwarded-Proto $forwarded_proto;
-                  ${extraFor spec}
-                '';
-              };
+          locations."/" = {
+            proxyPass = "http://${upstreamAuthority}";
+            proxyWebsockets = websockets spec;
+            extraConfig = ''
+              ${optionalString (spec.workspace or false) identityCheck}
+              # proxy_set_header replaces inherited headers wholesale at
+              # location level, so every location spells out the standard set.
+              proxy_set_header Host $host;
+              proxy_set_header X-Real-IP $forwarded_addr;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Host $forwarded_host;
+              proxy_set_header X-Forwarded-Proto $forwarded_proto;
+              ${extraFor spec}
+            '';
+          };
         }
         // serverTls
       )

@@ -7,15 +7,25 @@
 # Only yifuwuqi orchestrates AI agents (opencode and dsh). Client hosts, edge
 # hosts, and standalone homeConfigurations.yijia carry no opencode/dsh
 # daemons, CLI packages, Home Manager files, or agent secrets; yifuwuqi keeps
-# the workspace units and their credentials.
+# the units, which run as yi, and their credentials.
 let
-  inherit ((import ../../../modules/addresses.nix).hosts.yifuwuqi) agentInstances;
+  inherit ((import ../../../modules/addresses.nix).hosts.yifuwuqi) services;
   passwordRegistry = import ../../../secrets/passwords.nix;
   # Every registered consumer instance must find its credential in the sops
   # manifest; the registry is the only place the mapping is written down.
   generatedSecrets = lib.mapAttrsToList (
     _name: spec: "passwords/${spec.key}"
   ) passwordRegistry.generated;
+  agentFiles = {
+    opencode = [
+      ".config/opencode"
+      ".opencode/skills"
+    ];
+    dsh = [
+      ".dsh/AGENTS.md"
+      ".dsh/cordis.patch.yml"
+    ];
+  };
   leakedAgentPkgs =
     pkgsList:
     lib.filter (
@@ -83,52 +93,24 @@ lib.map (
         ++ lib.concatMap (
           secret: lib.optional (!(cfg.sops.secrets ? ${secret})) "backend credential missing: ${secret}"
         ) generatedSecrets
-        ++ lib.optional (
-          cfg.sops.secrets ? "passwords/opencode-workd" || !(cfg.systemd.services ? opencode-workd-password)
-        ) "workd OpenCode must use a boot-local credential"
-        ++ lib.optional (
-          cfg.systemd.services ? dsh || cfg.systemd.services ? opencode
-        ) "shared agent still enabled"
-        ++ lib.optional (
-          cfg.home-manager.users.workd.programs.opencode.settings.providers ? deepseek
-        ) "workd inherited personal provider"
         ++ lib.concatLists (
           lib.mapAttrsToList (
-            unit:
-            {
-              user,
-              app,
-              domain,
-              port,
-              ...
-            }:
+            unit: files:
             let
+              inherit (services.${unit}) domain port;
               service = cfg.systemd.services.${unit};
               sc = service.serviceConfig;
-              account = cfg.users.users.${user};
-              hm = cfg.home-manager.users.${user};
+              account = cfg.users.users.yi;
               inherit (account) home;
               path = lib.splitString ":" service.environment.PATH;
               location = cfg.services.nginx.virtualHosts.${domain}.locations."/";
-              files =
-                if app == "dsh" then
-                  [
-                    ".dsh/AGENTS.md"
-                    ".dsh/cordis.patch.yml"
-                  ]
-                else
-                  [
-                    ".config/opencode"
-                    ".opencode/skills"
-                  ];
             in
             lib.optional (
-              !lib.elem "/run/current-system/sw/bin" path || !lib.elem "${hm.home.path}/bin" path
+              !lib.elem "/run/current-system/sw/bin" path || !lib.elem "${hmYi.home.path}/bin" path
             ) "${unit} missing managed tools"
             ++ lib.optional (
               !account.isNormalUser
-              || account.uid == 0
-              || sc.User != user
+              || sc.User != "yi"
               || sc.Group != account.group
               || sc.WorkingDirectory != home
               || service.environment.HOME != home
@@ -138,10 +120,9 @@ lib.map (
               || sc.RemoveIPC
               || !sc.NoNewPrivileges
               || sc.UMask != "0077"
-              || sc.Slice != "system-${app}.slice"
-            ) "${unit} workspace isolation mismatch"
+            ) "${unit} isolation mismatch"
             ++ lib.optional (
-              !lib.all (file: lib.elem "${hm.home-files}/${file}:${home}/${file}" sc.BindReadOnlyPaths) (
+              !lib.all (file: lib.elem "${hmYi.home-files}/${file}:${home}/${file}" sc.BindReadOnlyPaths) (
                 [ ".agents" ] ++ files
               )
             ) "${unit} missing read-only policy mounts"
@@ -149,7 +130,7 @@ lib.map (
               location.proxyPass != "http://127.0.0.1:${toString port}"
               || !lib.hasInfix ''if ($http_remote_user != "yi") { return 403; }'' location.extraConfig
             ) "${unit} route or identity guard mismatch"
-          ) agentInstances
+          ) agentFiles
         )
       else
         let

@@ -12,8 +12,17 @@
 }:
 let
   inherit (config.yi.services.arr) mediaDir;
-  inherit (addresses) agentInstances agentUsers;
-  agents = lib.unique (lib.mapAttrsToList (_: instance: instance.app) agentInstances);
+  inherit (config.users.users.yi) home group;
+  managed = config.home-manager.users.yi;
+  backupSlot = config.yi.maintenance.slots.backups;
+  # Authelia and Digarr declare their own dumps; Firecrawl MCP only holds queued jobs.
+  dumpedDatabases = lib.attrValues (
+    removeAttrs addresses.services.postgresql.databases [
+      "authelia"
+      "digarr"
+      "firecrawl-mcp"
+    ]
+  );
   agentFiles = {
     opencode = [
       ".config/opencode"
@@ -63,67 +72,48 @@ in
   docs.enable = true;
 
   # Reserve the old owners for offline state and rollback.
-  users.groups = lib.genAttrs agents (_: { });
-  users.users = lib.genAttrs agents (name: {
+  users.groups = lib.mapAttrs (_: _: { }) agentFiles;
+  users.users = lib.mapAttrs (name: _: {
     isSystemUser = true;
     group = name;
     home = "/var/lib/${name}";
-  });
-  assertions = map (
-    user:
-    let
-      account = config.users.users.${user};
-    in
-    {
-      assertion =
-        account.isNormalUser
-        && !account.isSystemUser
-        && account.uid != null
-        && account.uid > 0
-        && account.home == "/home/${user}";
-      message = "Agent workspace ${user} requires a dedicated normal login and home.";
-    }
-  ) agentUsers;
+  }) agentFiles;
 
-  systemd.services = lib.mapAttrs (
-    _:
-    { user, app, ... }:
-    let
-      inherit (config.users.users.${user}) home group;
-      managed = config.home-manager.users.${user};
-    in
-    {
-      after = [ "home-manager-${user}.service" ];
-      requires = [ "home-manager-${user}.service" ];
-      path = [
-        managed.home.path
-        "/run/current-system/sw"
+  systemd.services = lib.mapAttrs (_: files: {
+    after = [ "home-manager-yi.service" ];
+    requires = [ "home-manager-yi.service" ];
+    path = [
+      managed.home.path
+      "/run/current-system/sw"
+    ];
+    restartTriggers = [ managed.home-files ];
+    environment = {
+      HOME = home;
+      FIRECRAWL_QUEUE_USER = addresses.services.firecrawl-mcp.interactiveLogins.yi;
+    };
+    serviceConfig = {
+      User = "yi";
+      Group = group;
+      WorkingDirectory = home;
+      UMask = "0077";
+      # Show only this login's home. Never clean up an interactive user's IPC.
+      ProtectHome = "tmpfs";
+      BindPaths = [ home ];
+      RemoveIPC = false;
+      InaccessiblePaths = [
+        "-${home}/.ssh"
+        "-/persist/keys"
       ];
-      restartTriggers = [ managed.home-files ];
-      environment = {
-        HOME = home;
-        FIRECRAWL_QUEUE_USER = addresses.services.firecrawl-mcp.interactiveLogins.${user};
-      };
-      serviceConfig = {
-        User = user;
-        Group = group;
-        WorkingDirectory = home;
-        Slice = "system-${app}.slice";
-        UMask = "0077";
-        # Show only this login's home. Never clean up an interactive user's IPC.
-        ProtectHome = "tmpfs";
-        BindPaths = [ home ];
-        RemoveIPC = false;
-        InaccessiblePaths = [
-          "-${home}/.ssh"
-          "-/persist/keys"
-        ];
-        BindReadOnlyPaths = map (file: "${managed.home-files}/${file}:${home}/${file}") (
-          [ ".agents" ] ++ agentFiles.${app}
-        );
-      };
-    }
-  ) agentInstances;
+      BindReadOnlyPaths = map (file: "${managed.home-files}/${file}:${home}/${file}") (
+        [ ".agents" ] ++ files
+      );
+    };
+  }) agentFiles;
+  systemd.timers = lib.listToAttrs (
+    map (
+      database: lib.nameValuePair "postgresqlBackup-${database}" { inherit (backupSlot) timerConfig; }
+    ) dumpedDatabases
+  );
 
   yi = {
     ingress.role = "local";
@@ -361,6 +351,11 @@ in
     tailscale.enable = true;
     nfs.server.enable = true;
     postgresql.enable = true;
+    postgresqlBackup = {
+      enable = true;
+      databases = dumpedDatabases;
+      startAt = backupSlot.calendar;
+    };
     nginx.enable = true;
     forgejo.enable = true;
     prometheus.enable = true;

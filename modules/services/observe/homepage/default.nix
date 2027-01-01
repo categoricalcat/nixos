@@ -88,30 +88,14 @@ let
     };
   };
 
-  # Probe each loopback backend independently of the public workspace pickers.
-  workspaceMonitors = lib.mapAttrs (
-    _: instance:
-    let
-      app = addrs.services.${instance.app};
-    in
-    instance
-    // {
-      inherit (app) group icon;
-      name = "${app.name} (${instance.user})";
-    }
-  ) addrs.agentInstances;
-
-  dashboardServices =
-    addrs.services
-    // workspaceMonitors
-    // {
-      inherit (allAddresses.hosts.yirukou.services) adguardhome;
-      goaccess = {
-        name = "GoAccess";
-        group = "Monitoring";
-        domain = "goaccess.${allAddresses.baseDomain}";
-      };
+  dashboardServices = addrs.services // {
+    inherit (allAddresses.hosts.yirukou.services) adguardhome;
+    goaccess = {
+      name = "GoAccess";
+      group = "Monitoring";
+      domain = "goaccess.${allAddresses.baseDomain}";
     };
+  };
 
   # Probe local TCP backends directly so status dots reflect actual daemon
   # health instead of yifuwuqi ICMP-pinging yirukou. Services without a local

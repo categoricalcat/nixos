@@ -29,7 +29,7 @@ let
   # `passwords/`; it may repeat across logins, so the pair is never keyed by
   # login alone.
   generated = {
-    opencode-yi = {
+    opencode = {
       login = "yi";
       key = "opencode";
     };

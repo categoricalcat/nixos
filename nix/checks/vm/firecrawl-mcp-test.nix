@@ -10,7 +10,11 @@ let
   postgresCfg = host.services.postgresql;
   firecrawlDb = postgresCfg.databases.firecrawl-mcp;
   tsHost = host.network.tailscale.ipv4.host;
-  agents = lib.attrNames host.agentInstances;
+  agents = [
+    "opencode"
+    "dsh"
+  ];
+  logins = lib.attrNames host.services.firecrawl-mcp.interactiveLogins;
   runtimeLogins = {
     workd = hostConfig.home-manager.users.workd.programs.mcp.servers.firecrawl.env.FIRECRAWL_QUEUE_USER;
   };
@@ -368,14 +372,12 @@ in
           script = ''
             test ! -r /home/visible
             test -w "$HOME"
-            test "$(id -un)" = "${host.agentInstances.${name}.user}"
-            test "$FIRECRAWL_QUEUE_USER" = "${
-              host.services.firecrawl-mcp.interactiveLogins.${host.agentInstances.${name}.user}
-            }"
+            test "$(id -un)" = yi
+            test "$FIRECRAWL_QUEUE_USER" = "${host.services.firecrawl-mcp.interactiveLogins.yi}"
             test "$(umask)" = 0077
             test -r "$HOME/.agents/skills/nixos/SKILL.md"
             for file in ${
-              if host.agentInstances.${name}.app == "dsh" then
+              if name == "dsh" then
                 ".dsh/cordis.patch.yml .dsh/AGENTS.md"
               else
                 ".config/opencode/opencode.json .config/opencode/AGENTS.md"
@@ -426,8 +428,8 @@ in
           oci-containers.containers = lib.mkForce { };
         };
 
-        users.groups = lib.genAttrs host.agentUsers (_: { });
-        users.users = lib.genAttrs host.agentUsers (name: {
+        users.groups = lib.genAttrs logins (_: { });
+        users.users = lib.genAttrs logins (name: {
           inherit (hostConfig.users.users.${name}) isNormalUser group home;
         });
 

@@ -8,9 +8,7 @@
 | yifuwuqi | cockpit | cockpit.aset.love | 24091 |
 | yifuwuqi | digarr | digarr.aset.love | 24086 |
 | yifuwuqi | docs | docs.aset.love | 24083 |
-| yifuwuqi | dsh | dsh.aset.love | — |
-| yifuwuqi | dsh-workd | dsh-workd.aset.love | 24014 |
-| yifuwuqi | dsh-yi | dsh-yi.aset.love | 24011 |
+| yifuwuqi | dsh | dsh.aset.love | 24011 |
 | yifuwuqi | firecrawl | — | 24002 |
 | yifuwuqi | firecrawl-mcp | — | 24012 |
 | yifuwuqi | flaresolverr | flaresolverr.aset.love | 24191 |
@@ -25,9 +23,7 @@
 | yifuwuqi | llama-cpp | — | 11436 |
 | yifuwuqi | loki | — | 24100 |
 | yifuwuqi | nix-cache | nix-cache.aset.love | 24209 |
-| yifuwuqi | opencode | opencode.aset.love | — |
-| yifuwuqi | opencode-workd | opencode-workd.aset.love | 24013 |
-| yifuwuqi | opencode-yi | opencode-yi.aset.love | 24010 |
+| yifuwuqi | opencode | opencode.aset.love | 24010 |
 | yifuwuqi | pinepods | pinepods.aset.love | 24085 |
 | yifuwuqi | postgresql | — | — |
 | yifuwuqi | prometheus | — | 24090 |

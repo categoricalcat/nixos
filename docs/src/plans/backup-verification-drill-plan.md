@@ -1,6 +1,6 @@
 # Backup verification drill
 
-Status: Proposed. Only Postgres dumps and a synthetic VM DR test exist; no file-level backup system or backup disk.
+Status: Partial. Postgres dumps and a synthetic VM DR test exist; no file-level backup system or backup disk. The `forgejo` and `grafana` dumps await a `yifuwuqi` switch and a first run.
 
 ## Objective
 
@@ -9,7 +9,7 @@ Prove backups restore, not just that they were written: deduplicated backups of 
 ## Current state (verified 2026-12-24)
 
 - No restic, borg, or timeshift; no dedicated backup disk and no offsite copy.
-- Existing backups: `postgresqlBackup` timers for Authelia (01:32) and Hydra (01:30), dumps in `/var/backup/postgresql`. The other two PostgreSQL databases (`forgejo`, `grafana`) have no dump job. Nothing backs up Forgejo repositories/LFS, `/persist` keys, container volumes, or other service state.
+- Existing backups (updated 2027-01-01): nightly `postgresqlBackup` for `authelia`, `digarr`, `forgejo` and `grafana` at 01:30, dumps in `/var/backup/postgresql`. The live cluster also holds `vaultwarden`, `rpg` and `rpg_teste`, which no module declares or dumps. Nothing backs up Forgejo repositories/LFS, `/persist` keys, container volumes, or other service state.
 - Storage (`yifuwuqi`, single 1 TB NVMe `CT1000P3PSSD8`, no second disk installed): 915 GiB root, **807 GiB used, 63 GiB free (93%)**. `/persist/media` is 481 GiB (exclude); `/home` 71 GiB; `/srv` 16 GiB; `/var` 3.5 GiB; `/persist/keys` 52 KiB. The second M.2 slot is reported empty (not physically re-checked).
 - `yifuwuqi`'s `/persist` is a directory on the root disk (holding `media`, `keys`, `monitoring`, `postgresql`); `yirukou` runs tmpfs root + ext4 `/persist` for keys and state.
 - **VMs**: no persistent host VMs (containers only), but the repo already has a NixOS VM test suite (`nix/checks/vm/default.nix`), including `dr-recovery` (`secrets/test.nix`): a synthetic clean-VM recovery drill covering `bootstrap-disk`, host-key migration, `sops updatekeys` rekey, Postgres restore, and ingress, run as `nix build .#checks.x86_64-linux.dr-recovery`. The VM harness therefore exists; the drill should extend it instead of adding a hypervisor.
@@ -28,7 +28,7 @@ Prove backups restore, not just that they were written: deduplicated backups of 
 ### 1. Backup target and job
 
 - [ ] (User) Install the second M.2 NVMe (or USB drive) as `yifuwuqi`'s backup target.
-- [ ] (AI) Extend PostgreSQL dumps to cover `forgejo` and `grafana` (or add one nightly `pg_dumpall`), since only Authelia and Hydra are dumped today.
+- [x] (AI) Extend PostgreSQL dumps to cover `forgejo` and `grafana`.
 - [ ] (AI) Add restic backup of the state set on `yifuwuqi` (and `yirukou` `/persist` if reachable), with retention (daily 7, weekly 4, monthly 6) and prune.
 - [ ] (AI) Verify the first snapshot completes and `restic snapshots` lists it.
 

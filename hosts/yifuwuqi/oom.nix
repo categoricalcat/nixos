@@ -20,13 +20,9 @@ in
     };
 
     # nixpkgs defaults these to 80%; 60% is systemd's DefaultMemoryPressureLimit.
-    slices =
-      lib.genAttrs [ "-" "system" "user" ] (_: {
-        sliceConfig.ManagedOOMMemoryPressureLimit = "60%";
-      })
-      // lib.genAttrs [ "system-opencode" "system-dsh" ] (_: {
-        sliceConfig = agentCaps;
-      });
+    slices = lib.genAttrs [ "-" "system" "user" ] (_: {
+      sliceConfig.ManagedOOMMemoryPressureLimit = "60%";
+    });
 
     services = {
       # Local builds run here; client-side `nix eval` stays in the caller's
@@ -35,6 +31,8 @@ in
         MemoryHigh = "8G";
         MemoryMax = "10G";
       };
+      opencode.serviceConfig = agentCaps;
+      dsh.serviceConfig = agentCaps;
       # Runner jobs' nix-eval-jobs runs inside this cgroup (2 * 4608 MiB = 9 GiB
       # budget); actual nix builds run in nix-daemon or remote builders.
       forgejo-runner-yifuwuqi.serviceConfig = {

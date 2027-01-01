@@ -388,6 +388,18 @@
               touch "$out"
             '';
 
+        log-redaction =
+          let
+            inherit (self.nixosConfigurations.yifuwuqi.config.services) vector;
+            program = pkgs.writeText "enrich-journal.vrl" vector.settings.transforms.enrich_journal.source;
+          in
+          pkgs.runCommand "check-log-redaction" { nativeBuildInputs = [ vector.package ]; } ''
+            echo '{"message":"dsh web: https://host/?token=s3cr3t-value"}' >line.json
+            vector vrl --input line.json --print-object --program ${program} >result
+            grep -F '?token=<redacted>"' result
+            touch "$out"
+          '';
+
         # Verify both DSH patch consumers on yifuwuqi compose without `not found`
         # warnings on stderr:
         # 1. Home Manager `.dsh/cordis.patch.yml` into `--profile web` (emitting

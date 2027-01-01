@@ -35,7 +35,7 @@ in
           # bwrap mounts a fresh `--tmpfs /tmp` before binding each extra root;
           # granting `/tmp/ai` lets native file tools and sandboxed bash share
           # session scratch scripts per etiquette §8 (the common module creates
-          # `/tmp/ai` on all hosts; each web unit creates it inside PrivateTmp).
+          # `/tmp/ai` on all hosts; dsh.service creates it inside PrivateTmp).
           {
             id = "sandbox-policy";
             config = {
