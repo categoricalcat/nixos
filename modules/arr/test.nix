@@ -915,8 +915,7 @@ in
         run_restricted = (
             "podman run -d --name arr-restricted --pull=never --network=container:gluetun --stop-timeout=30 "
             "-v /var/lib/test-qbt:/config "
-            "-v /persist/media/downloads/complete:/persist/media/downloads/complete "
-            "-v /persist/media/downloads/incomplete:/persist/media/downloads/incomplete "
+            "-v /persist/media/downloads:/persist/media/downloads "
             "localhost/arr-test:latest"
         )
         arr.succeed(run_restricted)
@@ -927,12 +926,86 @@ in
             timeout=dt.timedelta(seconds=60),
         )
         arr.fail("podman exec arr-restricted test -e /persist/media/movies")
+        # ln fails with EXDEV if incomplete and complete are separate mounts.
+        arr.succeed(
+            "podman exec arr-restricted ln /persist/media/downloads/complete/linked.mkv /persist/media/downloads/incomplete/probe"
+            " && rm /persist/media/downloads/incomplete/probe"
+        )
         arr.succeed(
             "test $(stat -c '%d:%i' /persist/media/downloads/complete/linked.mkv)"
             " = $(stat -c '%d:%i' /persist/media/movies/SampleMovie/linked.mkv)"
         )
+        arr.succeed(
+            f"curl -fsS -H 'X-Api-Key: {KEYS['radarr']}' http://127.0.0.1:${toString ports.radarr}/api/v3/system/status >/dev/null"
+        )
+        arr.fail(
+            f"nsenter --target {restricted_pid} --net curl -fsS --max-time 2 http://127.0.0.1:${toString ports.radarr}/api/v3/system/status"
+        )
+        old_vpn_pid = arr.succeed("podman inspect --format '{{.State.Pid}}' gluetun").strip()
+        old_vpn_id = arr.succeed("podman inspect --format '{{.Id}}' gluetun").strip()
+        arr.succeed(f"test /proc/{restricted_pid}/ns/net -ef /proc/{old_vpn_pid}/ns/net")
+        arr.fail(f"test /proc/{restricted_pid}/ns/net -ef /proc/1/ns/net")
         arr.succeed("podman stop arr-restricted && podman stop gluetun")
         assert arr.succeed("podman inspect --format '{{.State.ExitCode}}' arr-restricted").strip() == "0"
+        arr.succeed(f"test -s {resume}")
+
+    with subtest("Gluetun namespace lifecycle covers outage, replacement, and restart"):
+        qbt_query = (
+            f"curl -fsS http://127.0.0.1:${toString ports.qbittorrent}/api/v2/torrents/info"
+            f""" | jq -e 'any(.[]; .hash == "{linked_hash}" and .progress == 1 and (.save_path | rtrimstr("/")) == "/persist/media/downloads/complete" and .state != "missingFiles")'"""
+        )
+
+        def verify_isolated_container(name: str):
+            vpn_pid = arr.succeed("podman inspect --format '{{.State.Pid}}' gluetun").strip()
+            app_pid = arr.succeed(f"podman inspect --format '{{{{.State.Pid}}}}' {name}").strip()
+            arr.succeed(f"test /proc/{app_pid}/ns/net -ef /proc/{vpn_pid}/ns/net")
+            arr.fail(f"test /proc/{app_pid}/ns/net -ef /proc/1/ns/net")
+            arr.fail(
+                f"nsenter --target {app_pid} --net curl -fsS --max-time 2 http://127.0.0.1:${toString ports.radarr}/api/v3/system/status"
+            )
+            arr.wait_until_succeeds(
+                f"nsenter --target {app_pid} --net " + qbt_query,
+                timeout=dt.timedelta(seconds=60),
+            )
+            return app_pid, arr.succeed("podman inspect --format '{{.Id}}' gluetun").strip()
+
+        # Refuse dropping gluetun while a shared-namespace dependent still exists.
+        arr.fail("podman rm gluetun")
+
+        # Restarting arr-restricted brings gluetun back first and preserves isolation + resume state.
+        arr.succeed("podman start arr-restricted")
+        verify_isolated_container("arr-restricted")
+
+        # Dependent startup fails cleanly when gluetun is completely absent (no host-network fallback).
+        arr.succeed(
+            "podman stop arr-restricted && podman stop gluetun && podman rm arr-resume arr-restricted && podman rm gluetun"
+        )
+        arr.fail(
+            "podman run --rm --pull=never --network=container:gluetun --entrypoint /bin/true localhost/arr-test:latest"
+        )
+
+        # Recreating gluetun yields a fresh container and network namespace with zero stale binding.
+        arr.succeed(
+            "podman run -d --name gluetun --pull=never --network=none --entrypoint /bin/sleep localhost/arr-test:latest infinity"
+        )
+        arr.succeed(
+            "podman run -d --name arr-recreated --pull=never --network=container:gluetun --stop-timeout=30 "
+            "-v /var/lib/test-qbt:/config "
+            "-v /persist/media/downloads:/persist/media/downloads "
+            "localhost/arr-test:latest"
+        )
+        fresh_app_pid, fresh_vpn_id = verify_isolated_container("arr-recreated")
+        assert fresh_vpn_id != old_vpn_id, f"gluetun container was not replaced: {fresh_vpn_id}"
+
+        # Stopping gluetun while arr-recreated runs keeps the dependent isolated off host networking.
+        arr.succeed("podman stop gluetun")
+        assert arr.succeed("podman inspect --format '{{.State.Running}}' arr-recreated").strip() == "true"
+        arr.fail(f"test /proc/{fresh_app_pid}/ns/net -ef /proc/1/ns/net")
+        arr.fail(
+            f"nsenter --target {fresh_app_pid} --net curl -fsS --max-time 2 http://127.0.0.1:${toString ports.radarr}/api/v3/system/status"
+        )
+        arr.succeed("podman stop arr-recreated")
+        assert arr.succeed("podman inspect --format '{{.State.ExitCode}}' arr-recreated").strip() == "0"
         arr.succeed(f"test -s {resume}")
   '';
 }

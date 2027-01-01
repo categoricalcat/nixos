@@ -278,11 +278,13 @@ let
     "filemood"
   ];
 
+  removedProwlarrApps = lib.filter (name: !builtins.hasAttr name appSpecs) specCatalog.order;
+
   arrTargets = (pkgs.formats.json { }).generate "arr-reconcile-targets.json" {
     prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
     prowlarrDomain = prowlarr.domain;
     flaresolverrUrl = "http://127.0.0.1:${toString flaresolverr.port}/";
-    inherit removedProwlarrIndexers;
+    inherit removedProwlarrApps removedProwlarrIndexers;
     prowlarrIndexers =
       localProwlarrIndexers ++ lib.optionals (!cfg.localIndexersOnly) remoteProwlarrIndexers;
     qbittorrent = {
@@ -396,7 +398,8 @@ in
           lib.nameValuePair "arr-${name}" {
             wantedBy = [ "timers.target" ];
             timerConfig = {
-              OnBootSec = "5min";
+              # OnBootSec has already elapsed during a switch, so a failing job would fail activation.
+              OnActiveSec = "5min";
               OnUnitInactiveSec = if name == "audit" then "12h" else "15min";
             };
           }

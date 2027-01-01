@@ -34,7 +34,6 @@
 | yifuwuqi | prowlarr | prowlarr.aset.love | 24696 |
 | yifuwuqi | qbittorrent | qbittorrent.aset.love | 24080 |
 | yifuwuqi | radarr | radarr.aset.love | 24878 |
-| yifuwuqi | readarr | readarr.aset.love | 24787 |
 | yifuwuqi | searxng | searxng.aset.love | 24888 |
 | yifuwuqi | sillytavern | sillytavern.aset.love | 24000 |
 | yifuwuqi | slskd | slskd.aset.love | 24530 |

@@ -82,18 +82,6 @@
         '')
       ];
     });
-
-    # libzen 0.4.42 made BitStream_Fast::BufferUnderRun a method; libmediainfo 26.10 still reads a field.
-    # Upstream MediaInfoLib 6bd4956; nixpkgs fix: https://github.com/NixOS/nixpkgs/pull/609535
-    # Drop once that lands in the channel; the doubled call `()()` then fails to compile.
-    libmediainfo = prev.libmediainfo.overrideAttrs (old: {
-      postPatch = (old.postPatch or "") + ''
-        substituteInPlace ../../../Source/MediaInfo/File__Analyze.cpp \
-          --replace-fail 'BS->BufferUnderRun' 'BS->BufferUnderRun()'
-        substituteInPlace ../../../Source/MediaInfo/Video/File_Ffv1.cpp \
-          --replace-fail 'BS->BufferUnderRun' 'BS->BufferUnderRun()'
-      '';
-    });
   })
 
   # nixos-unstable-small advances before hydra.nixos.org caches source-built

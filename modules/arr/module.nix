@@ -147,7 +147,7 @@ in
           default = "localhost";
           description = "Allowed WebUI reverse proxy name.";
         };
-        restrictDownloads = lib.mkEnableOption "mount only the complete and incomplete download directories after checking legacy paths";
+        restrictDownloads = lib.mkEnableOption "mount only the downloads directory after checking legacy paths";
         reserveBytes = lib.mkOption {
           type = lib.types.ints.unsigned;
           default = 0;

@@ -11,8 +11,10 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
+  statfsSync,
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
@@ -33,6 +35,8 @@ import {
 
 const execFileAsync = promisify(execFile);
 const auditScript = path.join(import.meta.dirname, "media-audit.ts");
+
+const pressureScript = path.join(import.meta.dirname, "media-io.ts");
 const rmScript = path.join(import.meta.dirname, "media-rm.ts");
 
 interface RecordedCall {
@@ -1092,7 +1096,10 @@ test("media-audit --catalog tracks two-poll latency, subtitle counts, and fails 
   ];
 
   const jellyfin = await startStubServer((request, _body, response) => {
-    assert.equal(request.headers["x-emby-token"], "jf-secret");
+    assert.equal(
+      request.headers.authorization,
+      'MediaBrowser Client="arr-catalog", Device="nixos", DeviceId="arr-catalog", Version="1.0.0", Token="jf-secret"',
+    );
 
     if (mode.jellyfin === "http500") {
       response.writeHead(500);
@@ -1301,4 +1308,263 @@ test("media-audit --catalog tracks two-poll latency, subtitle counts, and fails 
 
   assert.notEqual(failMismatch.code, 0);
   assert.match(failMismatch.stderr, /catalog changed/);
+});
+
+test("arr-pressure enforces hysteresis, preserves manual pauses, and fails closed", async (testContext) => {
+  const { createServer } = await import("node:http");
+  const { tmpdir } = await import("node:os");
+  const root = mkdtempSync(path.join(tmpdir(), "arr-pressure-cli-"));
+
+  testContext.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+
+  const stateDirectory = path.join(root, "state");
+
+  mkdirSync(stateDirectory, { recursive: true });
+
+  const torrents = [
+    {
+      content_path: "/downloads/active-down",
+      hash: "aaaa1111",
+      name: "ActiveDown",
+      state: "downloading",
+    },
+    {
+      content_path: "/downloads/stalled-down",
+      hash: "bbbb2222",
+      name: "StalledDown",
+      state: "stalledDL",
+    },
+    {
+      content_path: "/downloads/manual-paused",
+      hash: "cccc3333",
+      name: "ManualPaused",
+      state: "stoppedDL",
+    },
+    {
+      content_path: "/downloads/seeding",
+      hash: "dddd4444",
+      name: "Seeding",
+      state: "uploading",
+    },
+    {
+      content_path: "",
+      hash: "eeee5555",
+      name: "MetadataPending",
+      state: "metaDL",
+      total_size: -1,
+    },
+  ];
+
+  const stateOf = (hash: string): string | undefined =>
+    torrents.find((entry) => entry.hash === hash)?.state;
+
+  const postActions = new Map<string, "start" | "stop">([
+    ["/api/v2/torrents/start", "start"],
+    ["/api/v2/torrents/stop", "stop"],
+  ]);
+
+  const calls: { action: string; hashes: string }[] = [];
+  const takeCalls = (): { action: string; hashes: string }[] => calls.splice(0);
+  let isFailPost = false;
+
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on("end", () => {
+      const url = request.url ?? "";
+
+      if (url === "/api/v2/torrents/info" && request.method === "GET") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(torrents));
+
+        return;
+      }
+
+      const action = postActions.get(url);
+
+      if (action && request.method === "POST") {
+        if (isFailPost) {
+          response.writeHead(500);
+          response.end("boom");
+
+          return;
+        }
+
+        const body = Buffer.concat(chunks).toString("utf8");
+        const hashes = new URLSearchParams(body).get("hashes") ?? "";
+        const entry = torrents.find((item) => item.hash === hashes);
+
+        calls.push({ action, hashes });
+
+        if (entry) {
+          entry.state = action === "stop" ? "stoppedDL" : "downloading";
+        }
+
+        response.writeHead(200);
+        response.end("Ok.");
+
+        return;
+      }
+
+      response.writeHead(404);
+      response.end();
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  testContext.after(async () => {
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+    });
+  });
+
+  const address = server.address();
+
+  assert.ok(address && typeof address === "object");
+
+  const baseUrl = `http://127.0.0.1:${String(address.port)}`;
+  const { bavail, bsize } = statfsSync(root);
+  const available = bavail * bsize;
+  const highReserve = String(available + 1_000_000);
+  const midReserve = String(Math.floor(available * 0.85));
+  const lowReserve = String(Math.floor(available * 0.5));
+  const environment = { STATE_DIRECTORY: stateDirectory };
+
+  const missingArguments = await runCli(
+    pressureScript,
+    [root, baseUrl],
+    environment,
+  );
+
+  assert.equal(missingArguments.code, 2);
+
+  const missingState = await runCli(
+    pressureScript,
+    [root, baseUrl, highReserve],
+    { STATE_DIRECTORY: "" },
+  );
+
+  assert.equal(missingState.code, 2);
+
+  const badLimit = await runCli(
+    pressureScript,
+    [root, baseUrl, "not-a-number"],
+    environment,
+  );
+
+  assert.equal(badLimit.code, 2);
+
+  const pausedFile = path.join(stateDirectory, "paused.json");
+
+  const readPaused = (): string[] =>
+    (JSON.parse(readFileSync(pausedFile, "utf8")) as string[]).toSorted(
+      (a, b) => a.localeCompare(b),
+    );
+
+  isFailPost = true;
+
+  const failedStop = await runCli(
+    pressureScript,
+    [root, baseUrl, highReserve],
+    environment,
+  );
+
+  assert.notEqual(failedStop.code, 0);
+  assert.equal(existsSync(pausedFile), false);
+
+  isFailPost = false;
+
+  const stopRun = await runCli(
+    pressureScript,
+    [root, baseUrl, highReserve],
+    environment,
+  );
+
+  const stopCalls = takeCalls();
+
+  assert.equal(stopRun.code, 0, stopRun.stderr);
+  assert.deepEqual(
+    stopCalls
+      .filter((call) => call.action === "stop")
+      .map((call) => call.hashes)
+      .toSorted((a, b) => a.localeCompare(b)),
+    ["aaaa1111", "bbbb2222", "eeee5555"],
+  );
+  assert.equal(
+    stopCalls.some((call) => call.action === "start"),
+    false,
+  );
+  assert.deepEqual(readPaused(), ["aaaa1111", "bbbb2222", "eeee5555"]);
+  assert.equal(stateOf("cccc3333"), "stoppedDL");
+  assert.equal(stateOf("dddd4444"), "uploading");
+
+  const holdRun = await runCli(
+    pressureScript,
+    [root, baseUrl, midReserve],
+    environment,
+  );
+
+  assert.equal(holdRun.code, 0, holdRun.stderr);
+  assert.deepEqual(takeCalls(), []);
+  assert.deepEqual(readPaused(), ["aaaa1111", "bbbb2222", "eeee5555"]);
+
+  isFailPost = true;
+
+  const failedResume = await runCli(
+    pressureScript,
+    [root, baseUrl, lowReserve],
+    environment,
+  );
+
+  assert.notEqual(failedResume.code, 0);
+  assert.deepEqual(takeCalls(), []);
+  assert.deepEqual(readPaused(), ["aaaa1111", "bbbb2222", "eeee5555"]);
+  assert.equal(stateOf("aaaa1111"), "stoppedDL");
+  assert.equal(stateOf("bbbb2222"), "stoppedDL");
+
+  isFailPost = false;
+
+  const resumeRun = await runCli(
+    pressureScript,
+    [root, baseUrl, lowReserve],
+    environment,
+  );
+
+  assert.equal(resumeRun.code, 0, resumeRun.stderr);
+  assert.deepEqual(
+    takeCalls()
+      .map((call) => `${call.action}:${call.hashes}`)
+      .toSorted((a, b) => a.localeCompare(b)),
+    ["start:aaaa1111", "start:bbbb2222", "start:eeee5555"],
+  );
+  assert.deepEqual(readPaused(), []);
+  assert.equal(stateOf("cccc3333"), "stoppedDL");
+
+  // An empty path on a torrent that has metadata is still malformed.
+  torrents.push({
+    content_path: "",
+    hash: "ffff6666",
+    name: "Malformed",
+    state: "uploading",
+    total_size: 1024,
+  });
+
+  const malformed = await runCli(
+    pressureScript,
+    [root, baseUrl, highReserve],
+    environment,
+  );
+
+  assert.notEqual(malformed.code, 0);
+  assert.match(malformed.stderr, /incomplete torrent inventory/);
+  assert.deepEqual(takeCalls(), []);
 });

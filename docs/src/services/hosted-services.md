@@ -29,7 +29,7 @@ ______________________________________________________________________
 - **Layout Architecture**: Balanced mixed grid (`Media` 3-col row, `Infrastructure` 4-col row, `Arr Stack` 3-col row, and `Monitoring` / `Network` as 2 side-by-side columns):
   1. **Media**: Jellyfin, Jellyseerr, Pinepods (`pinepods.aset.love`, podcast catcher).
   1. **Infrastructure**: Cockpit (with File browser), Forgejo, Opencode Agent, DeepSeek Harness, SillyTavern, Docs, WebDAV, Authelia.
-  1. **Arr Stack**: Sonarr, Radarr, Lidarr, Readarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`), Digarr (`digarr.aset.love`).
+  1. **Arr Stack**: Sonarr, Radarr, Lidarr, Bazarr, Prowlarr, Torrent Indexer, qBittorrent, Soulseek (`slskd`), Digarr (`digarr.aset.love`).
   1. **Monitoring**: Grafana (`grafana.aset.love`), GoAccess (`goaccess.aset.love`).
   1. **Network**: AdGuard Home, SearXNG.
 - **Widgets**: Real-time CPU, RAM, root filesystem disk, and uptime monitors, an integrated SearXNG search bar, and a live clock.

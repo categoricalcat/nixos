@@ -118,12 +118,14 @@ const parseTorrent = (entry: unknown, seen: Set<string>): TorrentInfo => {
   const hash = entry["hash"];
   const name = entry["name"];
   const contentPath = entry["content_path"];
+  // A magnet without metadata has no files yet; "" normalizes to ".", which matches no absolute path.
+  const isMetadataPending = contentPath === "" && entry["total_size"] === -1;
 
   if (
     typeof hash !== "string" ||
     typeof name !== "string" ||
     typeof contentPath !== "string" ||
-    !contentPath.startsWith("/") ||
+    !(isMetadataPending || contentPath.startsWith("/")) ||
     contentPath.split("/").includes("..") ||
     !/^[0-9a-f]{6,64}$/i.test(hash) ||
     seen.has(hash)

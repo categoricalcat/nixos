@@ -395,7 +395,7 @@ dashLib.mkDashboard {
       })
       (dashLib.mkTimeseries {
         title = "Subtitle coverage by language";
-        expr = "100 * arr_subtitle_items{host=\"${host}\",kind=~\"english|portuguese\"} / ignoring(kind) group_left (arr_subtitle_items{host=\"${host}\",kind=\"eligible\"} > 0)";
+        expr = "100 * arr_subtitle_items{host=\"${host}\",kind=~\"english|portuguese\"} / ignoring(kind) group_left() (arr_subtitle_items{host=\"${host}\",kind=\"eligible\"} > 0)";
         legendFormat = "{{kind}}";
         unit = "percent";
         gridPos = dashLib.mkGridPos 8 92 8 8;

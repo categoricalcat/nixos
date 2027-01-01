@@ -187,8 +187,15 @@ in
           };
           torrentIndexer.port = addresses.services.torrent-indexer.port;
           seerr.port = addresses.services.jellyseerr.port;
-          jellyfin.port = addresses.services.jellyfin.port;
-          qbittorrent = { inherit (addresses.services.qbittorrent) port domain; };
+          jellyfin = {
+            inherit (addresses.services.jellyfin) port;
+            metricsCredential = config.sops.secrets.${config.yi.services.jellyfin.apiKeySecret}.path;
+          };
+          qbittorrent = {
+            inherit (addresses.services.qbittorrent) port domain;
+            reserveBytes = 50 * 1024 * 1024 * 1024;
+            restrictDownloads = true;
+          };
           flaresolverr = {
             inherit (addresses.services.flaresolverr) port internalPort;
           };

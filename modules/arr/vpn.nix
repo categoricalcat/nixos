@@ -300,18 +300,15 @@ lib.mkIf cfg.enable {
         # (preStart) for libtorrent teardown; podman's 10s default SIGKILLs it.
         "--stop-timeout=30"
       ];
-      volumes = [
-        "${containerVolumesDir}/qbittorrent:/config"
-      ]
-      ++ (
-        if qbittorrent.restrictDownloads then
-          map (sub: "${mediaDir}/downloads/${sub}:${mediaDir}/downloads/${sub}") [
-            "complete"
-            "incomplete"
-          ]
-        else
-          [ "${mediaDir}:${mediaDir}" ]
-      );
+      volumes =
+        let
+          # One mount: rename(2) fails across mount points, turning completion moves into copies.
+          data = if qbittorrent.restrictDownloads then "${mediaDir}/downloads" else mediaDir;
+        in
+        [
+          "${containerVolumesDir}/qbittorrent:/config"
+          "${data}:${data}"
+        ];
     };
 
     flaresolverr = {
@@ -446,7 +443,8 @@ lib.mkIf cfg.enable {
       arr-pressure = lib.mkIf (qbittorrent.reserveBytes > 0) {
         wantedBy = [ "timers.target" ];
         timerConfig = {
-          OnBootSec = "3min";
+          # See the metric timers in reconcile.nix: never run during activation.
+          OnActiveSec = "3min";
           OnUnitInactiveSec = "1min";
         };
       };

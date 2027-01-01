@@ -10,7 +10,7 @@
 let
   network = import ./addresses/network.nix;
   # The registry drives both the backend and the edge proxy.
-  readarrEnabled = true;
+  readarrEnabled = false;
   registry = import ./addresses/hosts.nix {
     inherit (network) baseDomain dnsProviders;
   };

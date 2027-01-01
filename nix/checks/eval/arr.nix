@@ -109,8 +109,10 @@ let
           )
           "qBittorrent needs its local image, service identity, profile, shutdown grace and Gluetun listener"
       ++ lib.optional (
-        arr.qbittorrent.restrictDownloads && lib.elem "${mediaDir}:${mediaDir}" qbt.volumes
-      ) "qBittorrent must not mount the library in restricted mode"
+        arr.qbittorrent.restrictDownloads
+        &&
+          lib.filter (lib.hasPrefix mediaDir) qbt.volumes != [ "${mediaDir}/downloads:${mediaDir}/downloads" ]
+      ) "restricted qBittorrent must mount only downloads, as one mount so completion can rename"
       ++ lib.optional (
         !(lib.elem "podman-gluetun.service" c.systemd.services.podman-qbittorrent.bindsTo)
         || !(lib.elem "podman-gluetun.service" c.systemd.services.podman-qbittorrent.partOf)

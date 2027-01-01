@@ -1343,3 +1343,159 @@ test("verifySync tracks delayed completion, failure, timeout, stale downstream, 
     /stale downstream: sonarr/,
   );
 });
+
+test("reconcileAll waits for Lidarr cold-boot metadata profile seeding and isolates timeouts", async () => {
+  const base = makeConvergedLidarr();
+  const seeded = lidarrStore().metadataprofile;
+  const responses: unknown[] = [[], [{ id: 1, name: "None" }], seeded];
+  let profileCalls = 0;
+
+  const coldBootLidarr: Client = {
+    async req(method, requestPath, payload) {
+      const clean = requestPath.split("?", 1)[0] ?? requestPath;
+
+      if (clean === "metadataprofile" && method === "GET") {
+        const index = Math.min(profileCalls, responses.length - 1);
+
+        profileCalls += 1;
+        return responses[index];
+      }
+
+      return await base.req(method, requestPath, payload);
+    },
+  };
+
+  const converged = await captureLogs(() =>
+    reconcileAll({
+      appEntries: [
+        {
+          client: coldBootLidarr,
+          config: testTargets.apps["lidarr"]!,
+          name: "lidarr",
+        },
+      ],
+      isPreview: false,
+      keys,
+      prowlarr: makeHealthyProwlarr(),
+      prowlarrKey: keys["prowlarr"]!,
+      readyAuthGraceSec: 0,
+      readyPollIntervalMs: 5,
+      readyTimeoutSec: 1,
+      targets: testTargets,
+    }),
+  );
+
+  assert.equal(converged.result.failed.size, 0);
+  assert.ok(profileCalls >= 3);
+
+  const neverSeeded: Client = {
+    async req(method, requestPath, payload) {
+      const clean = requestPath.split("?", 1)[0] ?? requestPath;
+
+      return clean === "metadataprofile" && method === "GET"
+        ? [{ id: 1, name: "None" }]
+        : await base.req(method, requestPath, payload);
+    },
+  };
+
+  const timedOut = await captureLogs(() =>
+    reconcileAll({
+      appEntries: [
+        {
+          client: neverSeeded,
+          config: testTargets.apps["lidarr"]!,
+          name: "lidarr",
+        },
+      ],
+      isPreview: false,
+      keys,
+      prowlarr: makeHealthyProwlarr(),
+      prowlarrKey: keys["prowlarr"]!,
+      readyAuthGraceSec: 0,
+      readyPollIntervalMs: 5,
+      readyTimeoutSec: 0.03,
+      targets: testTargets,
+    }),
+  );
+
+  assert.deepEqual([...timedOut.result.failed], ["lidarr"]);
+});
+
+test("removedProwlarrApps prunes only canonical managed registrations and rejects overlap", async () => {
+  assert.throws(
+    () =>
+      parseTargets({
+        ...testTargets,
+        removedProwlarrApps: ["Radarr"],
+      }),
+    /also declared in apps/,
+  );
+
+  const remainingApps = Object.fromEntries(
+    Object.entries(testTargets.apps).filter(([name]) => name !== "readarr"),
+  );
+
+  const targets = {
+    ...testTargets,
+    apps: remainingApps,
+    removedProwlarrApps: ["readarr"],
+  };
+
+  const data = prowlarrStore();
+  data.applications.push(
+    {
+      fields: [
+        { name: "prowlarrUrl", value: testTargets.prowlarrUrl },
+        { name: "baseUrl", value: "http://127.0.0.1:24787" },
+        { name: "apiKey", privacy: "apiKey", value: "********" },
+      ],
+      id: 41,
+      implementation: "Readarr",
+      name: "Readarr",
+      syncLevel: "fullSync",
+    },
+    {
+      fields: [
+        { name: "prowlarrUrl", value: testTargets.prowlarrUrl },
+        { name: "baseUrl", value: "http://127.0.0.1:24787" },
+        { name: "apiKey", privacy: "apiKey", value: "********" },
+      ],
+      id: 42,
+      implementation: "Readarr",
+      name: "Readarr (custom)",
+      syncLevel: "fullSync",
+    },
+    {
+      fields: [
+        { name: "prowlarrUrl", value: "https://other.example" },
+        { name: "baseUrl", value: "http://127.0.0.1:24787" },
+        { name: "apiKey", privacy: "apiKey", value: "********" },
+      ],
+      id: 43,
+      implementation: "Readarr",
+      name: "Readarr",
+      syncLevel: "fullSync",
+    },
+  );
+
+  const client = new FakeClient(data);
+  await captureLogs(() => reconcileProwlarr(client, targets, keys));
+
+  const deleted = client.writes.filter(
+    (write) =>
+      write.method === "DELETE" && write.path.startsWith("applications/"),
+  );
+
+  assert.deepEqual(
+    deleted.map((write) => write.path),
+    ["applications/41"],
+  );
+
+  const remainingIds = new Set(
+    (client.store.get("applications") ?? []).map((app) => app["id"]),
+  );
+
+  assert.equal(remainingIds.has(41), false);
+  assert.equal(remainingIds.has(42), true);
+  assert.equal(remainingIds.has(43), true);
+});

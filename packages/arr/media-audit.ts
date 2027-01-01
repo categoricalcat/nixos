@@ -7,6 +7,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { runCli } from "../ts-lib/cli.ts";
 import { isRecord } from "../ts-lib/guards.ts";
+import { mediaBrowserAuthHeader } from "../ts-lib/http.ts";
 import { classifyMediaGraph, type MediaAuditReport } from "./media-graph.ts";
 import {
   collectSnapshot,
@@ -239,7 +240,13 @@ const catalog = async (configPath: string, port: string) => {
     "http://127.0.0.1:" +
       port +
       "/Items?recursive=true&includeItemTypes=Movie,Episode,Series&fields=MediaStreams,ProviderIds",
-    { "X-Emby-Token": readFileSync(credential + "/jellyfin", "utf8").trim() },
+    {
+      Authorization: mediaBrowserAuthHeader(
+        "arr-catalog",
+        "arr-catalog",
+        readFileSync(credential + "/jellyfin", "utf8").trim(),
+      ),
+    },
     true,
   );
 

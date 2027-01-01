@@ -86,6 +86,7 @@ const Config = Schema.Struct({
     urlBase: Schema.String,
     useSsl: Schema.Boolean,
   }),
+  removedProwlarrApps: Schema.optionalKey(names),
   removedProwlarrIndexers: Schema.optionalKey(names),
 });
 
@@ -252,6 +253,16 @@ export const parseTargets = (value: unknown) => {
       parseAppTarget(name, entry),
     ]),
   );
+
+  const removedApps = config.removedProwlarrApps ?? [];
+
+  for (const removed of removedApps) {
+    if (Object.hasOwn(apps, removed.toLowerCase())) {
+      throw new Error(
+        `invalid reconcile targets: removedProwlarrApps entry '${removed}' is also declared in apps`,
+      );
+    }
+  }
 
   return { ...config, apps };
 };

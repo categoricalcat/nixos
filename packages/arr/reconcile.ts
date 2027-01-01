@@ -14,6 +14,7 @@ import type { AppTargets, Targets } from "./targets.ts";
 
 import { loadCredentials, mustKey } from "../ts-lib/credentials.ts";
 import { asRecords, isRecord } from "../ts-lib/guards.ts";
+import { pollUntil } from "../ts-lib/http.ts";
 import { errorMessage, fromAsync, Result } from "../ts-lib/outcome.ts";
 import { reconcileApp } from "./app.ts";
 import { ENABLE_FLAGS, getField, prowlarrHosts } from "./fields.ts";
@@ -161,6 +162,7 @@ export interface ReconcileOptions {
   prowlarr: Client;
   prowlarrKey: string;
   readyAuthGraceSec?: number;
+  readyPollIntervalMs?: number;
   readyTimeoutSec?: number;
   syncPath?: string;
   targets: Targets;
@@ -173,6 +175,36 @@ export interface ReconcileSummary {
   total: number;
 }
 
+// Lidarr's Kestrel endpoint answers system/status before FluentMigrator and
+// ApplicationStartedEvent finish seeding built-in metadata profiles on cold boot.
+const waitMetadataTemplates = async (
+  name: string,
+  client: Client,
+  deadlineSec: number,
+  intervalMs: number,
+): Promise<void> => {
+  await pollUntil<undefined>(
+    async () => {
+      const outcome = await fromAsync(() =>
+        client.req("GET", "metadataprofile"),
+      );
+
+      if (Result.isFailure(outcome)) {
+        return { done: false, reason: errorMessage(outcome.failure) };
+      }
+
+      const hasTemplate = asRecords(outcome.success).some(
+        (entry) => String(entry["name"] ?? "").toLowerCase() !== "none",
+      );
+
+      return hasTemplate
+        ? { done: true, value: undefined }
+        : { done: false, reason: "no template metadataprofile seeded yet" };
+    },
+    { deadlineSec, intervalMs, label: `${name} metadataprofile` },
+  );
+};
+
 export const reconcileAll = async (
   options: ReconcileOptions,
 ): Promise<ReconcileSummary> => {
@@ -183,6 +215,7 @@ export const reconcileAll = async (
     prowlarr,
     prowlarrKey,
     readyAuthGraceSec = 30,
+    readyPollIntervalMs = 500,
     readyTimeoutSec = isPreview ? 10 : 180,
     syncPath,
     targets,
@@ -207,17 +240,37 @@ export const reconcileAll = async (
     return undefined;
   };
 
-  const ready = (name: string, client: Client) => {
+  const ready = (
+    name: string,
+    client: Client,
+    requiresMetadataTemplate = false,
+  ) => {
     client.preview = isPreview;
     return attempt(name, async () => {
       await waitReady({ [name]: client }, readyTimeoutSec, readyAuthGraceSec);
+
+      if (requiresMetadataTemplate) {
+        await waitMetadataTemplates(
+          name,
+          client,
+          readyTimeoutSec,
+          readyPollIntervalMs,
+        );
+      }
+
       return true;
     });
   };
 
   const pending = appEntries.map(async (entry) => ({
     entry,
-    ok: await ready(entry.name, entry.client),
+    ok: await ready(
+      entry.name,
+      entry.client,
+      entry.config.metadataProfiles?.some(
+        (target) => "primaryAlbumTypes" in target,
+      ) === true,
+    ),
   }));
 
   const pReady = await ready("prowlarr", prowlarr);

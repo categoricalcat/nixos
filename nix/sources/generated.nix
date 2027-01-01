@@ -62,8 +62,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "ghcr.io/firecrawl/firecrawl";
-      imageDigest = "sha256:689382f0d0b218e398928647e190baf29b86b227ed42ff2023ee08cfa5b13fc4";
-      sha256 = "sha256-BTq7WqQvsOG7Bb/+vj8D6F2WWhaqHHn3gUnfSCkJUqk=";
+      imageDigest = "sha256:199a553e875e8f351030bc1f677c7253dc4be0d0c6970b56c1722f1322d046da";
+      sha256 = "sha256-SJJDskXmqFaUjYQ3y+ZTcjpeSiDNEPQLJO1vKPTVVBU=";
       finalImageTag = "latest";
       arch = "amd64";
     };

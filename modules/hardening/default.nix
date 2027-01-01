@@ -176,7 +176,6 @@ in
         confine = true;
       };
       lidarr = servarrMinus;
-      readarr = servarrMinus;
       prowlarr = servarrMinus;
       arr-reconcile = nodeMinus;
       bitmagnet-prune = {
@@ -221,7 +220,13 @@ in
       dns-recovery = dnsRecoverySpec;
       cockpit.exempt = "upstream ships its own set; PAM logins need setuid paths (modules/services/observe/cockpit.nix)";
       podman.exempt = "rootful container runtime needs capabilities, namespaces and real /dev (modules/virtualisation/podman.nix)";
-    };
+    }
+    // (
+      if (import ../addresses.nix).hosts.yifuwuqi.services ? readarr then
+        { readarr = servarrMinus; }
+      else
+        { }
+    );
 
     yirukou = {
       dns-recovery = dnsRecoverySpec;

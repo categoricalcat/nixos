@@ -158,13 +158,51 @@ const pruneRemovedIndexers = async (
   return { changes, remaining };
 };
 
+const pruneRemovedApps = async (
+  prowlarr: Client,
+  existing: Record<string, unknown>[],
+  removedApps: readonly string[],
+  prowlarrUrl: string,
+): Promise<number> => {
+  if (removedApps.length === 0) return 0;
+  const targetUrl = normalizedBaseUrl(prowlarrUrl);
+  let changes = 0;
+
+  for (const name of removedApps) {
+    const lower = name.toLowerCase();
+
+    const matches = existing.filter(
+      (app) =>
+        implementationOf(app) === lower &&
+        app["name"] === capitalize(lower) &&
+        normalizedBaseUrl(getField(app, "prowlarrUrl")) === targetUrl,
+    );
+
+    for (const app of matches) {
+      console.log(
+        `arr-reconcile: pruning removed Prowlarr app id=${String(app["id"])} name=${String(app["name"] ?? "")}`,
+      );
+      await prowlarr.req("DELETE", `applications/${String(app["id"])}`);
+      changes += 1;
+    }
+  }
+
+  return changes;
+};
+
 const reconcileProwlarrApps = async (
   prowlarr: Client,
   targets: Targets,
   keys: Record<string, string>,
 ): Promise<number> => {
-  let changes = 0;
   const existingApps = asRecords(await prowlarr.req("GET", "applications"));
+
+  let changes = await pruneRemovedApps(
+    prowlarr,
+    existingApps,
+    targets.removedProwlarrApps ?? [],
+    targets.prowlarrUrl,
+  );
 
   for (const [name, config] of Object.entries(targets.apps)) {
     // Only the canonical registration at the declared endpoint belongs to us.
