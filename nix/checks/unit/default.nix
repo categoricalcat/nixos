@@ -408,6 +408,43 @@ in
         else
           throw "arr-config-syntax: missing ptbr-dubbed-dual-audio.json in recyclarr.preStart";
       pyCheck = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
+      yifuwuqiNoReadarrCfg =
+        (self.nixosConfigurations.yifuwuqi.extendModules {
+          modules = [
+            {
+              # Override the host priority-100 readarr.enable definition in an isolated check.
+              yi.services.arr.services.readarr.enable = lib.mkForce false;
+            }
+          ];
+        }).config;
+      diskUsageTestCfg =
+        (self.nixosConfigurations.yifuwuqi.extendModules {
+          modules = [
+            {
+              # Override host /persist disk-usage paths so the unit script can run in the sandbox.
+              services.disk-usage.paths = lib.mkForce {
+                "/tmp/du-test/data" = "data";
+                "/tmp/du-test/system" = "system";
+                "/tmp/du-test/missing" = "data";
+              };
+            }
+          ];
+        }).config;
+      diskUsageScript = pkgs.writeShellApplication {
+        name = "disk-usage-under-test";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = diskUsageTestCfg.systemd.services.disk-usage.script;
+      };
+      bitmagnetTestCfg =
+        (self.nixosConfigurations.yifuwuqi.extendModules {
+          modules = [
+            {
+              # Override host containerVolumesDir so bitmagnet-prune stat target lives in sandbox /tmp.
+              yi.services.arr.containerVolumesDir = lib.mkForce "/tmp/bm-test";
+            }
+          ];
+        }).config;
+      noReadarrTargets = builtins.head yifuwuqiNoReadarrCfg.systemd.services.arr-reconcile.restartTriggers;
     in
     {
       checks = {
@@ -560,6 +597,277 @@ in
               assert rewritten["trash_id"] == "sample-id"
               assert rewritten["items"] == [{"name": "Bluray-2160p", "allowed": True}]
               PY
+              touch "$out"
+            '';
+
+        arr-readarr-disabled =
+          assert !yifuwuqiNoReadarrCfg.services.readarr.enable;
+          assert !(yifuwuqiNoReadarrCfg.sops.secrets ? "arr/readarr_api_key");
+          assert lib.any (l: l.name == "Books") yifuwuqiNoReadarrCfg.yi.services.jellyfin.libraries;
+          pkgs.runCommand "check-arr-readarr-disabled" { } ''
+            ${lib.getExe pyCheck} - \
+              ${noReadarrTargets} \
+              ${yifuwuqiNoReadarrCfg.yi.services.arr.cliPackage}/bin/media-audit <<'PY'
+            import json, pathlib, re, sys
+
+            targets = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+            assert sorted(targets["apps"]) == ["lidarr", "radarr", "sonarr"], targets["apps"]
+
+            wrapper = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+            matched = re.search(r"/nix/store/[^'\"\s]+-arr-media-cli-config\.json", wrapper)
+            assert matched is not None, wrapper
+            cli_cfg = json.loads(pathlib.Path(matched.group(0)).read_text(encoding="utf-8"))
+            assert sorted(cli_cfg["apps"]) == ["lidarr", "radarr", "sonarr"], cli_cfg["apps"]
+            books = next((l for l in cli_cfg["libraries"] if l["name"] == "books"), None)
+            assert books is not None and "app" not in books, books
+            PY
+            touch "$out"
+          '';
+
+        arr-disk-usage = pkgs.runCommand "check-arr-disk-usage" { } ''
+          trap 'chmod -R u+rwx /tmp/du-test 2>/dev/null || true' EXIT
+          mkdir -p /tmp/du-test/data /tmp/du-test/system
+          textdir=$(mktemp -d)
+          ${lib.getExe pyCheck} -c '
+          import pathlib
+          pathlib.Path("/tmp/du-test/data/shared.bin").write_bytes(b"A" * 1048576)
+          '
+          ln /tmp/du-test/data/shared.bin /tmp/du-test/system/shared.bin
+          truncate -s 10485760 /tmp/du-test/data/sparse.bin
+
+          # 1. Missing configured directory sets node_disk_scan_success 0 while keeping valid metrics.
+          ${lib.getExe diskUsageScript} "$textdir"
+          grep -q '^node_disk_scan_success 0$' "$textdir/disk-usage.prom"
+          grep -q 'node_disk_path_bytes{path="/tmp/du-test/data",kind="data"}' "$textdir/disk-usage.prom"
+          grep -q 'node_disk_path_bytes{path="/tmp/du-test/system",kind="system"}' "$textdir/disk-usage.prom"
+
+          # 2. All dirs present: sparse 10M counts physical blocks (<10M), cross-dir hardlink counts in both.
+          mkdir -p /tmp/du-test/missing
+          ${lib.getExe diskUsageScript} "$textdir"
+          grep -q '^node_disk_scan_success 1$' "$textdir/disk-usage.prom"
+          ${lib.getExe pyCheck} - "$textdir/disk-usage.prom" <<'PY'
+          import pathlib, re, sys
+          prom = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+          def metric(path, kind):
+              m = re.search(rf'node_disk_path_bytes\{{path="{path}",kind="{kind}"\}} (\d+)', prom)
+              assert m is not None, prom
+              return int(m.group(1))
+          data_bytes = metric("/tmp/du-test/data", "data")
+          sys_bytes = metric("/tmp/du-test/system", "system")
+          assert 1048576 <= data_bytes < 10485760, data_bytes
+          assert sys_bytes >= 1048576, sys_bytes
+          PY
+
+          # 3. Unreadable subdir causes du to exit 1 and fail scan closed.
+          mkdir -p /tmp/du-test/system/locked
+          chmod 000 /tmp/du-test/system/locked
+          ${lib.getExe diskUsageScript} "$textdir"
+          grep -q '^node_disk_scan_success 0$' "$textdir/disk-usage.prom"
+          chmod 755 /tmp/du-test/system/locked
+          touch "$out"
+        '';
+
+        arr-bitmagnet-prune =
+          pkgs.runCommand "check-arr-bitmagnet-prune"
+            {
+              nativeBuildInputs = [
+                pkgs.postgresql_18
+                pkgs.stdenv.cc
+              ];
+            }
+            ''
+              prune_bin=${bitmagnetTestCfg.systemd.services.bitmagnet-prune.serviceConfig.ExecStart}
+              work=$(mktemp -d)
+              sockdir="$work/sock"
+              pgdata="$work/pgdata"
+              state="$work/state"
+              mkdir -p /tmp/bm-test/bitmagnet/pgdata "$sockdir" "$state" "$pgdata"
+
+              cat >"$work/lowspace.c" <<'C'
+              #define _GNU_SOURCE
+              #include <dlfcn.h>
+              #include <string.h>
+              #include <sys/statfs.h>
+              #include <sys/statvfs.h>
+
+              static int matches(const char *path) {
+                return path != NULL && strstr(path, "/tmp/bm-test/bitmagnet/pgdata") != NULL;
+              }
+
+              int statfs(const char *path, struct statfs *buf) {
+                int (*real_fn)(const char *, struct statfs *) = dlsym(RTLD_NEXT, "statfs");
+                int rc = real_fn(path, buf);
+                if (rc == 0 && matches(path)) {
+                  buf->f_bavail = 1;
+                  buf->f_bfree = 1;
+                  buf->f_bsize = 4096;
+                }
+                return rc;
+              }
+
+              int statfs64(const char *path, struct statfs64 *buf) {
+                int (*real_fn)(const char *, struct statfs64 *) = dlsym(RTLD_NEXT, "statfs64");
+                int rc = real_fn(path, buf);
+                if (rc == 0 && matches(path)) {
+                  buf->f_bavail = 1;
+                  buf->f_bfree = 1;
+                  buf->f_bsize = 4096;
+                }
+                return rc;
+              }
+
+              int statvfs(const char *path, struct statvfs *buf) {
+                int (*real_fn)(const char *, struct statvfs *) = dlsym(RTLD_NEXT, "statvfs");
+                int rc = real_fn(path, buf);
+                if (rc == 0 && matches(path)) {
+                  buf->f_bavail = 1;
+                  buf->f_bfree = 1;
+                  buf->f_bsize = 4096;
+                  buf->f_frsize = 4096;
+                }
+                return rc;
+              }
+
+              int statvfs64(const char *path, struct statvfs64 *buf) {
+                int (*real_fn)(const char *, struct statvfs64 *) = dlsym(RTLD_NEXT, "statvfs64");
+                int rc = real_fn(path, buf);
+                if (rc == 0 && matches(path)) {
+                  buf->f_bavail = 1;
+                  buf->f_bfree = 1;
+                  buf->f_bsize = 4096;
+                  buf->f_frsize = 4096;
+                }
+                return rc;
+              }
+              C
+              cc -shared -fPIC -O2 "$work/lowspace.c" -o "$work/lowspace.so" -ldl
+
+              # 1. Missing socket exits non-zero.
+              if BITMAGNET_PG_SOCKET="$work/absent" STATE_DIRECTORY="$state" "$prune_bin" 2>"$work/err1"; then
+                echo "expected missing-socket failure" >&2
+                exit 1
+              fi
+              grep -q 'Database unavailable' "$work/err1"
+
+              # Start real ephemeral PostgreSQL 18 for SQL/lock/space/metric checks.
+              initdb -D "$pgdata" -U postgres --auth=trust >/dev/null
+              pg_ctl -D "$pgdata" -o "-k $sockdir -c listen_addresses=" -w start >/dev/null
+              trap 'pg_ctl -D "$pgdata" -m immediate stop >/dev/null 2>&1 || true' EXIT
+              createdb -h "$sockdir" -U postgres bitmagnet
+
+              psql -h "$sockdir" -U postgres -d bitmagnet -v ON_ERROR_STOP=1 <<'SQL'
+              CREATE TABLE queue_jobs (status text, created_at timestamptz);
+              CREATE TABLE torrents (info_hash text PRIMARY KEY, created_at timestamptz);
+              CREATE TABLE torrent_contents (info_hash text, content_type text);
+              INSERT INTO queue_jobs VALUES
+                ('processed', now() - interval '2 days'),
+                ('pending', now() - interval '2 days');
+              INSERT INTO torrents VALUES
+                ('t1', now() - interval '30 days'),
+                ('t2', now() - interval '29 days'),
+                ('t3', now() - interval '28 days'),
+                ('t4', now() - interval '27 days'),
+                ('orphan', now() - interval '20 days');
+              INSERT INTO torrent_contents VALUES
+                ('t1', 'video'),
+                ('t2', 'video'),
+                ('t3', 'video'),
+                ('t4', 'video');
+              SQL
+
+              # 2. Low free space aborts before any SQL deletion or state write.
+              if LD_PRELOAD="$work/lowspace.so" BITMAGNET_PG_SOCKET="$sockdir" STATE_DIRECTORY="$state" "$prune_bin" 2>"$work/err2"; then
+                echo "expected low-space failure" >&2
+                exit 1
+              fi
+              grep -q 'Insufficient free space for safe compaction' "$work/err2"
+              test "$(psql -h "$sockdir" -U postgres -d bitmagnet -tAc 'SELECT count(*) FROM torrents')" = "5"
+              test ! -e "$state/size"
+
+              # 3. Lock contention hits lock_timeout and exits non-zero cleanly.
+              psql -h "$sockdir" -U postgres -d bitmagnet -c "BEGIN; LOCK TABLE torrents IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(7);" >/dev/null &
+              locker_pid=$!
+              sleep 1
+              if BITMAGNET_PG_SOCKET="$sockdir" BITMAGNET_MAX_DB_BYTES=1 STATE_DIRECTORY="$state" "$prune_bin" 2>"$work/err3"; then
+                wait "$locker_pid" || true
+                echo "expected lock-timeout failure" >&2
+                exit 1
+              fi
+              wait "$locker_pid"
+
+              # 4. Persistent excess runs 3 eviction rounds without emptying torrents, records size, exits 1.
+              if BITMAGNET_PG_SOCKET="$sockdir" BITMAGNET_MAX_DB_BYTES=1 STATE_DIRECTORY="$state" "$prune_bin" 2>"$work/err4"; then
+                echo "expected persistent-excess exit 1" >&2
+                exit 1
+              fi
+              grep -q 'Maintenance target still exceeded' "$work/err4"
+              grep -qE '^arr_bitmagnet_database_bytes [0-9]+$' "$state/size"
+              remaining=$(psql -h "$sockdir" -U postgres -d bitmagnet -tAc 'SELECT count(*) FROM torrents')
+              test "$remaining" -ge 1
+
+              # 5. Healthy run below cap succeeds with exit 0 and updates metric.
+              BITMAGNET_PG_SOCKET="$sockdir" BITMAGNET_MAX_DB_BYTES=1000000000 STATE_DIRECTORY="$state" "$prune_bin"
+              grep -qE '^arr_bitmagnet_database_bytes [0-9]+$' "$state/size"
+              touch "$out"
+            '';
+
+        prometheus-workload-rules =
+          pkgs.runCommand "check-prometheus-workload-rules"
+            {
+              nativeBuildInputs = [ pkgs.prometheus.cli ];
+            }
+            ''
+              promtool check rules ${../../../modules/services/observe/monitoring/rules/workloads.yml}
+              work=$(mktemp -d)
+              cp ${../../../modules/services/observe/monitoring/rules/workloads.yml} "$work/workloads.yml"
+              cat >"$work/test.yml" <<'YAML'
+              rule_files:
+                - workloads.yml
+              evaluation_interval: 5m
+              tests:
+                - interval: 5m
+                  input_series:
+                    - series: 'node_disk_scan_success{host="yifuwuqi"}'
+                      values: '0x12'
+                    - series: 'node_disk_scan_timestamp_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_audit_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_drift_last_success_seconds{host="yifuwuqi"}'
+                      values: '0+300x12'
+                    - series: 'arr_drift_changes{host="yifuwuqi"}'
+                      values: '1x12'
+                    - series: 'node_systemd_unit_state{host="yifuwuqi",name="arr-reconcile.service",state="failed"}'
+                      values: '1x3'
+                  alert_rule_test:
+                    - eval_time: 10m
+                      alertname: ArrMaintenanceFailed
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            name: arr-reconcile.service
+                            severity: warning
+                            state: failed
+                          exp_annotations:
+                            summary: 'arr-reconcile.service failed on yifuwuqi'
+                    - eval_time: 35m
+                      alertname: ArrInventoryIncomplete
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            severity: warning
+                          exp_annotations:
+                            summary: 'Arr inventory or maintenance data is incomplete or stale'
+                    - eval_time: 50m
+                      alertname: ArrPersistentDrift
+                      exp_alerts:
+                        - exp_labels:
+                            host: yifuwuqi
+                            severity: warning
+                          exp_annotations:
+                            summary: 'Arr health or configuration needs review on yifuwuqi'
+              YAML
+              promtool test rules "$work/test.yml"
               touch "$out"
             '';
       };

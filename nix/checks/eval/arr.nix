@@ -30,6 +30,10 @@ let
     let
       c = self.nixosConfigurations.${host}.config;
       inherit (c.yi.services.arr) mediaDir;
+      arr = c.yi.services.arr.services;
+      qbt = c.virtualisation.oci-containers.containers.qbittorrent;
+      webPort = toString arr.qbittorrent.port;
+      qbtImage = arr.qbittorrent.imageStream;
       slskdTpl = c.sops.templates."slskd.yml" or null;
       soularrTpl = c.sops.templates."soularr.ini" or null;
       slskdContainer = c.virtualisation.oci-containers.containers.slskd or null;
@@ -41,6 +45,9 @@ let
       bitmagnetDbContainer = c.virtualisation.oci-containers.containers.bitmagnet-db or null;
       bazarrGeneral = c.services.bazarr.settings.general or { };
       slskdSvc = c.systemd.services."podman-slskd" or null;
+      arrAuditSvc = c.systemd.services.arr-audit or null;
+      arrPressureSvc = c.systemd.services.arr-pressure or null;
+      gluetunHost = arr.gluetun.network.ipv4.host;
       bitmagnetPruneSvc = c.systemd.services.bitmagnet-prune or null;
       bitmagnetPruneTimer = c.systemd.timers.bitmagnet-prune or null;
       recyclarrSvc = c.systemd.services.recyclarr or null;
@@ -82,6 +89,32 @@ let
     in
     contractIssues "arr-soulseek" host (
       lib.optional (slskdTpl == null) "missing sops.templates.\"slskd.yml\""
+      ++ lib.optional (
+        c.services.readarr.enable != arr.readarr.enable
+        || (c.sops.secrets ? "arr/readarr_api_key") != arr.readarr.enable
+      ) "Readarr and its credential must be gated together"
+      ++
+        lib.optional
+          (
+            qbt.image != "${qbtImage.imageName}:${qbtImage.imageTag}"
+            || qbt.pull != "never"
+            || qbt.user != "${toString arr.qbittorrent.uid}:${toString c.yi.services.arr.mediaGid}"
+            || !(lib.elem "${c.yi.services.arr.containerVolumesDir}/qbittorrent:/config" qbt.volumes)
+            || qbt.dependsOn != [ "gluetun" ]
+            || qbt.ports != [ ]
+            || qbt.networks != [ ]
+            || lib.filter (lib.hasPrefix "--network=") qbt.extraOptions != [ "--network=container:gluetun" ]
+            || !(lib.elem "--stop-timeout=30" qbt.extraOptions)
+            || !(lib.elem "127.0.0.1:${webPort}:${webPort}" gluetunPorts)
+          )
+          "qBittorrent needs its local image, service identity, profile, shutdown grace and Gluetun listener"
+      ++ lib.optional (
+        arr.qbittorrent.restrictDownloads && lib.elem "${mediaDir}:${mediaDir}" qbt.volumes
+      ) "qBittorrent must not mount the library in restricted mode"
+      ++ lib.optional (
+        !(lib.elem "podman-gluetun.service" c.systemd.services.podman-qbittorrent.bindsTo)
+        || !(lib.elem "podman-gluetun.service" c.systemd.services.podman-qbittorrent.partOf)
+      ) "qBittorrent must follow Gluetun lifecycle"
       ++ lib.optional (soularrTpl == null) "missing sops.templates.\"soularr.ini\""
       ++ lib.optional (
         slskdTpl != null && !(lib.elem "podman-slskd.service" (slskdTpl.restartUnits or [ ]))
@@ -241,6 +274,14 @@ let
             || !lib.elem "74aff4168620ed49dcc67e92b2c2a5b4" (recyclarrSonarr.custom_format_groups.skip or [ ])
           )
           "recyclarr sonarr All-in-One must be TRaSH guide-backed with until_score>=10000 and skip Language: Not Original"
+      ++ lib.optional (
+        arrAuditSvc != null
+        && !(lib.elem "${gluetunHost}/32" (lib.toList (arrAuditSvc.serviceConfig.IPAddressAllow or [ ])))
+      ) "arr-audit.service must allow gluetun IP for DNAT'd qBittorrent loopback queries"
+      ++ lib.optional (
+        arrPressureSvc != null
+        && !(lib.elem "${gluetunHost}/32" (lib.toList (arrPressureSvc.serviceConfig.IPAddressAllow or [ ])))
+      ) "arr-pressure.service must allow gluetun IP for DNAT'd qBittorrent loopback queries"
     );
   checkDigarrHost =
     host:

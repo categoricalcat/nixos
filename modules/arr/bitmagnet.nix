@@ -6,7 +6,7 @@
 # - Backed by an air-gapped (--network=none) PostgreSQL 18 sidecar over a
 #   private Unix socket (/run/bitmagnet-pg) so host Postgres and backups stay
 #   untouched and VPN rotations never interrupt Postgres.
-# - Daily bitmagnet-prune.timer caps database size to keep NVMe usage bounded.
+# - Daily bitmagnet-prune.timer checks database size to keep NVMe usage bounded.
 {
   config,
   lib,
@@ -122,19 +122,35 @@ let
 
   pruneScript = pkgs.writeShellApplication {
     name = "bitmagnet-prune";
-    runtimeInputs = [ pkgs.postgresql_18 ];
+    runtimeInputs = [
+      pkgs.postgresql_18
+      pkgs.coreutils
+    ];
     text = ''
       socket_dir="''${BITMAGNET_PG_SOCKET:-${socketDir}}"
+      pgdata_dir="''${BITMAGNET_PGDATA:-${containerVolumesDir}/bitmagnet/pgdata}"
       max_db_bytes="''${BITMAGNET_MAX_DB_BYTES:-${toString bitmagnet.maxDbBytes}}"
       export PGHOST="$socket_dir"
       export PGUSER=${lib.escapeShellArg dbUser}
       export PGDATABASE=${lib.escapeShellArg dbName}
       export PGPASSWORD=${lib.escapeShellArg dbPassword}
 
-      if [ ! -S "$socket_dir/.s.PGSQL.5432" ]; then
-        echo "bitmagnet-prune: socket $socket_dir/.s.PGSQL.5432 not ready; skipping"
-        exit 0
-      fi
+      export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c lock_timeout=5000 -c statement_timeout=300000"
+      for _ in {1..15}; do
+        if pg_isready -q -t 1; then break; fi
+        sleep 1
+      done
+      pg_isready -q -t 1 || { echo "Database unavailable" >&2; exit 1; }
+      measure() { psql -v ON_ERROR_STOP=1 -tAc "SELECT pg_database_size('${dbName}')"; }
+      check_space() {
+        local available
+        available=$(stat -f -c '%a %S' "$pgdata_dir")
+        if (( ''${available% *} * ''${available#* } < $1 + 1073741824 )); then
+          echo "Insufficient free space for safe compaction" >&2
+          exit 1
+        fi
+      }
+      check_space "$(measure)"
 
       psql -v ON_ERROR_STOP=1 <<'SQL'
         DO $$
@@ -165,11 +181,12 @@ let
       # outside the transaction and run VACUUM FULL between bounded 25% passes
       # to reclaim pages back to ext4 without ever emptying the torrents table.
       for _ in 1 2 3; do
-        db_size=$(psql -v ON_ERROR_STOP=1 -tAc "SELECT pg_database_size('${dbName}')")
+        db_size=$(measure)
         if [ "$db_size" -le "$max_db_bytes" ]; then
           break
         fi
 
+        check_space "$db_size"
         has_torrents=$(psql -v ON_ERROR_STOP=1 -tAc "SELECT to_regclass('public.torrents') IS NOT NULL")
         if [ "$has_torrents" != "t" ]; then
           break
@@ -203,6 +220,16 @@ let
 
         psql -v ON_ERROR_STOP=1 -c "VACUUM (FULL, ANALYZE);"
       done
+      final=$(measure)
+      echo "bitmagnet-prune: database bytes $final"
+      if [ -n "''${STATE_DIRECTORY:-}" ]; then
+        echo "arr_bitmagnet_database_bytes $final" > "$STATE_DIRECTORY/size.new"
+        mv "$STATE_DIRECTORY/size.new" "$STATE_DIRECTORY/size"
+      fi
+      if [ "$final" -gt "$max_db_bytes" ]; then
+        echo "Maintenance target still exceeded" >&2
+        exit 1
+      fi
     '';
   };
 in
@@ -310,7 +337,7 @@ lib.mkIf cfg.enable {
       };
 
       bitmagnet-prune = {
-        description = "Prune BitMagnet DHT database to enforce disk size ceiling";
+        description = "Prune BitMagnet DHT database to check disk usage against target";
         after = [ "podman-bitmagnet-db.service" ];
         wants = [ "podman-bitmagnet-db.service" ];
         serviceConfig = cfg.systemdHardening // {
@@ -319,6 +346,8 @@ lib.mkIf cfg.enable {
           Group = "bitmagnet";
           IPAddressDeny = "any";
           ReadWritePaths = [ socketDir ];
+          StateDirectory = "bitmagnet-prune";
+          TimeoutStartSec = "25min";
           ExecStart = lib.getExe pruneScript;
         };
       };

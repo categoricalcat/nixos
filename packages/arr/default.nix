@@ -23,6 +23,7 @@ mkTsPackage {
     arr-reconcile = "reconcile.ts";
     seerr-settings-overlay = "seerr-overlay.ts";
     media-audit = "media-audit.ts";
+    arr-pressure = "media-io.ts";
     media-rm = "media-rm.ts";
   };
 

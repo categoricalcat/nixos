@@ -11,6 +11,7 @@ import { stripTrailingSlashes } from "../ts-lib/strings.ts";
 import { ENABLE_FLAGS, patchRecord, stripMasked } from "./fields.ts";
 
 export interface Client {
+  preview?: boolean;
   req(
     method: string,
     path: string,
@@ -22,6 +23,8 @@ export interface Client {
 export class ServarrClient implements Client {
   apiKey: string;
   base: string;
+  preview = false;
+  private syntheticId = 0;
 
   constructor(baseUrl: string, apiVersion: string, apiKey: string) {
     this.apiKey = apiKey;
@@ -34,6 +37,12 @@ export class ServarrClient implements Client {
     payload?: unknown,
     timeoutSec = 10,
   ): Promise<unknown> {
+    if (method !== "GET" && this.preview) {
+      console.log("preview", method, path.split("?", 1)[0]);
+      this.syntheticId -= 1;
+      return { ...(isRecord(payload) && payload), id: this.syntheticId };
+    }
+
     const url = `${this.base}/${path.replace(/^\/+/, "")}`;
 
     return fetchJson(url, {

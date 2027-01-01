@@ -1,5 +1,5 @@
 // Prowlarr declarative reconciliation: FlareSolverr proxy + tag, downstream
-// *arr application registrations (with duplicate pruning and domain-leak
+// *arr application registrations (with instance preservation and domain-leak
 // warnings), and declared public/local/custom indexers (plus explicit pruning
 // of removed/broken definitions).
 
@@ -167,23 +167,24 @@ const reconcileProwlarrApps = async (
   const existingApps = asRecords(await prowlarr.req("GET", "applications"));
 
   for (const [name, config] of Object.entries(targets.apps)) {
-    const duplicates = existingApps.filter(
-      (app) => implementationOf(app) === name,
-    );
+    // Only the canonical registration at the declared endpoint belongs to us.
+    const isManaged = (app: Record<string, unknown>) =>
+      implementationOf(app) === name && app["name"] === capitalize(name);
 
-    for (const extra of duplicates.slice(1)) {
-      console.log(
-        `arr-reconcile: removing duplicate Prowlarr app id=${String(extra["id"])} name=${String(extra["name"] ?? "")} impl=${String(extra["implementation"] ?? "")}`,
-      );
-      await prowlarr.req("DELETE", `applications/${String(extra["id"])}`);
-      changes += 1;
+    const matches = existingApps.filter((app) => isManaged(app));
+
+    if (
+      matches.length > 1 ||
+      matches.some((app) => getField(app, "baseUrl") !== config.url)
+    ) {
+      throw new Error("ambiguous Prowlarr registration: " + name);
     }
 
     const apiKey = mustKey(keys, name);
     changes += await upsert(
       prowlarr,
       "applications",
-      (app) => implementationOf(app) === name,
+      isManaged,
       (item, isCreating) =>
         setFields(
           {

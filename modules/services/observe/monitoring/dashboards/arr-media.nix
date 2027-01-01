@@ -5,8 +5,10 @@ let
 
   units = suffix: names: lib.concatMapStringsSep "|" (name: "${name}[.]${suffix}") names;
 
-  nativeDaemons = lib.splitString " " "jellyfin radarr sonarr lidarr readarr bazarr prowlarr seerr digarr";
-  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile digarr-reconcile bitmagnet-prune qbittorrent-trackers recyclarr soularr restart-gluetun";
+  nativeDaemons =
+    lib.splitString " " "jellyfin radarr sonarr lidarr bazarr prowlarr seerr digarr"
+    ++ lib.optional ((import ../../../../addresses.nix).hosts.yifuwuqi.services ? readarr) "readarr";
+  nativeOneshots = lib.splitString " " "jellyfin-reconcile arr-reconcile arr-sync-check arr-audit arr-drift digarr-reconcile bitmagnet-prune qbittorrent-trackers recyclarr soularr restart-gluetun";
   containerNames = lib.splitString " " "gluetun qbittorrent slskd flaresolverr torrent-indexer torrent-indexer-valkey bitmagnet bitmagnet-db pinepods pinepods-db pinepods-valkey";
   containerServices = map (name: "podman-${name}") containerNames;
   allServices = nativeDaemons ++ containerServices ++ nativeOneshots;
@@ -15,6 +17,8 @@ let
   allUnits = units "service" allServices;
   mediaContainers = lib.concatStringsSep "|" containerNames;
   mediaTimers = units "timer" [
+    "arr-audit"
+    "arr-drift"
     "recyclarr"
     "soularr"
     "bitmagnet-prune"
@@ -147,7 +151,7 @@ dashLib.mkDashboard {
       }
       {
         title = "Total Media Storage";
-        expr = "sum(node_disk_path_bytes{host=\"${host}\", path=~\"/persist/media/.*\"})";
+        expr = "node_disk_path_bytes{host=\"${host}\", path=\"/persist/media\"}";
         legendFormat = "Media";
         unit = "bytes";
       }
@@ -362,6 +366,46 @@ dashLib.mkDashboard {
         title = "Log Browser (service / level / search filters above)";
         expr = "${mediaLogs} | level=~\"$level\" |~ `(?i)$search`";
         gridPos = dashLib.mkGridPos 0 68 24 16;
+      })
+      (dashLib.mkTimeseries {
+        title = "Arr health issues";
+        expr = "arr_health_issues{host=\"${host}\"}";
+        legendFormat = "{{app}}";
+        gridPos = dashLib.mkGridPos 0 84 8 8;
+      })
+      (dashLib.mkTimeseries {
+        title = "Oldest sampled queue item";
+        expr = "arr_queue_sample_oldest_seconds{host=\"${host}\"}";
+        legendFormat = "{{app}}";
+        unit = "s";
+        gridPos = dashLib.mkGridPos 8 84 8 8;
+      })
+      (dashLib.mkTimeseries {
+        title = "Configuration drift and failed checks";
+        expr = "{host=\"${host}\", __name__=~\"arr_drift_changes|arr_reconcile_failures\"}";
+        legendFormat = "{{__name__}}";
+        gridPos = dashLib.mkGridPos 16 84 8 8;
+      })
+      (dashLib.mkTimeseries {
+        title = "Media audit and BitMagnet";
+        expr = "{host=\"${host}\", __name__=~\"arr_media_.*_bytes|arr_bitmagnet_database_bytes\"}";
+        legendFormat = "{{__name__}}";
+        unit = "bytes";
+        gridPos = dashLib.mkGridPos 0 92 8 8;
+      })
+      (dashLib.mkTimeseries {
+        title = "Subtitle coverage by language";
+        expr = "100 * arr_subtitle_items{host=\"${host}\",kind=~\"english|portuguese\"} / ignoring(kind) group_left (arr_subtitle_items{host=\"${host}\",kind=\"eligible\"} > 0)";
+        legendFormat = "{{kind}}";
+        unit = "percent";
+        gridPos = dashLib.mkGridPos 8 92 8 8;
+      })
+      (dashLib.mkTimeseries {
+        title = "Mean request to observed availability";
+        expr = "arr_requests_observed_seconds_sum{host=\"${host}\"} / (arr_requests_observed{host=\"${host}\"} > 0)";
+        unit = "s";
+        legendFormat = "Observed requests";
+        gridPos = dashLib.mkGridPos 16 92 8 8;
       })
     ];
 }

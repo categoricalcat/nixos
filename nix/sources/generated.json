@@ -445,26 +445,6 @@
         },
         "version": "latest"
     },
-    "qbittorrent": {
-        "cargoLock": null,
-        "date": null,
-        "extract": null,
-        "name": "qbittorrent",
-        "passthru": null,
-        "pinned": false,
-        "src": {
-            "arch": "amd64",
-            "finalImageName": null,
-            "finalImageTag": null,
-            "imageDigest": "sha256:868760f6cfd3c2c5ecb759ddf95767f054cd2d04a4bae5bc5968274b171c6754",
-            "imageName": "lscr.io/linuxserver/qbittorrent",
-            "imageTag": "latest",
-            "os": null,
-            "sha256": "sha256-M7vAzWU1NwuXOp5HfMayd43RhAFRQeMrjaCUOn2jr28=",
-            "tlsVerify": null
-        },
-        "version": "latest"
-    },
     "rustortion-plugin": {
         "cargoLock": null,
         "date": null,

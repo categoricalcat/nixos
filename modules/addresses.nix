@@ -9,8 +9,15 @@
 # ci/deploy.sh evaluates without instantiating nixpkgs.
 let
   network = import ./addresses/network.nix;
-  hosts = import ./addresses/hosts.nix {
+  # The registry drives both the backend and the edge proxy.
+  readarrEnabled = true;
+  registry = import ./addresses/hosts.nix {
     inherit (network) baseDomain dnsProviders;
+  };
+  hosts = registry // {
+    yifuwuqi = registry.yifuwuqi // {
+      services = removeAttrs registry.yifuwuqi.services (if readarrEnabled then [ ] else [ "readarr" ]);
+    };
   };
   aliases = import ./addresses/aliases.nix;
 

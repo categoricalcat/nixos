@@ -2,13 +2,20 @@
 // media-audit and media-rm. Keeps media-graph.ts pure and isolates all I/O.
 
 import * as SchemaGetter from "effect/SchemaGetter";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import type { FileEntry, MediaSnapshot, TorrentInfo } from "./media-graph.ts";
 
 import { isRecord } from "../ts-lib/guards.ts";
-import { fromThrowable, Result } from "../ts-lib/outcome.ts";
 import {
   decodeOrThrow,
   NonEmptyString,
@@ -68,31 +75,26 @@ export const loadMediaCliConfig = (configPath: string): MediaCliConfig => {
   return parseMediaCliConfig(parsed);
 };
 
-const readDirectoryNames = (directory: string): string[] => {
-  const read = fromThrowable(() => readdirSync(directory));
-  if (Result.isSuccess(read)) return read.success;
-  const code = isRecord(read.failure) ? read.failure["code"] : undefined;
-  if (code === "ENOENT" || code === "ENOTDIR") return [];
-  throw read.failure;
-};
-
-const safeLstat = (filePath: string) => {
-  const stat = fromThrowable(() => lstatSync(filePath));
-  return Result.isSuccess(stat) ? stat.success : undefined;
-};
-
 export const scanDirectoryFiles = (rootDirectory: string): FileEntry[] => {
+  if (realpathSync(rootDirectory) !== rootDirectory) {
+    throw new Error("noncanonical scan root");
+  }
+
   const files: FileEntry[] = [];
+
   const stack: string[] = [normalizePosixPath(rootDirectory)];
 
   while (stack.length > 0) {
     const current = stack.pop();
     if (current === undefined) continue;
 
-    for (const name of readDirectoryNames(current)) {
+    for (const name of readdirSync(current)) {
       const fullPath = path.posix.join(current, name);
-      const stat = safeLstat(fullPath);
-      if (stat === undefined || stat.isSymbolicLink()) continue;
+      const stat = lstatSync(fullPath);
+
+      if (stat.isSymbolicLink() || !Number.isSafeInteger(stat.ino)) {
+        throw new Error("unsupported file identity during media scan");
+      }
 
       if (stat.isDirectory()) {
         stack.push(fullPath);
@@ -111,6 +113,38 @@ export const scanDirectoryFiles = (rootDirectory: string): FileEntry[] => {
   return files;
 };
 
+const parseTorrent = (entry: unknown, seen: Set<string>): TorrentInfo => {
+  if (!isRecord(entry)) throw new Error("invalid torrent");
+  const hash = entry["hash"];
+  const name = entry["name"];
+  const contentPath = entry["content_path"];
+
+  if (
+    typeof hash !== "string" ||
+    typeof name !== "string" ||
+    typeof contentPath !== "string" ||
+    !contentPath.startsWith("/") ||
+    contentPath.split("/").includes("..") ||
+    !/^[0-9a-f]{6,64}$/i.test(hash) ||
+    seen.has(hash)
+  ) {
+    throw new Error("incomplete torrent inventory");
+  }
+
+  seen.add(hash);
+  return {
+    amountLeft:
+      typeof entry["amount_left"] === "number" ? entry["amount_left"] : -1,
+    category: typeof entry["category"] === "string" ? entry["category"] : "",
+    contentPath: normalizePosixPath(contentPath),
+    hash,
+    name,
+    ratio: typeof entry["ratio"] === "number" ? entry["ratio"] : 0,
+    size: typeof entry["size"] === "number" ? entry["size"] : 0,
+    state: typeof entry["state"] === "string" ? entry["state"] : "",
+  };
+};
+
 export const fetchTorrents = async (
   qbittorrentUrl: string,
 ): Promise<TorrentInfo[]> => {
@@ -127,34 +161,8 @@ export const fetchTorrents = async (
     throw new TypeError(`GET ${url} returned non-array payload`);
   }
 
-  const torrents: TorrentInfo[] = [];
-
-  for (const entry of parsed) {
-    if (!isRecord(entry)) continue;
-    const hash = entry["hash"];
-    const name = entry["name"];
-    const contentPath = entry["content_path"];
-
-    if (
-      typeof hash !== "string" ||
-      typeof name !== "string" ||
-      typeof contentPath !== "string"
-    ) {
-      continue;
-    }
-
-    torrents.push({
-      category: typeof entry["category"] === "string" ? entry["category"] : "",
-      contentPath: normalizePosixPath(contentPath),
-      hash,
-      name,
-      ratio: typeof entry["ratio"] === "number" ? entry["ratio"] : 0,
-      size: typeof entry["size"] === "number" ? entry["size"] : 0,
-      state: typeof entry["state"] === "string" ? entry["state"] : "",
-    });
-  }
-
-  return torrents;
+  const seen = new Set<string>();
+  return parsed.map((entry) => parseTorrent(entry, seen));
 };
 
 export const deleteTorrents = async (
@@ -223,3 +231,89 @@ export const formatBytes = (bytes: number): string => {
     ? `${String(value)} ${unit}`
     : `${value.toFixed(2)} ${unit}`;
 };
+
+// Resume only downloads this service stopped. An uncertain POST is never replayed as a start.
+export const pressureAction = (
+  available: number,
+  reserve: number,
+  state: string,
+  isOwned: boolean,
+): "start" | "stop" | undefined => {
+  if (reserve <= 0) return undefined;
+
+  if (
+    available < reserve &&
+    ["downloading", "metaDL", "queuedDL", "stalledDL"].includes(state)
+  ) {
+    return "stop";
+  }
+
+  if (isOwned && state === "stoppedDL" && available >= reserve * 1.25) {
+    return "start";
+  }
+
+  return undefined;
+};
+
+const runPressureControl = async () => {
+  const [directory, url, limit] = process.argv.slice(2);
+  const state = process.env["STATE_DIRECTORY"];
+
+  if (
+    !directory ||
+    !url ||
+    !state ||
+    !limit ||
+    !Number.isSafeInteger(Number(limit))
+  ) {
+    process.exitCode = 2;
+    return;
+  }
+
+  const { bavail, bsize } = statfsSync(directory);
+  const ledger = path.join(state, "paused.json");
+
+  const raw: unknown = existsSync(ledger)
+    ? JSON.parse(readFileSync(ledger, "utf8"))
+    : [];
+
+  if (!Array.isArray(raw) || raw.some((x) => typeof x !== "string")) {
+    throw new Error("invalid pressure ledger");
+  }
+
+  const torrents = await fetchTorrents(url);
+
+  const paused = new Set<string>(
+    raw.filter((h) =>
+      torrents.some((t) => t.hash === h && t.state === "stoppedDL"),
+    ),
+  );
+
+  for (const t of torrents) {
+    const action = pressureAction(
+      bavail * bsize,
+      Number(limit),
+      t.state,
+      paused.has(t.hash),
+    );
+
+    if (!action) continue;
+
+    const response = await fetch(url + "/api/v2/torrents/" + action, {
+      body: new URLSearchParams({ hashes: t.hash }),
+      method: "POST",
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (!response.ok) throw new Error("qBittorrent pressure control failed");
+    if (action === "stop") paused.add(t.hash);
+    else paused.delete(t.hash);
+  }
+
+  writeFileSync(ledger, JSON.stringify([...paused]), {
+    flush: true,
+    mode: 0o600,
+  });
+};
+
+if (import.meta.main) await runPressureControl();

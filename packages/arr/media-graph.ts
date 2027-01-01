@@ -99,11 +99,12 @@ export interface SuspectedCopy {
 
 export interface TorrentAudit {
   libraryEntries: string[];
-  status: "linked" | "orphan";
+  status: "linked" | "orphan" | "unknown";
   torrent: TorrentInfo;
 }
 
 export interface TorrentInfo {
+  amountLeft: number;
   category: string;
   contentPath: string;
   hash: string;
@@ -152,6 +153,47 @@ const filesOfTorrent = (
     isPathAtOrInside(file.path, contentPath),
   );
 };
+
+const completedFiles = (s: MediaSnapshot) =>
+  s.files.filter((f) => isStrictlyInside(f.path, s.downloadsCompleteDir));
+
+const stableStates = new Set([
+  "forcedUP",
+  "pausedUP",
+  "queuedUP",
+  "stalledUP",
+  "stoppedUP",
+  "uploading",
+]);
+
+const verifiedContent = (
+  s: MediaSnapshot,
+  t: TorrentInfo,
+  files: readonly FileEntry[],
+) =>
+  stableStates.has(t.state) &&
+  t.amountLeft === 0 &&
+  t.size > 0 &&
+  isStrictlyInside(t.contentPath, s.downloadsCompleteDir) &&
+  files.length > 0 &&
+  files.reduce((n, f) => n + f.size, 0) === t.size &&
+  s.torrents.every(
+    (other) =>
+      other === t ||
+      !(
+        other.hash === t.hash ||
+        isPathAtOrInside(other.contentPath, t.contentPath) ||
+        isPathAtOrInside(t.contentPath, other.contentPath)
+      ),
+  );
+
+const isVerifiedOrphan = (
+  snapshot: MediaSnapshot,
+  torrent: TorrentInfo,
+  matched: readonly FileEntry[],
+) =>
+  matched.every((file) => file.nlink === 1) &&
+  verifiedContent(snapshot, torrent, matched);
 
 const uniqueInodeBytes = (files: readonly FileEntry[]): number => {
   const seen = new Map<string, number>();
@@ -251,7 +293,6 @@ const collectEntryHashes = (
   for (const file of files) {
     const matched = torrentByInode.get(inodeKey(file.dev, file.ino));
     if (matched === undefined) continue;
-
     for (const hash of matched) hashes.add(hash);
   }
 
@@ -324,22 +365,31 @@ const auditLibrary = (
   };
 };
 
+const torrentStatus = (
+  entries: readonly string[],
+  snapshot: MediaSnapshot,
+  torrent: TorrentInfo,
+  matched: readonly FileEntry[],
+): TorrentAudit["status"] => {
+  if (entries.length > 0) return "linked";
+  return isVerifiedOrphan(snapshot, torrent, matched) ? "orphan" : "unknown";
+};
+
 const auditTorrents = (
-  torrents: readonly TorrentInfo[],
+  snapshot: MediaSnapshot,
   torrentFileMap: ReadonlyMap<string, readonly FileEntry[]>,
   libraryEntryByInode: ReadonlyMap<string, ReadonlySet<string>>,
 ) => {
   const audited: TorrentAudit[] = [];
   const orphanTorrents: TorrentInfo[] = [];
 
-  for (const torrent of torrents) {
+  for (const torrent of snapshot.torrents) {
     const matched = torrentFileMap.get(torrent.hash) ?? [];
     const linkedEntries = new Set<string>();
 
     for (const file of matched) {
       const entries = libraryEntryByInode.get(inodeKey(file.dev, file.ino));
       if (entries === undefined) continue;
-
       for (const entryPath of entries) linkedEntries.add(entryPath);
     }
 
@@ -347,7 +397,8 @@ const auditTorrents = (
       a.localeCompare(b),
     );
 
-    const status = sortedEntries.length > 0 ? "linked" : "orphan";
+    const status = torrentStatus(sortedEntries, snapshot, torrent, matched);
+
     audited.push({ libraryEntries: sortedEntries, status, torrent });
     if (status === "orphan") orphanTorrents.push(torrent);
   }
@@ -397,9 +448,7 @@ const auditSoulseek = (
 export const classifyMediaGraph = (raw: MediaSnapshot): MediaAuditReport => {
   const snapshot = normalizeSnapshot(raw);
 
-  const completeFiles = snapshot.files.filter((file) =>
-    isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
-  );
+  const completeFiles = completedFiles(snapshot);
 
   const soulseekFiles = snapshot.files.filter((file) =>
     isStrictlyInside(file.path, snapshot.downloadsSoulseekDir),
@@ -425,7 +474,7 @@ export const classifyMediaGraph = (raw: MediaSnapshot): MediaAuditReport => {
   );
 
   const { audited, orphanTorrents } = auditTorrents(
-    snapshot.torrents,
+    snapshot,
     torrentFileMap,
     libraryEntryByInode,
   );
@@ -488,16 +537,34 @@ const classifyTorrentForTarget = (
   return { keptPaths, touchesTarget: isTouchesTarget };
 };
 
+const countRemovedInodeLinks = (
+  files: readonly FileEntry[],
+  removedPaths: ReadonlySet<string>,
+): Map<string, number> => {
+  const counts = new Map<string, number>();
+
+  for (const file of files) {
+    if (!removedPaths.has(file.path)) continue;
+    const key = inodeKey(file.dev, file.ino);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  return counts;
+};
+
 const computeReclaimedBytes = (
   allFiles: readonly FileEntry[],
   removedPaths: ReadonlySet<string>,
   removedCandidates: ReadonlyMap<string, number>,
 ): number => {
   const survivingInodes = new Set<string>();
+  const removedLinks = countRemovedInodeLinks(allFiles, removedPaths);
 
   for (const file of allFiles) {
-    if (!removedPaths.has(file.path)) {
-      survivingInodes.add(inodeKey(file.dev, file.ino));
+    const key = inodeKey(file.dev, file.ino);
+
+    if (!removedPaths.has(file.path) || removedLinks.get(key) !== file.nlink) {
+      survivingInodes.add(key);
     }
   }
 
@@ -510,9 +577,24 @@ const computeReclaimedBytes = (
   return reclaimedBytes;
 };
 
+const hasUnaccountedLink = (
+  files: readonly FileEntry[],
+  completeFiles: readonly FileEntry[],
+  removedPaths: ReadonlySet<string>,
+) => {
+  const counts = countRemovedInodeLinks(files, removedPaths);
+
+  return completeFiles.some(
+    (file) =>
+      removedPaths.has(file.path) &&
+      counts.get(inodeKey(file.dev, file.ino)) !== file.nlink,
+  );
+};
+
 export const planPathRemoval = (
   raw: MediaSnapshot,
   rawTargetPath: string,
+  shouldKeepTorrents = false,
 ): PlanResult<PathRemovalPlan> => {
   if (rawTargetPath.trim() === "" || hasUnsafeSegments(rawTargetPath)) {
     return {
@@ -549,9 +631,7 @@ export const planPathRemoval = (
     allLibraryFiles.filter((file) => !isPathAtOrInside(file.path, targetPath)),
   );
 
-  const completeFiles = snapshot.files.filter((file) =>
-    isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
-  );
+  const completeFiles = completedFiles(snapshot);
 
   const targetInodes = new Map(
     targetFiles.map((file) => [inodeKey(file.dev, file.ino), file.size]),
@@ -571,21 +651,33 @@ export const planPathRemoval = (
       keptLibraryByInode,
     );
 
-    if (!touchesTarget) continue;
+    if (!touchesTarget || shouldKeepTorrents) continue;
 
-    if (keptPaths.size === 0) {
-      deleteTorrents.push(torrent);
-
-      for (const file of matched) {
-        removedPaths.add(file.path);
-        removedCandidates.set(inodeKey(file.dev, file.ino), file.size);
-      }
-    } else {
+    if (keptPaths.size > 0) {
       keptSharedTorrents.push({
         keptLibraryPaths: [...keptPaths].toSorted((a, b) => a.localeCompare(b)),
         torrent,
       });
+      continue;
     }
+
+    if (!verifiedContent(snapshot, torrent, matched)) {
+      return { error: "cannot verify complete torrent ownership", ok: false };
+    }
+
+    deleteTorrents.push(torrent);
+
+    for (const file of matched) {
+      removedPaths.add(file.path);
+      removedCandidates.set(inodeKey(file.dev, file.ino), file.size);
+    }
+  }
+
+  if (
+    deleteTorrents.length > 0 &&
+    hasUnaccountedLink(snapshot.files, completeFiles, removedPaths)
+  ) {
+    return { error: "unaccounted hardlink", ok: false };
   }
 
   return {
@@ -648,11 +740,17 @@ export const planOrphanTorrentRemoval = (
   if (!selected.ok) return selected;
   const { torrent } = selected;
 
-  const completeFiles = snapshot.files.filter((file) =>
-    isStrictlyInside(file.path, snapshot.downloadsCompleteDir),
-  );
+  const completeFiles = completedFiles(snapshot);
 
   const matchedFiles = filesOfTorrent(torrent, completeFiles);
+
+  if (!isVerifiedOrphan(snapshot, torrent, matchedFiles)) {
+    return {
+      error: "refusing to delete non-orphan or unverified torrent",
+      ok: false,
+    };
+  }
+
   const matchedPaths = new Set(matchedFiles.map((file) => file.path));
 
   const matchedInodes = new Map(

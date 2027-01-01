@@ -52,9 +52,9 @@ in
 
           scan_path() {
             local output
-            [ -e "$1" ] || return 0
+            if [ ! -d "$1" ]; then success=0; return 0; fi
             # du exits 1 when entries vanish or are unreadable mid-walk but still prints the total.
-            output=$(du -sx --block-size=1 -- "$1") || true
+            if ! output=$(du -sx --block-size=1 -- "$1"); then success=0; return 0; fi
             if [ -n "$output" ]; then
               printf 'node_disk_path_bytes{path="%s",kind="%s"} %s\n' "$1" "$2" "''${output%%$'\t'*}"
             else
@@ -68,7 +68,7 @@ in
             ${lib.concatMapAttrsStringSep "\n" (
               path: kind: "scan_path ${lib.escapeShellArg path} ${kind}"
             ) cfg.paths}
-            echo '# HELP node_disk_scan_success Whether every configured directory that exists produced a size in the last scan'
+            echo '# HELP node_disk_scan_success Whether every configured directory produced a complete size in the last scan'
             echo '# TYPE node_disk_scan_success gauge'
             echo "node_disk_scan_success $success"
             echo '# HELP node_disk_scan_timestamp_seconds Unix timestamp of the last directory disk usage scan'

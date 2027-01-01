@@ -169,12 +169,16 @@ in
 
       arr = {
         enable = true;
+        metricsDir = allAddresses.monitoring.nodeTextfileDir;
         inherit systemdHardening;
         services = {
           radarr.port = addresses.services.radarr.port;
           sonarr.port = addresses.services.sonarr.port;
           lidarr.port = addresses.services.lidarr.port;
-          readarr.port = addresses.services.readarr.port;
+          readarr = {
+            enable = addresses.services ? readarr;
+          }
+          // lib.optionalAttrs (addresses.services ? readarr) { inherit (addresses.services.readarr) port; };
           bazarr = {
             inherit (addresses.services.bazarr) port domain;
           };
@@ -184,7 +188,7 @@ in
           torrentIndexer.port = addresses.services.torrent-indexer.port;
           seerr.port = addresses.services.jellyseerr.port;
           jellyfin.port = addresses.services.jellyfin.port;
-          qbittorrent.port = addresses.services.qbittorrent.port;
+          qbittorrent = { inherit (addresses.services.qbittorrent) port domain; };
           flaresolverr = {
             inherit (addresses.services.flaresolverr) port internalPort;
           };
@@ -411,23 +415,26 @@ in
     security-monitor.enable = true;
     disk-usage = {
       enable = true;
-      paths = {
-        "${mediaDir}/movies" = "data";
-        "${mediaDir}/tv" = "data";
-        "${mediaDir}/music" = "data";
-        "${mediaDir}/books" = "data";
-        "${mediaDir}/downloads" = "data";
-        "/persist/media/podcasts" = "data";
-        "/srv/shares/share" = "data";
-        "/home" = "data";
-        "/var/log" = "data";
-        "/nix" = "system";
-        ${addresses.services.postgresql.dataRoot} = "system";
-        ${allAddresses.monitoring.dataRoot} = "system";
-        ${config.virtualisation.containers.storage.rootful.settings.storage.graphroot} = "system";
-        "/var/lib/nix-cache" = "system";
-        ${config.services.forgejo.stateDir} = "system";
-      };
+      paths =
+        lib.genAttrs (map (sub: "${mediaDir}/${sub}") (
+          (import ../../modules/arr/app-specs.nix).libraryNames
+          ++ [
+            "downloads"
+            "podcasts"
+          ]
+        )) (_: "data")
+        // {
+          ${mediaDir} = "data";
+          "/srv/shares/share" = "data";
+          "/home" = "data";
+          "/var/log" = "data";
+          "/nix" = "system";
+          ${addresses.services.postgresql.dataRoot} = "system";
+          ${allAddresses.monitoring.dataRoot} = "system";
+          ${config.virtualisation.containers.storage.rootful.settings.storage.graphroot} = "system";
+          "/var/lib/nix-cache" = "system";
+          ${config.services.forgejo.stateDir} = "system";
+        };
     };
   };
 

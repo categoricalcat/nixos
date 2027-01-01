@@ -1,15 +1,22 @@
 // Unit and invariant tests for arr-reconcile.ts against evaluated targets:
-// duplicate-app pruning, proxy/indexer/Torrent-Indexer BR convergence, write
+// additional-instance preservation, proxy/indexer/Torrent-Indexer BR convergence, write
 // ordering, masked-field drift, and the lidarr app reconcile with URL
 // normalization warnings.
 
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+
+import type { AppTargets } from "./targets.ts";
 
 import { isRecord } from "../ts-lib/guards.ts";
 import { reconcileApp } from "./app.ts";
 import { getField, prowlarrHosts } from "./fields.ts";
 import { indexerIdentityKey, reconcileProwlarr, withTag } from "./prowlarr.ts";
+import { reconcileAll, verifySync } from "./reconcile.ts";
+import { type Client } from "./servarr.ts";
 import { parseTargets } from "./targets.ts";
 import { captureLogs, FakeClient, testTargets } from "./test-support.ts";
 
@@ -30,7 +37,7 @@ const prowlarrStore = () => ({
     {
       fields: [
         { name: "prowlarrUrl", value: "https://prowlarr.aset.love" },
-        { name: "baseUrl", value: "https://radarr.aset.love" },
+        { name: "baseUrl", value: testTargets.apps["radarr"]!.url },
         { name: "apiKey", privacy: "apiKey", value: "********" },
         { name: "syncCategories", value: [2000] },
       ],
@@ -198,6 +205,9 @@ const lidarrStore = () => ({
   ],
   "indexer/schema": [
     {
+      enableAutomaticSearch: false,
+      enableInteractiveSearch: false,
+      enableRss: false,
       fields: [
         { name: "baseUrl", value: "" },
         { name: "apiPath", value: "/api" },
@@ -205,6 +215,8 @@ const lidarrStore = () => ({
         { name: "categories", value: [] },
       ],
       implementation: "Torznab",
+      supportsRss: true,
+      supportsSearch: true,
     },
   ],
   metadataprofile: [
@@ -269,7 +281,7 @@ const lidarrQualitySchema = () => ({
   upgradeAllowed: false,
 });
 
-test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers", async () => {
+test("reconcileProwlarr preserves additional instances, proxy + tag, and declared indexers", async () => {
   const client = new FakeClient(prowlarrStore());
 
   const { lines, result: changes } = await captureLogs(() =>
@@ -378,7 +390,12 @@ test("reconcileProwlarr converges duplicates, proxy + tag, and declared indexers
   );
   assert.equal(
     (client.store.get("applications") ?? []).length,
-    Object.keys(testTargets.apps).length,
+    Object.keys(testTargets.apps).length + 1,
+  );
+  assert.ok(
+    client.writes.every(
+      (w) => !(w.method === "DELETE" && w.path.startsWith("applications/")),
+    ),
   );
 });
 
@@ -875,4 +892,454 @@ test("property: indexerIdentityKey is case-, whitespace-, and trailing-slash-inv
     assert.equal(nativeB, nativeA);
     assert.equal(nativeA, token);
   }
+});
+
+test("ambiguous canonical app ownership prevents mutation", async () => {
+  const data = prowlarrStore();
+  data.applications.push({ ...data.applications[0]!, id: 999 });
+  const client = new FakeClient(data);
+  await assert.rejects(
+    reconcileProwlarr(client, testTargets, keys),
+    /ambiguous/,
+  );
+  assert.ok(client.writes.every((w) => !w.path.startsWith("applications/")));
+});
+
+test("reconcileApp does not inject missing enable property or enable unsupported RSS", async () => {
+  const base = lidarrStore();
+
+  const client = new FakeClient(
+    {
+      ...base,
+      indexer: [
+        ...base.indexer,
+        {
+          enableAutomaticSearch: true,
+          enableInteractiveSearch: true,
+          enableRss: false,
+          fields: [
+            { name: "baseUrl", value: `${testTargets.prowlarrUrl}/2/` },
+            { name: "apiPath", value: "/api" },
+            { name: "apiKey", value: "********" },
+            { name: "categories", value: [3000] },
+          ],
+          id: 9,
+          implementation: "Torznab",
+          name: "LimeTorrents (Prowlarr)",
+          supportsRss: false,
+          supportsSearch: true,
+        },
+      ],
+    },
+    {
+      "config/mediamanagement": {
+        autoUnmonitorPreviouslyDownloadedTracks: true,
+        copyUsingHardlinks: true,
+        deleteEmptyFolders: true,
+        id: 1,
+      },
+      "config/naming": {
+        artistFolderFormat: "{Artist Name}",
+        multiDiscTrackFormat:
+          "{Album Title} ({Release Year})/{Medium Format} {medium:00}/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
+        renameTracks: true,
+        replaceIllegalCharacters: true,
+        standardTrackFormat:
+          "{Album Title} ({Release Year})/{Artist Name} - {Album Title} - {track:00} - {Track Title}",
+      },
+      "qualityprofile/schema": lidarrQualitySchema(),
+    },
+  );
+
+  const lidarr = testTargets.apps["lidarr"]!;
+  await captureLogs(() =>
+    reconcileApp(client, "lidarr", lidarr, testTargets, hosts, "k", 2),
+  );
+  client.writes.length = 0;
+
+  const { result: secondMutations } = await captureLogs(() =>
+    reconcileApp(client, "lidarr", lidarr, testTargets, hosts, "k", 2),
+  );
+
+  assert.equal(secondMutations, 0);
+  const ltWrite = client.writes.find((w) => w.path === "indexer/9");
+  assert.ok(ltWrite !== undefined && isRecord(ltWrite.payload));
+  assert.equal(Object.hasOwn(ltWrite.payload, "enable"), false);
+  assert.equal(ltWrite.payload["enableRss"], false);
+});
+
+const makeSimpleAppClient = (
+  app: "radarr" | "readarr" | "sonarr",
+  overrides: { failOn?: string; failStatus?: boolean; stale?: boolean } = {},
+): Client => {
+  const target: AppTargets = testTargets.apps[app]!;
+  const rootKey = target.apiVersion === "v3" ? "rootfolder" : "rootFolder";
+
+  const fake = new FakeClient(
+    {
+      downloadclient: [
+        {
+          enable: true,
+          fields: [
+            { name: "host", value: testTargets.qbittorrent.host },
+            { name: "port", value: testTargets.qbittorrent.port },
+            { name: "useSsl", value: testTargets.qbittorrent.useSsl },
+            { name: "urlBase", value: testTargets.qbittorrent.urlBase },
+            { name: target.categoryField!, value: target.category! },
+          ],
+          id: 1,
+          implementation: "QBittorrent",
+        },
+      ],
+      health: [],
+      indexer: [
+        {
+          enableRss: true,
+          fields: [
+            {
+              name: "baseUrl",
+              value: overrides.stale
+                ? `https://${testTargets.prowlarrDomain}/1/`
+                : `${testTargets.prowlarrUrl}/1/`,
+            },
+            { name: "apiKey", value: "********" },
+          ],
+          id: 1,
+          implementation: "Torznab",
+        },
+      ],
+      metadataprofile: [{ id: 1, name: "Standard" }],
+      qualityprofile: [
+        {
+          cutoff: 1,
+          id: 1,
+          items: [
+            { allowed: true, items: [], quality: { id: 1, name: "EPUB" } },
+            { allowed: true, items: [], quality: { id: 2, name: "AZW3" } },
+            { allowed: true, items: [], quality: { id: 3, name: "MOBI" } },
+            { allowed: true, items: [], quality: { id: 4, name: "PDF" } },
+            { allowed: true, items: [], quality: { id: 5, name: "FLAC" } },
+            { allowed: true, items: [], quality: { id: 6, name: "M4B" } },
+            { allowed: true, items: [], quality: { id: 7, name: "MP3" } },
+          ],
+          name: "eBook",
+          upgradeAllowed: true,
+        },
+        {
+          cutoff: 6,
+          id: 2,
+          items: [
+            { allowed: true, items: [], quality: { id: 5, name: "FLAC" } },
+            { allowed: true, items: [], quality: { id: 6, name: "M4B" } },
+            { allowed: true, items: [], quality: { id: 7, name: "MP3" } },
+          ],
+          name: "Spoken",
+          upgradeAllowed: true,
+        },
+      ],
+      [rootKey]: [{ id: 1, path: target.rootFolder }],
+      "system/status": [{ version: "1.0" }],
+    },
+    {
+      "config/mediamanagement": { id: 1, ...target.mediaManagement },
+      ...(target.naming !== undefined && {
+        "config/naming": { id: 1, ...target.naming },
+      }),
+    },
+  );
+
+  const { failOn, failStatus = false } = overrides;
+
+  return {
+    async req(method, requestPath, payload) {
+      const clean = requestPath.split("?", 1)[0] ?? requestPath;
+
+      if (failStatus && clean === "system/status") {
+        throw new Error(`connect ECONNREFUSED ${app}`);
+      }
+
+      if (failOn !== undefined && clean === failOn) {
+        throw new Error(`HTTP 500 on ${app} ${clean}`);
+      }
+
+      return await fake.req(method, requestPath, payload);
+    },
+  };
+};
+
+const makeHealthyProwlarr = (
+  options: { failStatus?: boolean; syncStatuses?: string[] } = {},
+) => {
+  const store = prowlarrStore();
+
+  for (const [name, config] of Object.entries(testTargets.apps)) {
+    if (name === "radarr") continue;
+    store.applications.push({
+      fields: [
+        { name: "prowlarrUrl", value: testTargets.prowlarrUrl },
+        { name: "baseUrl", value: config.url },
+        { name: "apiKey", privacy: "apiKey", value: "********" },
+      ],
+      id: store.applications.length + 1,
+      implementation: name.charAt(0).toUpperCase() + name.slice(1),
+      name: name.charAt(0).toUpperCase() + name.slice(1),
+      syncLevel: "fullSync",
+    });
+  }
+
+  const fake = new FakeClient(store);
+  const { failStatus = false, syncStatuses } = options;
+  let statusIndex = 0;
+
+  return {
+    fake,
+    async req(method: string, requestPath: string, payload?: unknown) {
+      const clean = requestPath.split("?", 1)[0] ?? requestPath;
+
+      if (failStatus && clean === "system/status") {
+        throw new Error("connect ECONNREFUSED prowlarr");
+      }
+
+      if (clean === "command/42" && syncStatuses !== undefined) {
+        const status =
+          syncStatuses[Math.min(statusIndex, syncStatuses.length - 1)];
+
+        statusIndex += 1;
+        return { id: 42, name: "ApplicationIndexerSync", status };
+      }
+
+      return clean === "command" && method === "POST"
+        ? { id: 42, name: "ApplicationIndexerSync", status: "queued" }
+        : await fake.req(method, requestPath, payload);
+    },
+  };
+};
+
+const makeConvergedLidarr = () => {
+  const base = lidarrStore();
+
+  return new FakeClient(
+    {
+      ...base,
+      downloadclient: [
+        {
+          enable: true,
+          fields: [
+            { name: "host", value: testTargets.qbittorrent.host },
+            { name: "port", value: testTargets.qbittorrent.port },
+            { name: "useSsl", value: testTargets.qbittorrent.useSsl },
+            { name: "urlBase", value: testTargets.qbittorrent.urlBase },
+            { name: "musicCategory", value: "music" },
+          ],
+          id: 1,
+          implementation: "QBittorrent",
+        },
+      ],
+      "system/status": [{ version: "3.1.6" }],
+    },
+    {
+      "config/mediamanagement": {
+        id: 1,
+        ...testTargets.apps["lidarr"]!.mediaManagement,
+      },
+      "config/naming": { id: 1, ...testTargets.apps["lidarr"]!.naming },
+      "qualityprofile/schema": lidarrQualitySchema(),
+    },
+  );
+};
+
+test("reconcileAll isolates Readarr down, Prowlarr down, and mid-run app API errors", async (t) => {
+  const work = mkdtempSync(path.join(os.tmpdir(), "arr-reconcile-iso-"));
+  t.after(() => rmSync(work, { force: true, recursive: true }));
+
+  // 1. Readarr down -> healthy apps and Prowlarr still reconcile; sync still runs cleanly.
+  const prowlarr1 = makeHealthyProwlarr();
+  const syncPath1 = path.join(work, "sync1.json");
+
+  const summary1 = await captureLogs(() =>
+    reconcileAll({
+      appEntries: [
+        {
+          client: makeSimpleAppClient("radarr"),
+          config: testTargets.apps["radarr"]!,
+          name: "radarr",
+        },
+        {
+          client: makeSimpleAppClient("sonarr"),
+          config: testTargets.apps["sonarr"]!,
+          name: "sonarr",
+        },
+        {
+          client: makeConvergedLidarr(),
+          config: testTargets.apps["lidarr"]!,
+          name: "lidarr",
+        },
+        {
+          client: makeSimpleAppClient("readarr", { failStatus: true }),
+          config: testTargets.apps["readarr"]!,
+          name: "readarr",
+        },
+      ],
+      isPreview: false,
+      keys,
+      prowlarr: prowlarr1,
+      prowlarrKey: keys["prowlarr"]!,
+      readyAuthGraceSec: 0,
+      readyTimeoutSec: 0.05,
+      syncPath: syncPath1,
+      targets: testTargets,
+    }),
+  );
+
+  assert.deepEqual([...summary1.result.failed], ["readarr"]);
+  assert.ok(summary1.result.prowlarrChanges > 0);
+  assert.equal(JSON.parse(readFileSync(syncPath1, "utf8")).id, 42);
+  assert.ok(
+    prowlarr1.fake.writes.every(
+      (w) => !(w.method === "DELETE" && w.path.startsWith("applications/")),
+    ),
+  );
+
+  // 2. Prowlarr down -> *arr apps still reconcile; Prowlarr & sync trigger skipped.
+  const prowlarr2 = makeHealthyProwlarr({ failStatus: true });
+  const syncPath2 = path.join(work, "sync2.json");
+
+  const summary2 = await captureLogs(() =>
+    reconcileAll({
+      appEntries: [
+        {
+          client: makeSimpleAppClient("radarr"),
+          config: testTargets.apps["radarr"]!,
+          name: "radarr",
+        },
+        {
+          client: makeSimpleAppClient("sonarr"),
+          config: testTargets.apps["sonarr"]!,
+          name: "sonarr",
+        },
+      ],
+      isPreview: false,
+      keys,
+      prowlarr: prowlarr2,
+      prowlarrKey: keys["prowlarr"]!,
+      readyAuthGraceSec: 0,
+      readyTimeoutSec: 0.05,
+      syncPath: syncPath2,
+      targets: testTargets,
+    }),
+  );
+
+  assert.deepEqual([...summary2.result.failed], ["prowlarr"]);
+  assert.equal(summary2.result.prowlarrChanges, 0);
+  assert.equal(prowlarr2.fake.writes.length, 0);
+
+  // 3. Mid-run API failure on sonarr does not abort radarr or prowlarr.
+  const prowlarr3 = makeHealthyProwlarr();
+
+  const summary3 = await captureLogs(() =>
+    reconcileAll({
+      appEntries: [
+        {
+          client: makeSimpleAppClient("radarr"),
+          config: testTargets.apps["radarr"]!,
+          name: "radarr",
+        },
+        {
+          client: makeSimpleAppClient("sonarr", {
+            failOn: "config/mediamanagement",
+          }),
+          config: testTargets.apps["sonarr"]!,
+          name: "sonarr",
+        },
+      ],
+      isPreview: false,
+      keys,
+      prowlarr: prowlarr3,
+      prowlarrKey: keys["prowlarr"]!,
+      readyAuthGraceSec: 0,
+      readyTimeoutSec: 0.05,
+      targets: testTargets,
+    }),
+  );
+
+  assert.deepEqual([...summary3.result.failed], ["sonarr"]);
+  assert.ok(prowlarr3.fake.writes.length > 0);
+});
+
+test("verifySync tracks delayed completion, failure, timeout, stale downstream, and restart recovery", async (t) => {
+  const work = mkdtempSync(path.join(os.tmpdir(), "arr-sync-verify-"));
+  t.after(() => rmSync(work, { force: true, recursive: true }));
+  const syncPath = path.join(work, "sync.json");
+
+  await verifySync(
+    syncPath,
+    makeHealthyProwlarr(),
+    [],
+    testTargets.prowlarrDomain,
+    {
+      maxAttempts: 2,
+      pollIntervalMs: 1,
+    },
+  );
+
+  writeFileSync(syncPath, JSON.stringify({ id: "bad" }));
+  await assert.rejects(
+    verifySync(syncPath, makeHealthyProwlarr(), [], testTargets.prowlarrDomain),
+    /invalid sync identity/,
+  );
+
+  // Delayed completion + restart recovery from existing sync.json (no POST command).
+  writeFileSync(syncPath, JSON.stringify({ id: 42 }));
+
+  const delayed = makeHealthyProwlarr({
+    syncStatuses: ["queued", "started", "completed"],
+  });
+
+  await verifySync(
+    syncPath,
+    delayed,
+    [{ client: makeSimpleAppClient("radarr"), name: "radarr" }],
+    testTargets.prowlarrDomain,
+    { maxAttempts: 5, pollIntervalMs: 1 },
+  );
+
+  assert.ok(delayed.fake.writes.every((w) => w.method !== "POST"));
+
+  await assert.rejects(
+    verifySync(
+      syncPath,
+      makeHealthyProwlarr({ syncStatuses: ["failed"] }),
+      [{ client: makeSimpleAppClient("radarr"), name: "radarr" }],
+      testTargets.prowlarrDomain,
+      { maxAttempts: 2, pollIntervalMs: 1 },
+    ),
+    /sync failed or aborted/,
+  );
+
+  await assert.rejects(
+    verifySync(
+      syncPath,
+      makeHealthyProwlarr({ syncStatuses: ["started", "started"] }),
+      [{ client: makeSimpleAppClient("radarr"), name: "radarr" }],
+      testTargets.prowlarrDomain,
+      { maxAttempts: 2, pollIntervalMs: 1 },
+    ),
+    /sync timed out/,
+  );
+
+  await assert.rejects(
+    verifySync(
+      syncPath,
+      makeHealthyProwlarr({ syncStatuses: ["completed"] }),
+      [
+        {
+          client: makeSimpleAppClient("sonarr", { stale: true }),
+          name: "sonarr",
+        },
+      ],
+      testTargets.prowlarrDomain,
+      { maxAttempts: 2, pollIntervalMs: 1 },
+    ),
+    /stale downstream: sonarr/,
+  );
 });

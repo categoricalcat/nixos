@@ -643,7 +643,7 @@
                 VALUES ('\x0202020202020202020202020202020202020202', 'movie', now() - interval '20 days', now() - interval '20 days');
               SQL
 
-              BITMAGNET_PG_SOCKET="$sock" BITMAGNET_MAX_DB_BYTES=100000000000 ${bmPrune}
+              BITMAGNET_PG_SOCKET="$sock" BITMAGNET_PGDATA="$pgdata" BITMAGNET_MAX_DB_BYTES=100000000000 ${bmPrune}
               jobs_left=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM queue_jobs")
               torrents_left=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM torrents")
               [ "$jobs_left" = "1" ]
@@ -662,7 +662,10 @@
                     FROM generate_series(1, $seed_n) AS s(i);
                   " >/dev/null
                 fi
-                BITMAGNET_PG_SOCKET="$sock" BITMAGNET_MAX_DB_BYTES=1 ${bmPrune} >/dev/null
+                rc=0
+                BITMAGNET_PG_SOCKET="$sock" BITMAGNET_PGDATA="$pgdata" BITMAGNET_MAX_DB_BYTES=1 ${bmPrune} >/dev/null 2>"$TMPDIR/prune.err" || rc=$?
+                [ "$rc" -eq 1 ]
+                grep -q 'Maintenance target still exceeded' "$TMPDIR/prune.err"
                 got_n=$(psql -h "$sock" -U postgres -d bitmagnet -tAc "SELECT count(*) FROM torrents")
                 if [ "$got_n" != "$want_n" ]; then
                   echo "prune seed=$seed_n: expected $want_n rows remaining, got $got_n" >&2

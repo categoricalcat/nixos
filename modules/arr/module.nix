@@ -26,6 +26,11 @@ in
   options.yi.services.arr = {
     enable = lib.mkEnableOption "declarative Arr media, VPN download, Seerr, and Soulseek stack";
 
+    metricsDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Node exporter directory for aggregate Arr metrics.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
       description = "Arr tooling package providing arr-reconcile, seerr-settings-overlay, media-audit, and media-rm.";
@@ -43,6 +48,12 @@ in
       description = "Root directory for media libraries and downloads.";
     };
 
+    localIndexersOnly = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      internal = true;
+      description = "Limit indexer reconciliation to locally hosted indexers for offline tests.";
+    };
     mediaGid = lib.mkOption {
       type = lib.types.ints.unsigned;
       default = 330;
@@ -65,7 +76,12 @@ in
       radarr.port = mkPort 7878 "Radarr listen port.";
       sonarr.port = mkPort 8989 "Sonarr listen port.";
       lidarr.port = mkPort 8686 "Lidarr listen port.";
-      readarr.port = mkPort 8787 "Readarr listen port.";
+      readarr = {
+        enable = lib.mkEnableOption "Readarr integration" // {
+          default = true;
+        };
+        port = mkPort 8787 "Readarr listen port.";
+      };
       bazarr = {
         port = mkPort 6767 "Bazarr listen port.";
         domain = lib.mkOption {
@@ -114,6 +130,11 @@ in
 
       seerr.port = mkPort 5055 "Seerr listen port.";
 
+      jellyfin.metricsCredential = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Runtime file containing a Jellyfin API credential for optional catalog metrics.";
+      };
       jellyfin.port = lib.mkOption {
         type = lib.types.nullOr lib.types.port;
         default = null;
@@ -121,16 +142,28 @@ in
       };
 
       qbittorrent = {
+        domain = lib.mkOption {
+          type = lib.types.str;
+          default = "localhost";
+          description = "Allowed WebUI reverse proxy name.";
+        };
+        restrictDownloads = lib.mkEnableOption "mount only the complete and incomplete download directories after checking legacy paths";
+        reserveBytes = lib.mkOption {
+          type = lib.types.ints.unsigned;
+          default = 0;
+          description = "Pause active downloads below this many available bytes. Zero disables control.";
+        };
         port = mkPort 8080 "qBittorrent WebUI host-published port.";
         uid = lib.mkOption {
           type = lib.types.ints.unsigned;
           default = 331;
           description = "qBittorrent system user UID.";
         };
-        image = lib.mkOption {
-          type = lib.types.str;
-          default = sources.oci.qbittorrent;
-          description = "qBittorrent OCI container image.";
+        imageStream = lib.mkOption {
+          type = lib.types.package;
+          readOnly = true;
+          internal = true;
+          description = "Nix-built qBittorrent image stream used by Podman and the resume test.";
         };
       };
 
@@ -252,7 +285,7 @@ in
         maxDbBytes = lib.mkOption {
           type = lib.types.ints.positive;
           default = 3 * 1024 * 1024 * 1024;
-          description = "Hard PostgreSQL size ceiling in bytes enforced daily by bitmagnet-prune.";
+          description = "PostgreSQL maintenance target in bytes checked after each daily prune.";
         };
         pruneCalendar = lib.mkOption {
           type = lib.types.str;

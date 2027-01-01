@@ -106,6 +106,29 @@ const warnUnnormalizedIndexer = (
   );
 };
 
+const enableIndexerFlags = (
+  item: Record<string, unknown>,
+): Record<string, unknown> => {
+  const next = { ...item };
+
+  for (const flag of ENABLE_FLAGS) {
+    if (!Object.hasOwn(next, flag)) continue;
+    if (flag === "enableRss" && next["supportsRss"] === false) continue;
+
+    if (
+      (flag === "enableAutomaticSearch" ||
+        flag === "enableInteractiveSearch") &&
+      next["supportsSearch"] === false
+    ) {
+      continue;
+    }
+
+    next[flag] = true;
+  }
+
+  return next;
+};
+
 const reconcileAppIndexers = async (
   client: Client,
   name: string,
@@ -137,14 +160,8 @@ const reconcileAppIndexers = async (
       );
     }
 
-    const flagged = { ...indexer };
-
-    for (const flag of ENABLE_FLAGS) {
-      if (Object.hasOwn(flagged, flag)) flagged[flag] = true;
-    }
-
     const updated = setFields(
-      flagged,
+      enableIndexerFlags(indexer),
       { apiKey: prowlarrKey, baseUrl: normalized },
       false,
     );
@@ -180,11 +197,10 @@ const reconcileLidarrLimeTorrents = async (
       ),
     (item, isCreating) => {
       const withFlags: Record<string, unknown> = {
-        ...item,
+        ...enableIndexerFlags(item),
         name: "LimeTorrents (Prowlarr)",
       };
 
-      for (const flag of ENABLE_FLAGS) withFlags[flag] = true;
       const categories = getField(item, "categories");
       return setFields(
         withFlags,
@@ -216,19 +232,6 @@ export const reconcileApp = async (
 ): Promise<number> => {
   // Reconcile metadata/quality profiles before creating a root folder so a
   // cold v1 database immediately binds the declared All-in-One/Standard IDs.
-  let mutations = await reconcileMetadataProfiles(
-    client,
-    name,
-    config.metadataProfiles,
-  );
-
-  mutations += await reconcileQualityProfiles(
-    client,
-    name,
-    config.qualityProfiles,
-  );
-  mutations += await ensureRootFolder(client, name, config);
-
   const qbUpdates: Record<string, unknown> = {
     host: targets.qbittorrent.host,
     port: targets.qbittorrent.port,
@@ -240,56 +243,84 @@ export const reconcileApp = async (
     qbUpdates[config.categoryField] = config.category;
   }
 
-  mutations += await upsert(
-    client,
-    "downloadclient",
-    (candidate) => implementationOf(candidate) === "qbittorrent",
-    (item, isCreating) =>
-      setFields(
-        {
-          ...item,
-          ...(isCreating && { name: "qBittorrent" }),
-          enable: true,
-        },
-        qbUpdates,
-        isCreating,
+  const breakdown: [string, number][] = [
+    [
+      "metadataProfiles",
+      await reconcileMetadataProfiles(client, name, config.metadataProfiles),
+    ],
+    [
+      "qualityProfiles",
+      await reconcileQualityProfiles(client, name, config.qualityProfiles),
+    ],
+    ["rootFolder", await ensureRootFolder(client, name, config)],
+    [
+      "downloadClient",
+      await upsert(
+        client,
+        "downloadclient",
+        (candidate) => implementationOf(candidate) === "qbittorrent",
+        (item, isCreating) =>
+          setFields(
+            {
+              ...item,
+              ...(isCreating && { name: "qBittorrent" }),
+              enable: true,
+            },
+            qbUpdates,
+            isCreating,
+          ),
+        "QBittorrent",
+        false,
       ),
-    "QBittorrent",
-    false,
-  );
+    ],
+    [
+      "mediaManagement",
+      config.mediaManagement === undefined
+        ? 0
+        : await reconcileSingleton(
+            client,
+            "config/mediamanagement",
+            config.mediaManagement,
+          ),
+    ],
+    [
+      "naming",
+      config.naming === undefined
+        ? 0
+        : await reconcileSingleton(client, "config/naming", config.naming),
+    ],
+    [
+      "indexers",
+      await reconcileAppIndexers(
+        client,
+        name,
+        targets,
+        knownHosts,
+        prowlarrKey,
+      ),
+    ],
+    [
+      "limetorrents",
+      name === "lidarr" && ltId !== null
+        ? await reconcileLidarrLimeTorrents(
+            client,
+            targets.prowlarrUrl,
+            prowlarrKey,
+            ltId,
+          )
+        : 0,
+    ],
+  ];
 
-  if (config.mediaManagement !== undefined) {
-    mutations += await reconcileSingleton(
-      client,
-      "config/mediamanagement",
-      config.mediaManagement,
-    );
+  const changed = breakdown.filter(([, count]) => count > 0);
+
+  if (changed.length > 0) {
+    const summary = changed
+      .map(([part, count]) => `${part}=${String(count)}`)
+      .join(",");
+
+    console.log(`arr-reconcile: ${name} changed ${summary}`);
   }
 
-  if (config.naming !== undefined) {
-    mutations += await reconcileSingleton(
-      client,
-      "config/naming",
-      config.naming,
-    );
-  }
-
-  mutations += await reconcileAppIndexers(
-    client,
-    name,
-    targets,
-    knownHosts,
-    prowlarrKey,
-  );
-
-  if (name === "lidarr" && ltId !== null) {
-    mutations += await reconcileLidarrLimeTorrents(
-      client,
-      targets.prowlarrUrl,
-      prowlarrKey,
-      ltId,
-    );
-  }
-
-  return mutations;
+  return changed.reduce((sum, [, count]) => sum + count, 0);
 };

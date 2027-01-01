@@ -15,20 +15,14 @@ let
     prowlarr
     flaresolverr
     qbittorrent
+    gluetun
     bitmagnet
-    radarr
-    sonarr
     readarr
-    lidarr
     seerr
     ;
-  secretNames = [
-    "prowlarr"
-    "radarr"
-    "sonarr"
-    "lidarr"
-    "readarr"
-  ];
+  specCatalog = import ./app-specs.nix;
+  appOrder = lib.filter (name: name != "readarr" || readarr.enable) specCatalog.order;
+  secretNames = [ "prowlarr" ] ++ appOrder;
 
   # Prowlarr validates the BitMagnet indexer against its live Torznab endpoint.
   reconcileUnits = map (name: "${name}.service") (secretNames ++ [ "podman-bitmagnet" ]);
@@ -40,43 +34,10 @@ let
     deleteEmptyFolders = true;
   };
 
-  appSpecs = {
-    radarr = {
-      url = "http://127.0.0.1:${toString radarr.port}";
-      apiVersion = "v3";
-      itemEndpoint = "movie";
-      libraryName = "movies";
-      rootFolder = "${mediaDir}/movies";
-      categoryField = "movieCategory";
-      category = "radarr";
-      mediaManagement = commonMediaManagement // {
-        autoUnmonitorPreviouslyDownloadedMovies = true;
-      };
-    };
-    sonarr = {
-      url = "http://127.0.0.1:${toString sonarr.port}";
-      apiVersion = "v3";
-      itemEndpoint = "series";
-      libraryName = "tv";
-      rootFolder = "${mediaDir}/tv";
-      categoryField = "tvCategory";
-      category = "tv-sonarr";
-      mediaManagement = commonMediaManagement // {
-        autoUnmonitorPreviouslyDownloadedEpisodes = true;
-      };
-    };
+  appExtras = {
+    radarr = { };
+    sonarr = { };
     readarr = {
-      url = "http://127.0.0.1:${toString readarr.port}";
-      apiVersion = "v1";
-      itemEndpoint = "author";
-      libraryName = "books";
-      rootFolder = "${mediaDir}/books";
-      # Readarr inherited Lidarr's MusicCategory field name in QBittorrentSettings.
-      categoryField = "musicCategory";
-      category = "readarr";
-      mediaManagement = commonMediaManagement // {
-        autoUnmonitorPreviouslyDownloadedBooks = true;
-      };
       # Include Portuguese alongside English and drop default 350 popularity
       # floor that hides non-mainstream and pt-BR authors.
       metadataProfiles = [
@@ -126,16 +87,6 @@ let
       };
     };
     lidarr = {
-      url = "http://127.0.0.1:${toString lidarr.port}";
-      apiVersion = "v1";
-      itemEndpoint = "artist";
-      libraryName = "music";
-      rootFolder = "${mediaDir}/music";
-      categoryField = "musicCategory";
-      category = "music";
-      mediaManagement = commonMediaManagement // {
-        autoUnmonitorPreviouslyDownloadedTracks = true;
-      };
       # Expand default Studio-only Album filter so EPs, Live, Compilations,
       # Soundtracks, Remixes, Demos, and Mixtapes appear while skipping 1-track
       # Single clutter.
@@ -189,6 +140,26 @@ let
     };
   };
 
+  allApps = lib.mapAttrs (
+    name: spec:
+    {
+      url = "http://127.0.0.1:${toString cfg.services.${name}.port}";
+      inherit (spec)
+        apiVersion
+        itemEndpoint
+        libraryName
+        categoryField
+        category
+        ;
+      rootFolder = "${mediaDir}/${spec.libraryName}";
+      mediaManagement = commonMediaManagement // {
+        ${spec.unmonitorKey} = true;
+      };
+    }
+    // appExtras.${name}
+  ) specCatalog.specs;
+  appSpecs = lib.filterAttrs (name: _: name != "readarr" || readarr.enable) allApps;
+
   # Prowlarr's FlareSolverr proxy is a zero-cost pass-through unless a response
   # matches CloudFlareDetectionService.IsCloudflareProtected (403/503 challenge),
   # so every remote public indexer defaults to flaresolverr = true while local
@@ -221,7 +192,7 @@ let
   # (installed under Definitions/Custom/), and compiled native C# definitions
   # are required even offline; upstream Cardigann definitions sync from
   # indexers.prowlarr.com and are skipped cleanly when offline (e.g. arr-vm).
-  prowlarrIndexers = [
+  localProwlarrIndexers = [
     {
       name = "BitMagnet";
       implementation = "Torznab";
@@ -239,6 +210,9 @@ let
       flaresolverr = false;
       required = true;
     })
+  ];
+
+  remoteProwlarrIndexers = [
     (mkCardigann {
       name = "EXT Torrents";
       definitionName = "extto";
@@ -308,7 +282,9 @@ let
     prowlarrUrl = "http://127.0.0.1:${toString prowlarr.port}";
     prowlarrDomain = prowlarr.domain;
     flaresolverrUrl = "http://127.0.0.1:${toString flaresolverr.port}/";
-    inherit prowlarrIndexers removedProwlarrIndexers;
+    inherit removedProwlarrIndexers;
+    prowlarrIndexers =
+      localProwlarrIndexers ++ lib.optionals (!cfg.localIndexersOnly) remoteProwlarrIndexers;
     qbittorrent = {
       host = "127.0.0.1";
       inherit (qbittorrent) port;
@@ -333,11 +309,14 @@ let
       downloadsSoulseekDir = "${mediaDir}/downloads/soulseek";
       qbittorrentUrl = "http://127.0.0.1:${toString qbittorrent.port}";
       libraries =
-        lib.mapAttrsToList (app: spec: {
-          inherit app;
-          name = spec.libraryName;
-          path = spec.rootFolder;
-        }) appSpecs
+        lib.mapAttrsToList (
+          app: spec:
+          {
+            name = spec.libraryName;
+            path = spec.rootFolder;
+          }
+          // lib.optionalAttrs (builtins.hasAttr app appSpecs) { inherit app; }
+        ) allApps
         ++ [
           {
             name = "podcasts";
@@ -362,6 +341,29 @@ let
     }
   );
 
+  metrics = cfg.metricsDir;
+  credentials = map (name: "${name}:${config.sops.secrets."arr/${name}_api_key".path}") secretNames;
+  reconcile = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets}";
+  catalog = cfg.services.jellyfin;
+  metricJobs = {
+    audit.command = "${lib.getExe' mediaCliPackage "media-audit"} --metrics";
+    drift = {
+      command = ''${reconcile} "$CREDENTIALS_DIRECTORY" --dry-run'';
+      load = credentials;
+    };
+  }
+  //
+    lib.optionalAttrs
+      (catalog.metricsCredential != null && catalog.port != null && config.services.seerr.enable)
+      {
+        catalog = {
+          command = "${lib.getExe' mediaCliPackage "media-audit"} --catalog ${toString catalog.port}";
+          load = [
+            "jellyfin:${catalog.metricsCredential}"
+            "seerr:${lib.removeSuffix "/" config.services.seerr.configDir}/settings.json"
+          ];
+        };
+      };
   mediaCliPackage =
     pkgs.runCommandLocal "arr-media-cli"
       {
@@ -383,37 +385,143 @@ in
       restartUnits = [ "arr-reconcile.service" ];
     });
 
-    systemd.services.arr-reconcile = {
-      description = "Reconcile Prowlarr and *arr loopback wiring, clients, indexers, and root folders";
-      after = reconcileUnits;
-      wants = reconcileUnits;
-      wantedBy = [ "multi-user.target" ];
-      restartTriggers = [
-        arrTargets
-        cfg.package
+    systemd = {
+      paths.arr-sync-check = {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathChanged = "/var/lib/arr-reconcile/sync.json";
+      };
+      timers = lib.mkIf (metrics != null) (
+        lib.mapAttrs' (
+          name: _:
+          lib.nameValuePair "arr-${name}" {
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnBootSec = "5min";
+              OnUnitInactiveSec = if name == "audit" then "12h" else "15min";
+            };
+          }
+        ) metricJobs
+      );
+      tmpfiles.rules = lib.optional (metrics != null) "d ${toString metrics} 0755 root root - -";
+      services = lib.mkMerge [
+        (lib.mkIf (metrics != null) (
+          lib.mapAttrs' (
+            name: job:
+            lib.nameValuePair "arr-${name}" {
+              description = "Publish aggregate Arr ${name} metrics";
+              after = [ "arr-reconcile.service" ] ++ lib.optional (name == "audit") "podman-qbittorrent.service";
+              serviceConfig = {
+                Type = "oneshot";
+                TimeoutStartSec = "30min";
+                Nice = 15;
+                IOSchedulingClass = "idle";
+                NoNewPrivileges = true;
+                PrivateTmp = true;
+                ProtectHome = true;
+                ProtectSystem = "strict";
+                LoadCredential = job.load or [ ];
+                IPAddressDeny = "any";
+                # qBittorrent shares gluetun's netns, so DNAT rewrites 127.0.0.1 -> gluetun IP before cgroup egress.
+                IPAddressAllow =
+                  if name == "audit" then
+                    [
+                      "localhost"
+                      "${gluetun.network.ipv4.host}/32"
+                    ]
+                  else
+                    "localhost";
+                ReadWritePaths = [ metrics ];
+                StateDirectory = "arr-${name}";
+                StateDirectoryMode = "0700";
+              };
+              enableStrictShellChecks = true;
+              script = ''
+                out=${lib.escapeShellArg "${metrics}/arr-${name}.prom"}
+                tmp=$(mktemp "$out.XXXXXXXX")
+                trap 'rm -f "$tmp"' EXIT
+                ${lib.optionalString (name == "audit") ''
+                  for _ in $(seq 1 30); do
+                    if ${lib.getExe pkgs.curl} -fsS --max-time 2 http://127.0.0.1:${toString qbittorrent.port}/api/v2/app/webapiVersion >/dev/null 2>&1; then
+                      break
+                    fi
+                    sleep 2
+                  done
+                ''}
+                status=0
+                ${job.command} > "$STATE_DIRECTORY/output" || status=$?
+                ${lib.getExe' pkgs.gawk "awk"} '/^arr_[a-z_]+(\{[a-z]+="[a-z]+"\})? [0-9]+([.][0-9]+)?$/ {print}' "$STATE_DIRECTORY/output" > "$tmp"
+                ${lib.optionalString (name == "audit") ''
+                  if [ -f /var/lib/bitmagnet-prune/size ]; then
+                    ${lib.getExe' pkgs.gawk "awk"} '/^arr_bitmagnet_database_bytes [0-9]+$/' /var/lib/bitmagnet-prune/size >> "$tmp"
+                  fi
+                ''}
+                if [ "$status" -eq 0 ] && [ -s "$tmp" ]; then
+                  echo "arr_${name}_last_success_seconds $(date +%s)" >> "$tmp"
+                else
+                  status=1
+                fi
+                echo "arr_${name}_failed $status" >> "$tmp"
+                chmod 0644 "$tmp"
+                mv "$tmp" "$out"
+                exit "$status"
+              '';
+            }
+          ) metricJobs
+        ))
+        {
+          arr-sync-check = {
+            description = "Confirm Prowlarr sync and downstream convergence";
+            after = [ "arr-reconcile.service" ];
+            environment.ARR_SYNC_DIR = "/var/lib/arr-reconcile";
+            serviceConfig = {
+              Type = "oneshot";
+              LoadCredential = credentials;
+              TimeoutStartSec = "8min";
+              ExecStart = "${reconcile} %d --verify-sync";
+              ProtectSystem = "strict";
+              ProtectHome = true;
+              NoNewPrivileges = true;
+              PrivateTmp = true;
+              IPAddressDeny = "any";
+              IPAddressAllow = "localhost";
+            };
+          };
+          arr-reconcile = {
+            description = "Reconcile Prowlarr and *arr loopback wiring, clients, indexers, and root folders";
+            after = reconcileUnits;
+            wants = reconcileUnits;
+            wantedBy = [ "multi-user.target" ];
+            restartTriggers = [
+              arrTargets
+              cfg.package
+            ];
+            # Node.js JIT needs writable executable mappings, and its fs layer
+            # chowns (@chown sits outside @system-service; same exception as
+            # seerr and the servarr units).
+            serviceConfig =
+              removeAttrs cfg.systemdHardening [
+                "MemoryDenyWriteExecute"
+                "ProcSubset"
+              ]
+              // {
+                SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
+                Type = "oneshot";
+                # switch-to-configuration only restarts active units; keep active so
+                # restartTriggers and sops restartUnits re-run reconciliation.
+                RemainAfterExit = true;
+                DynamicUser = true;
+                StateDirectory = "arr-reconcile";
+                StateDirectoryMode = "0700";
+                TimeoutStartSec = "10min";
+                ExecStart = "${reconcile} %d";
+
+                IPAddressDeny = "any";
+                IPAddressAllow = "localhost";
+                LoadCredential = credentials;
+              };
+          };
+        }
       ];
-      # Node.js JIT needs writable executable mappings, and its fs layer
-      # chowns (@chown sits outside @system-service; same exception as
-      # seerr and the servarr units).
-      serviceConfig =
-        removeAttrs cfg.systemdHardening [
-          "MemoryDenyWriteExecute"
-          "ProcSubset"
-        ]
-        // {
-          SystemCallFilter = lib.splitString " " "@system-service ~@privileged @chown";
-          Type = "oneshot";
-          # switch-to-configuration only restarts active units; keep active so
-          # restartTriggers and sops restartUnits re-run reconciliation.
-          RemainAfterExit = true;
-          DynamicUser = true;
-          ExecStart = "${lib.getExe' cfg.package "arr-reconcile"} ${arrTargets} %d";
-          IPAddressDeny = "any";
-          IPAddressAllow = "localhost";
-          LoadCredential = map (
-            name: "${name}:${config.sops.secrets."arr/${name}_api_key".path}"
-          ) secretNames;
-        };
     };
   };
 }

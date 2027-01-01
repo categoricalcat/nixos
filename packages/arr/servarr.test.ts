@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type Client, waitReady } from "./servarr.ts";
+import { type Client, ServarrClient, waitReady } from "./servarr.ts";
 
 class AuthFlakyClient implements Client {
   fails: number;
@@ -49,4 +49,20 @@ test("waitReady reports sorted pending client names on deadline expiry", async (
     waitReady(clients, 0.05, 5),
     /timed out waiting for alpha, zeta: alpha: connect ECONNREFUSED/,
   );
+});
+
+test("preview never sends mutations even for forced writes", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json([]),
+  );
+
+  const client = new ServarrClient("http://localhost", "v1", "");
+  client.preview = true;
+  await client.req("GET", "tag");
+
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    await client.req(method, "tag", { label: "sample" });
+  }
+
+  assert.equal(fetch.mock.callCount(), 1);
 });

@@ -249,17 +249,6 @@
       arch = "amd64";
     };
   };
-  qbittorrent = {
-    pname = "qbittorrent";
-    version = "latest";
-    src = dockerTools.pullImage {
-      imageName = "lscr.io/linuxserver/qbittorrent";
-      imageDigest = "sha256:868760f6cfd3c2c5ecb759ddf95767f054cd2d04a4bae5bc5968274b171c6754";
-      sha256 = "sha256-M7vAzWU1NwuXOp5HfMayd43RhAFRQeMrjaCUOn2jr28=";
-      finalImageTag = "latest";
-      arch = "amd64";
-    };
-  };
   rustortion-plugin = {
     pname = "rustortion-plugin";
     version = "0.3.1";

@@ -1,6 +1,6 @@
 # Arr Stack Setup Guide
 
-This guide covers the manual bootstrap steps required after deploying the Arr stack (Radarr, Sonarr, Lidarr, Readarr, Prowlarr, Bazarr), qBittorrent, and Soulseek (slskd + soularr).
+Use this guide to verify the declarative stack on `yifuwuqi`, review exceptions and recover from interrupted operations. `yirukou` provides the authenticated edge.
 
 ## Pre-Deployment Requirements
 
@@ -35,41 +35,34 @@ Machine clients must use local listeners: the `*.aset.love` names sit behind the
 - API clients (Prowlarr, Recyclarr, soularr, Seerr) keep using the API keys above over loopback, never the gated hostnames.
 - Seerr (`jellyseerr.aset.love`) still has its own login, which it cannot delegate; it sits behind the gate as well.
 
-## 2. Root Folders Configuration
+## 2. Verify libraries
 
-For Radarr, Sonarr, Lidarr, and Readarr, configure the root folders to point to the shared media directory:
+Inspect the active apps' root folders after reconciliation. They should match the paths in [appSpecs](../../../modules/arr/reconcile.nix). Correct managed paths in Nix. The CLI scans the books library for shared files even when Readarr is disabled.
 
-- Add `/persist/media/movies` for Radarr
-- Add `/persist/media/tv` for Sonarr
-- Add `/persist/media/music` for Lidarr
-- Add `/persist/media/books` for Readarr
+## 3. Verify qBittorrent
 
-## 3. qBittorrent Setup
+The Nix-built image runs `qbittorrent-nox` as the qBittorrent user with the media group. The nixpkgs lock controls its version. Podman loads each new image locally and joins the Gluetun container's network namespace. Only Gluetun publishes the WebUI. Torrent traffic remains bound to `tun0`.
 
-The unit enforces the save paths and the network interface on every start, so the only manual check left is the forwarded port:
+Before switching from LinuxServer, run `nix build --no-link .#checks.x86_64-linux.arr-vm`. Compare the live qBittorrent and libtorrent versions in Help → About with the target versions (5.3.2 and 2.1.3 for this lock). Record the torrent count, categories and sample save paths. Check free space for both images and the Nix closure. Keep the existing profile and download mounts in place. No backup is created.
 
-- **Network Interface**: Verify qBittorrent reports the Gluetun interface and the last of the Proton forwarded ports.
-- Paths (`/persist/media/downloads/complete`, `.../incomplete`) are written by the preStart, overriding UI edits of those two settings. Changing them means editing `modules/arr/vpn.nix`.
+After switching, compare the network namespace IDs of the Gluetun and qBittorrent processes with the host. Both containers must share one namespace distinct from the host. Confirm `tun0` in Advanced settings, the forwarded port and the recorded torrents before adding downloads. Stop qBittorrent if isolation fails or the list is empty. Keep the original profile intact and investigate before restarting. Reverting the system generation does not undo profile writes.
 
-## 4. Download Client Integration
+The host and container both use WebUI port `24080`. The proxy hostname and local listener names are allowed. Port validation rejects a mismatched Host port. [Upstream host check](https://github.com/qbittorrent/qBittorrent/blob/master/src/webui/webapplication.cpp)
 
-In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download client:
+Check that unauthenticated browser access reaches Authelia, authenticated access works, and the local apps can reach the client. Loopback and the container bridge gateway remain trusted for automation. Restrict local access accordingly. Check that the default and incomplete paths are under `/persist/media/downloads`. Keep the Gluetun interface binding and verify recovery after a scheduled restart.
 
-- Host: `127.0.0.1`
-- Port: `24080`
-- Category: `music` for Lidarr — the arr app creates the category in qBittorrent on save/test, so nothing has to exist beforehand.
-- Provide the WebUI credentials (localhost is auth-allowlisted, so they can be empty).
+## 4. Verify download clients
 
-## 5. Prowlarr Configuration
+Inspect each app's client and category after `arr-reconcile.service` runs. The service manages them. Resolve duplicate registrations explicitly before making further changes.
 
-- In Prowlarr, add your desired indexers (see below).
-- Add application integrations for Radarr, Sonarr, Lidarr, and Readarr using Prowlarr server `http://127.0.0.1:24696` and each app's local listener (`http://127.0.0.1:24878` Radarr, `http://127.0.0.1:24989` Sonarr, `http://127.0.0.1:24787` Readarr, `http://127.0.0.1:24686` Lidarr) with the API keys from `secrets.yaml`.
-- Sync indexers to the configured applications.
+## 5. Prowlarr configuration
+
+Check `arr-sync-check.service` separately after a sync request. The check follows the command ID and checks downstream indexers. A successful submission alone does not establish completion. Keep manually managed instances distinct from the canonical name and endpoint. An ownership conflict requires review.
 
 **Indexers reconciled declaratively (`arr-reconcile.service`):**
 
 - **Local indexers (no FlareSolverr):**
-  - `BitMagnet` (`http://127.0.0.1:24333/torznab`, `modules/arr/bitmagnet.nix`) — self-hosted DHT crawler built from `pkgs.bitmagnet` sharing Gluetun's ProtonVPN namespace (`HTTP_SERVER_OPTIONS=torznab`, `TMDB_ENABLED=false`, `CLASSIFIER_DELETE_XXX=true`, `DHT_CRAWLER_SCALING_FACTOR=2`), backed by an air-gapped (`--network=none`) PostgreSQL 18 sidecar over `/run/bitmagnet-pg` with a daily `bitmagnet-prune.timer` enforcing a 3 GiB disk ceiling
+  - `BitMagnet` (`http://127.0.0.1:24333/torznab`, `modules/arr/bitmagnet.nix`) — self-hosted DHT crawler built from `pkgs.bitmagnet` sharing Gluetun's ProtonVPN namespace (`HTTP_SERVER_OPTIONS=torznab`, `TMDB_ENABLED=false`, `CLASSIFIER_DELETE_XXX=true`, `DHT_CRAWLER_SCALING_FACTOR=2`), backed by an air-gapped (`--network=none`) PostgreSQL 18 sidecar over `/run/bitmagnet-pg` with a daily `bitmagnet-prune.timer` checking a 3 GiB database target. The job can finish over target and report failure. Check socket readiness, free space and lock contention before retrying
   - `Torrent-Indexer BR` (`torrent-indexer`, `http://127.0.0.1:24181/`) — local container scraping Brazilian public trackers for pt-BR content (uses FlareSolverr internally inside Gluetun's netns)
 - **Custom Cardigann (`/var/lib/prowlarr/Definitions/Custom/`, tagged `flaresolverr`):**
   - `EXT Torrents` (`extto`, `https://extto.org/`) — Meilisearch JSON aggregator with IMDb ID search
@@ -81,12 +74,7 @@ In each Arr app (Radarr, Sonarr, Lidarr, Readarr), add qBittorrent as a download
 
 **FlareSolverr:** `arr-reconcile` ensures a `flaresolverr` tag exists in Prowlarr, attaches it to the `FlareSolverr` proxy (`http://127.0.0.1:24191/`, host publish of the gluetun mapping `24191:8191`), and tags every remote public indexer above (Prowlarr only routes a request through FlareSolverr when `CloudFlareDetectionService.IsCloudflareProtected` detects an actual 403/503 Cloudflare challenge; unchallenged responses incur zero proxy overhead, while local loopback indexers `BitMagnet` and `Torrent-Indexer BR` stay untagged). `modules/arr/vpn.nix` patches `pkgs.flaresolverr` with `flaresolverr-turnstile.patch` (`FlareSolverr/FlareSolverr#1841`) to click Cloudflare's delayed Turnstile checkbox via CDP instead of premature Tab presses. `torrent-indexer` shares the gluetun namespace, so it reaches FlareSolverr at `http://127.0.0.1:8191` via `FLARESOLVERR_ADDRESS` (set in `modules/arr/services.nix`).
 
-**Known limitation — LimeTorrents and Lidarr:** Prowlarr refuses to sync LimeTorrents to Lidarr because its sync test (keywordless query with music categories) returns no results. Workaround: in Lidarr, add it manually via **Add Indexer > Torznab**:
-
-- Name: `LimeTorrents (Prowlarr)`
-- URL: `http://localhost:24696/<LimeTorrents-id>/` (the id is the one shown in Prowlarr's indexer list; keep `apiPath` `/api`)
-
-Also remove any stale manual Torznab entries in Lidarr pointing at `prowlarr.aset.love/1` (a duplicate of The Pirate Bay).
+The Lidarr exception for LimeTorrents is managed by the reconciler when that Prowlarr registration exists. Review stale entries by identity before removing anything.
 
 ## 6. Recyclarr (TRaSH Guides Sync)
 
@@ -161,12 +149,27 @@ Pinepods (`modules/services/media/pinepods.nix`) is a podcast catcher. It downlo
 
 ## 11. Media Audit & Safe Removal (Forever-Seeding Setup)
 
-Because `/persist/media/downloads/complete` and `/persist/media/{movies,tv,music,books}` sit on the same ext4 filesystem and `arr-reconcile` pins `copyUsingHardlinks = true`, imported torrents share inodes (`nlink = 2`) with zero duplicated disk space. qBittorrent intentionally has no seeding limits so torrents seed until manually removed; `downloads/soulseek/failed_imports` is auto-pruned after 14 days by `systemd-tmpfiles-clean.timer`.
+The shared filesystem supports hardlinks. Check actual device and inode identity before assuming an import used them. The dashboard measures allocated space with a single traversal of the media root. Directory totals overlap. The audit estimates logical file size over its configured roots and excludes incomplete qBittorrent downloads.
 
-Two host-bound CLIs from `yi.services.arr.cliPackage` automate inspection and safe removal:
+- `media-audit --json` reports links, untracked files, suspected copies, incomplete evidence and orphan candidates. Equal sizes alone cannot establish duplication. A failed scan invalidates cleanup.
+- `media-rm <library-item-directory>` and `media-rm --orphan-torrent <hash>` preview the operation. Review the exact item and every affected download before adding `--apply`. Use `--keep-torrents` for a library-only removal or `--no-seerr` to leave request state alone.
+- The planner checks completion, ownership and hardlinks. The CLI checks the qBittorrent file list and revalidates before deletion. A retained link or ambiguous ownership can block cleanup. Concurrent changes remain possible across independent APIs.
+- Keep the private record printed before apply. Run `media-rm --recover <record.jsonl>` with its basename as the same user. This reads the record and current download inventory without deleting anything. Compare the recorded IDs in Arr and Seerr with current records. A pending request may already have succeeded. Never repeat a step on the strength of a timeout. Verify remaining files and run a new dry-run only for confirmed outstanding work. If a library item is already gone, review remaining torrents by full hash individually. A journal cannot recover deleted files.
 
-- **`media-audit [--json]`** (runs as `yi`, read-only, zero secrets): scans `/persist/media` inodes and queries loopback qBittorrent to map every library folder to its exact torrent hash(es) and flag suspected copies, orphan torrents (`nlink = 1`, not in any library), untracked files in `downloads/complete`, and `downloads/soulseek` leftovers.
-- **`media-rm <library-path> [--apply] [--keep-torrents] [--no-seerr]`** (dry-run by default; run via `su -` so it can read `/run/secrets/arr/*_api_key` and Seerr's `settings.json`): deletes the item + library files via its \*arr API, removes only qBittorrent torrents whose inodes belong exclusively to the removed item (protecting shared season/multi-item packs), and clears the Seerr media record. Jellyfin drops removed files automatically via `EnableRealtimeMonitor = true`.
-- **`media-rm --orphan-torrent <hash-prefix-or-name> [--apply]`**: deletes a seeding torrent and its files only after proving zero inodes are hardlinked into any library.
+## 12. Monitoring and optional controls
 
-If deleting manually via the web UIs instead of `media-rm`, only two steps are needed: delete the item (with files) in Radarr/Sonarr/Lidarr/Readarr (or **Manage -> Remove from Radarr/Sonarr** + **Clear Data** in Seerr), then delete the matching torrent + files in qBittorrent. Prowlarr, Bazarr, and Jellyfin never need manual cleanup.
+`arr-drift.timer` checks every 15 minutes. `arr-audit.timer` checks every 12 hours. The drift job uses `arr-reconcile --dry-run` through the configured unit with its targets and credentials. A normal reconciliation can refresh masked fields even with zero detected changes. Check failed units, missing measurements and stale results before acting on counts. Queue age describes only entries in the first 100 that supply an added timestamp. The root space warning starts below 10% for 15 minutes.
+
+Set the following under `yi.services.arr` only after checking the deployment.
+
+- `services.qbittorrent.restrictDownloads` mounts only the complete and incomplete directories alongside configuration. Check every saved content path and category override first. Confirm a representative resume and import. Disable the restriction again if legacy paths are inaccessible.
+- `services.qbittorrent.reserveBytes` defaults to zero. Choose a reserve using peak growth and maintenance needs. The minute timer pauses active downloads below that reserve and resumes recorded stops at 125% of it. Review the stop record when intervening manually. This is a sampled control, not a quota.
+- `services.jellyfin.metricsCredential` accepts the runtime file path for a Jellyfin API credential. With Seerr enabled, the catalog timer polls every 15 minutes. Latency starts at request creation for approved non-4K requests created since monitoring began. The first poll with full Seerr availability and matching Jellyfin media type and TMDB ID ends the interval. Series matching relies on Seerr for completeness. Pending and excluded requests are counted separately. English and Portuguese coverage counts each movie or episode once per language, including embedded and external tracks. Unknown stream metadata is counted separately and remains in the eligible denominator.
+
+## 13. Readarr and rollback
+
+[Readarr retired](https://github.com/Readarr/Readarr/blob/develop/README.md). The registry switch `readarrEnabled` in [addresses.nix](../../../modules/addresses.nix) defaults to true. Before disabling, back up state, inventory books, and review any existing Prowlarr registration manually. Disabling stops management of that registration and removes the proxy entry on the next coordinated rollout. Keep the original database and the Jellyfin books library.
+
+[Audiobookshelf](https://github.com/advplyr/audiobookshelf) supports audiobook metadata and basic ebook reading. [BookLore](https://github.com/booklore-app/booklore) points to BookOrbit for active development. Neither is validated here as a replacement for Readarr automation. Trial Portuguese titles, accented names, multiple editions, EPUB and multi-part M4B against a restored copy. Compare IDs, assignments and paths. Keep Readarr isolated if the trial fails.
+
+For rollback, stop further rollout and select the previous known-good configuration on each affected host. Recheck authentication, client paths and imports. Reverting Nix configuration cannot recover deleted files.

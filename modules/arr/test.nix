@@ -1,6 +1,6 @@
 # Full-stack VM integration check for the arr package: real Servarr daemons,
 # Bazarr Dynaconf wiring, arr-reconcile, custom Cardigann parser, and
-# qBittorrent 5.x [WebUI] HostHeaderValidation=false behind a port remap.
+# qBittorrent 5.x [WebUI] host validation with matching ports and a mismatched proxy.
 {
   sopsNix,
   arrPackage ? null,
@@ -40,6 +40,7 @@ in
       ...
     }:
     let
+      qbtImage = config.yi.services.arr.services.qbittorrent.imageStream;
       stubScript = pkgs.writeText "arr-vm-stubs.py" ''
         import http.server
         import json
@@ -151,6 +152,8 @@ in
 
       virtualisation = {
         cores = 4;
+        diskSize = 4096;
+        podman.enable = true;
         # Seven Servarr .NET daemons plus Jellyfin and qBittorrent; 3072 MiB
         # OOM-killed the guest under CI load after the nixpkgs .NET bump.
         memorySize = 4096;
@@ -167,6 +170,7 @@ in
       };
 
       yi.services.arr = {
+        localIndexersOnly = true;
         enable = true;
         package = arrPackage;
         systemdHardening = (import ../hardening).baseline;
@@ -229,6 +233,7 @@ in
       };
 
       systemd = {
+
         # OCI containers and Seerr/VPN/Soularr timers stay disabled in the offline VM.
         timers = {
           "restart-gluetun".enable = lib.mkForce false;
@@ -302,38 +307,71 @@ in
             serviceConfig.ExecStart = "${lib.getExe pkgs.python3} ${stubScript}";
           };
 
-          # Real qBittorrent listening on 8080 behind a 24080->8080 proxy, reproducing
-          # the container port-remap where [WebUI] HostHeaderValidation=false is required.
+          # Keep a remapped proxy for the negative port-mismatch case.
           arr-test-qbittorrent = {
+
             wantedBy = [ "multi-user.target" ];
             before = [ "arr-reconcile.service" ];
-            environment.HOME = "/var/lib/test-qbt";
+            # Reproduce LinuxServer's XDG layout before testing the image switch.
+            environment = {
+              HOME = "/var/lib/test-qbt";
+              XDG_CONFIG_HOME = "/var/lib/test-qbt";
+              XDG_DATA_HOME = "/var/lib/test-qbt";
+            };
             preStart = ''
-              conf=/var/lib/test-qbt/.config/qBittorrent/qBittorrent.conf
+              conf=/var/lib/test-qbt/qBittorrent/qBittorrent.conf
               mkdir -p "$(dirname "$conf")"
               ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI LocalHostAuth false
-              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI HostHeaderValidation false
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI HostHeaderValidation true
+              ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI ServerDomains '"localhost;127.0.0.1"'
               ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI AuthSubnetWhitelistEnabled true
               ${lib.getExe' pkgs.crudini "crudini"} --set "$conf" WebUI AuthSubnetWhitelist "127.0.0.1/32"
             '';
             serviceConfig = {
               StateDirectory = "test-qbt";
-              ExecStart = "${lib.getExe' pkgs.qbittorrent-nox "qbittorrent-nox"} --webui-port=8080 --confirm-legal-notice";
+              ExecStart = "${lib.getExe' pkgs.qbittorrent-nox "qbittorrent-nox"} --webui-port=${toString ports.qbittorrent} --confirm-legal-notice";
             };
           };
 
+          # Exercise the same dependency edges in a network-free namespace.
+          arr-vpn-fixture.serviceConfig = {
+            Type = "exec";
+            ExecStart = "${lib.getExe' pkgs.coreutils "sleep"} infinity";
+            ExecStartPre = "${lib.getExe' pkgs.coreutils "test"} -e /run/arr-vpn-ready";
+            PrivateNetwork = true;
+          };
+          arr-vpn-client = {
+            bindsTo = [ "arr-vpn-fixture.service" ];
+            after = [ "arr-vpn-fixture.service" ];
+            partOf = [ "arr-vpn-fixture.service" ];
+            unitConfig.JoinsNamespaceOf = "arr-vpn-fixture.service";
+            serviceConfig = {
+              Type = "exec";
+              PrivateNetwork = true;
+              ExecStart = "${lib.getExe' pkgs.coreutils "sleep"} infinity";
+            };
+          };
           arr-test-qbt-proxy = {
             after = [ "arr-test-qbittorrent.service" ];
             requires = [ "arr-test-qbittorrent.service" ];
             wantedBy = [ "multi-user.target" ];
             before = [ "arr-reconcile.service" ];
-            serviceConfig.ExecStart = "${lib.getExe pkgs.socat} TCP-LISTEN:${toString ports.qbittorrent},bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:8080";
+            serviceConfig.ExecStart = "${lib.getExe pkgs.socat} TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork TCP:127.0.0.1:${toString ports.qbittorrent}";
           };
         };
       };
 
       environment.systemPackages = [
         config.yi.services.arr.cliPackage
+        pkgs.util-linux
+        (pkgs.writeShellApplication {
+          name = "arr-test-load-qbt";
+          runtimeInputs = [ pkgs.podman ];
+          text = ''
+            ${qbtImage} | podman load
+            podman tag ${qbtImage.imageName}:${qbtImage.imageTag} localhost/arr-test:latest
+          '';
+        })
         pkgs.curl
         pkgs.jq
         pkgs.python3
@@ -378,11 +416,43 @@ in
     arr.wait_for_unit("arr-reconcile.service")
     arr.wait_for_unit("bazarr.service")
 
-    with subtest("qBittorrent [WebUI] HostHeaderValidation=false accepts port-remapped Host"):
+    with subtest("Namespace startup failure, isolation, replacement and shutdown"):
+        arr.fail("systemctl start arr-vpn-client.service")
+        arr.succeed("touch /run/arr-vpn-ready && systemctl start arr-vpn-client.service")
+        def namespace(unit):
+            return arr.succeed(f"readlink /proc/$(systemctl show -p MainPID --value {unit})/ns/net").strip()
+        def invocation(unit):
+            return arr.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
+
+        def assert_isolated():
+            client_ns = namespace("arr-vpn-client")
+            fixture_ns = namespace("arr-vpn-fixture")
+            host_ns = arr.succeed("readlink /proc/1/ns/net").strip()
+            assert client_ns == fixture_ns and client_ns != host_ns, (
+                f"VPN namespace mismatch: client={client_ns}, fixture={fixture_ns}, host={host_ns}"
+            )
+
+        assert_isolated()
+        units = ("arr-vpn-fixture", "arr-vpn-client")
+        before = {unit: invocation(unit) for unit in units}
+        arr.succeed("systemctl restart arr-vpn-fixture.service")
+        arr.wait_for_unit("arr-vpn-client.service")
+        # Namespace inode numbers can be reused after both processes exit.
+        for unit in units:
+            current = invocation(unit)
+            assert current and current != before[unit], f"{unit} did not restart"
+        assert_isolated()
+        arr.succeed("systemctl stop arr-vpn-fixture.service")
+        arr.fail("systemctl is-active --quiet arr-vpn-client.service")
+
+    with subtest("qBittorrent accepts matching WebUI port and rejects unknown hosts and remaps"):
+        arr.fail("curl -fsS http://127.0.0.1:8080/api/v2/app/webapiVersion")
+        arr.fail("curl -fsS -H 'Host: unknown.invalid' http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/webapiVersion")
         ver = arr.succeed(
             "curl -sf http://127.0.0.1:${toString ports.qbittorrent}/api/v2/app/webapiVersion"
         ).strip()
         assert ver, "empty qBittorrent webapiVersion"
+        arr.succeed("curl -fsS -o /dev/null -H 'Host: localhost:${toString ports.qbittorrent}' http://127.0.0.1:${toString ports.qbittorrent}/")
 
         # Exercise the exact setPreferences payload used by qbittorrent-trackers.service.
         arr.succeed(
@@ -397,7 +467,7 @@ in
         assert prefs["add_trackers_enabled"] is True, prefs
         assert prefs["add_trackers"] == "udp://tracker.example.invalid:6969/announce\nhttp://tracker2.example.invalid:80/announce", prefs
 
-    with subtest("Prowlarr has FlareSolverr + tag, custom/native indexers, and all 4 Applications"):
+    with subtest("Prowlarr has FlareSolverr + tag, local indexers, and all 4 Applications"):
         tags = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/tag", KEYS["prowlarr"])
         flare_tag = next(t for t in tags if t["label"] == "flaresolverr")
         flare_tag_id = flare_tag["id"]
@@ -424,18 +494,6 @@ in
         assert flare_tag_id not in ti["tags"]
         # Exercise the real Cardigann YAML parser against the JSON stub.
         api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/indexer/test", KEYS["prowlarr"], "POST", ti)
-
-        ext = by_name["EXT Torrents"]
-        assert ext["implementation"] == "Cardigann"
-        assert ext["definitionName"] == "extto"
-        assert ext["appProfileId"] > 0 and ext["enable"] is True
-        assert flare_tag_id in ext["tags"], f"EXT Torrents missing flaresolverr tag: {ext}"
-
-        for native in ("Knaben", "SubsPlease", "TorrentsCSV"):
-            entry = by_name[native]
-            assert entry["implementation"] == native
-            assert entry["appProfileId"] > 0 and entry["enable"] is True
-            assert flare_tag_id in entry["tags"], f"{native} missing flaresolverr tag: {entry}"
 
         apps = api("http://127.0.0.1:${toString ports.prowlarr}/api/v1/applications", KEYS["prowlarr"])
         assert {a["implementation"].lower() for a in apps} == {"radarr", "sonarr", "lidarr", "readarr"}
@@ -675,6 +733,54 @@ in
         out2 = arr.succeed(f"journalctl _SYSTEMD_INVOCATION_ID={shlex.quote(inv_id2)} --no-pager")
         assert "prowlarr_changed=False, app_updates=0" in out2, f"expected zero updates on converged run, got:\n{out2}"
 
+    with subtest("Lidarr LimeTorrents reconciles against real Lidarr without enable drift"):
+        seed_limetorrents = textwrap.dedent("""\
+            import json, urllib.request
+            def call(url, key, method="GET", body=None):
+                req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method, headers={"X-Api-Key": key, "Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    raw = r.read().decode()
+                    return json.loads(raw) if raw else None
+
+            pkey = "e5555555555555555555555555555555"
+            pbase = "http://127.0.0.1:${toString ports.prowlarr}/api/v1"
+            schemas = call(f"{pbase}/indexer/schema", pkey)
+            ti = next(i for i in call(f"{pbase}/indexer", pkey) if i["name"] == "Torrent-Indexer BR")
+            lt_schema = next(s for s in schemas if s["implementation"] == "Torznab")
+            lt_schema["name"] = "LimeTorrents-UI"
+            lt_schema["enable"] = False
+            lt_schema["appProfileId"] = ti["appProfileId"]
+            for f in lt_schema["fields"]:
+                if f["name"] == "baseUrl":
+                    f["value"] = "http://127.0.0.1:${toString ports.bitmagnet}"
+                elif f["name"] == "apiPath":
+                    f["value"] = "/torznab/api"
+                elif f["name"] == "apiKey":
+                    f["value"] = "dummy"
+            call(f"{pbase}/indexer?forceSave=true", pkey, "POST", lt_schema)
+        """)
+        arr.succeed(f"python3 -c {shlex.quote(seed_limetorrents)}")
+        arr.wait_until_succeeds(
+            f"curl -sf -H 'X-Api-Key: {KEYS['prowlarr']}' http://127.0.0.1:${toString ports.prowlarr}/api/v1/command"
+            " | jq -e 'all(.[]; ((.commandName // .name // \"\") != \"ApplicationIndexerSync\") or (.status != \"queued\" and .status != \"started\"))'"
+            f" && curl -sf -H 'X-Api-Key: {KEYS['lidarr']}' http://127.0.0.1:${toString ports.lidarr}/api/v1/indexer"
+            " | jq -e 'any(.[]; (.name | contains(\"LimeTorrents-UI\")))'",
+            timeout=dt.timedelta(seconds=60),
+        )
+
+        arr.succeed("systemctl reset-failed arr-reconcile.service; systemctl restart arr-reconcile.service")
+        lidarr_indexers = api("http://127.0.0.1:${toString ports.lidarr}/api/v1/indexer", KEYS["lidarr"])
+        lt_lidarr = next((i for i in lidarr_indexers if i["name"] == "LimeTorrents (Prowlarr)"), None)
+        assert lt_lidarr is not None, lidarr_indexers
+        assert "enable" not in lt_lidarr, lt_lidarr
+        assert lt_lidarr["enableRss"] is True, lt_lidarr
+
+        arr.succeed("systemctl reset-failed arr-reconcile.service; systemctl restart arr-reconcile.service")
+        inv_id3 = arr.succeed("systemctl show -p InvocationID --value arr-reconcile.service").strip()
+        arr.succeed("journalctl --sync")
+        out3 = arr.succeed(f"journalctl _SYSTEMD_INVOCATION_ID={shlex.quote(inv_id3)} --no-pager")
+        assert "prowlarr_changed=False, app_updates=0" in out3, f"expected zero updates on second LimeTorrents run, got:\n{out3}"
+
     with subtest("Bazarr connects to Radarr and Sonarr via declarative Dynaconf settings"):
         arr.wait_until_succeeds(
             "journalctl -u bazarr.service --no-pager | grep -q 'SignalR client for Radarr is connected'",
@@ -738,6 +844,7 @@ in
                     assert r.status == 200
                 return info_hash, path
 
+            os.makedirs("/persist/media/podcasts", exist_ok=True)
             os.makedirs("/persist/media/movies/SampleMovie", exist_ok=True)
             os.makedirs("/persist/media/downloads/soulseek/failed_imports/Bad", exist_ok=True)
             linked_hash, linked_path = add_torrent("linked.mkv", b"A" * 16384)
@@ -776,5 +883,56 @@ in
         )
         arr.succeed("test ! -e /persist/media/downloads/complete/orphan.mkv")
         arr.succeed("test -f /persist/media/movies/SampleMovie/linked.mkv")
+
+    with subtest("Reopen a populated LinuxServer-style profile in the Nix image"):
+        arr.succeed("systemctl stop arr-test-qbt-proxy.service arr-test-qbittorrent.service")
+        resume = f"/var/lib/test-qbt/qBittorrent/BT_backup/{linked_hash}.fastresume"
+        arr.succeed(f"test -s {resume}")
+        arr.succeed("chown -R qbittorrent:media /var/lib/test-qbt /persist/media/downloads")
+        arr.succeed("arr-test-load-qbt")
+        run_qbt = (
+            "podman run -d --name arr-resume --pull=never --network=container:gluetun --stop-timeout=30 "
+            "-v /var/lib/test-qbt:/config -v /persist/media:/persist/media localhost/arr-test:latest"
+        )
+        arr.fail(run_qbt)
+        arr.fail("podman container exists arr-resume")
+        arr.succeed("podman run -d --name gluetun --pull=never --network=none --entrypoint /bin/sleep localhost/arr-test:latest infinity")
+        arr.succeed(run_qbt)
+        vpn_pid = arr.succeed("podman inspect --format '{{.State.Pid}}' gluetun").strip()
+        pid = arr.succeed("podman inspect --format '{{.State.Pid}}' arr-resume").strip()
+        arr.succeed(f"test $(stat -c %u /proc/{pid}) = $(id -u qbittorrent)")
+        arr.succeed(f"test /proc/{pid}/ns/net -ef /proc/{vpn_pid}/ns/net")
+        arr.fail(f"test /proc/{pid}/ns/net -ef /proc/1/ns/net")
+        query = f"nsenter --target {pid} --net curl -fsS http://127.0.0.1:${toString ports.qbittorrent}/api/v2/torrents/info"
+        arr.wait_until_succeeds(
+            query + f""" | jq -e 'any(.[]; .hash == "{linked_hash}" and .progress == 1 and (.save_path | rtrimstr("/")) == "/persist/media/downloads/complete" and .state != "missingFiles")'""",
+            timeout=dt.timedelta(seconds=60),
+        )
+        arr.succeed("podman stop arr-resume")
+        assert arr.succeed("podman inspect --format '{{.State.ExitCode}}' arr-resume").strip() == "0"
+        arr.succeed(f"test -s {resume}")
+
+        run_restricted = (
+            "podman run -d --name arr-restricted --pull=never --network=container:gluetun --stop-timeout=30 "
+            "-v /var/lib/test-qbt:/config "
+            "-v /persist/media/downloads/complete:/persist/media/downloads/complete "
+            "-v /persist/media/downloads/incomplete:/persist/media/downloads/incomplete "
+            "localhost/arr-test:latest"
+        )
+        arr.succeed(run_restricted)
+        restricted_pid = arr.succeed("podman inspect --format '{{.State.Pid}}' arr-restricted").strip()
+        arr.wait_until_succeeds(
+            f"nsenter --target {restricted_pid} --net curl -fsS http://127.0.0.1:${toString ports.qbittorrent}/api/v2/torrents/info"
+            f""" | jq -e 'any(.[]; .hash == "{linked_hash}" and .progress == 1 and (.save_path | rtrimstr("/")) == "/persist/media/downloads/complete" and .state != "missingFiles")'""",
+            timeout=dt.timedelta(seconds=60),
+        )
+        arr.fail("podman exec arr-restricted test -e /persist/media/movies")
+        arr.succeed(
+            "test $(stat -c '%d:%i' /persist/media/downloads/complete/linked.mkv)"
+            " = $(stat -c '%d:%i' /persist/media/movies/SampleMovie/linked.mkv)"
+        )
+        arr.succeed("podman stop arr-restricted && podman stop gluetun")
+        assert arr.succeed("podman inspect --format '{{.State.ExitCode}}' arr-restricted").strip() == "0"
+        arr.succeed(f"test -s {resume}")
   '';
 }

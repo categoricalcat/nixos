@@ -68,6 +68,55 @@ let
     };
   };
   flaresolverrRef = "${flaresolverrImage.imageName}:${flaresolverrImage.imageTag}";
+  webPort = toString qbittorrent.port;
+  qbtUser = "${toString config.users.users.qbittorrent.uid}:${toString mediaGid}";
+  qbtStart = pkgs.writeShellApplication {
+    name = "start-qbittorrent";
+    text = ''
+      umask 0002
+      exec ${lib.getExe' pkgs.qbittorrent-nox "qbittorrent-nox"} --webui-port=${webPort} --confirm-legal-notice
+    '';
+  };
+  qbtImage = pkgs.dockerTools.streamLayeredImage {
+    name = "localhost/qbittorrent-nix";
+    contents = [
+      pkgs.dockerTools.caCertificates
+      pkgs.dockerTools.fakeNss
+      pkgs.dockerTools.binSh
+      pkgs.coreutils
+    ];
+    extraCommands = ''
+      mkdir -p tmp config
+      chmod 1777 tmp
+    '';
+    config = {
+      User = qbtUser;
+      Entrypoint = [
+        (lib.getExe' pkgs.dumb-init "dumb-init")
+        "--"
+        (lib.getExe qbtStart)
+      ];
+      # Match LinuxServer's profile layout, including qBittorrent/BT_backup.
+      Env = [
+        "HOME=/config"
+        "XDG_CONFIG_HOME=/config"
+        "XDG_DATA_HOME=/config"
+        "LANG=C.UTF-8"
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+      ];
+      WorkingDir = "/config";
+    };
+  };
+  qbtRef = "${qbtImage.imageName}:${qbtImage.imageTag}";
+  webHosts = lib.concatStringsSep ";" (
+    lib.unique [
+      "localhost"
+      "127.0.0.1"
+      qbittorrent.domain
+    ]
+  );
+  # Qt's INI parser treats unquoted semicolons as comments.
+  webHostsIni = ''"${webHosts}"'';
   gluetunUnit = "podman-gluetun.service";
   # Podman cannot replace Gluetun while a shared-network-namespace container remains.
   gluetunConsumers = [
@@ -140,9 +189,11 @@ let
       wgetFlags = if retry then "--retry-connrefused" else "-T 2 -t 1";
       tail = lib.optionalString (!retry) " || true";
     in
-    "/bin/sh -c 'port={{PORTS}}; port=\${port##*,}; wget -q -O- ${wgetFlags} --post-data \"json=${shellJson}\" http://127.0.0.1:8080/api/v2/app/setPreferences${tail}'";
+    "/bin/sh -c 'port={{PORTS}}; port=\${port##*,}; wget -q -O- ${wgetFlags} --post-data \"json=${shellJson}\" http://127.0.0.1:${webPort}/api/v2/app/setPreferences${tail}'";
 in
 lib.mkIf cfg.enable {
+  yi.services.arr.services.qbittorrent.imageStream = qbtImage;
+
   sops.secrets = {
     "services/proton/wireguard_private_key" = { };
   };
@@ -158,7 +209,8 @@ lib.mkIf cfg.enable {
 
       [WebUI]
       LocalHostAuth=false
-      HostHeaderValidation=false
+      HostHeaderValidation=true
+      ServerDomains=${webHostsIni}
       AuthSubnetWhitelistEnabled=true
       AuthSubnetWhitelist=127.0.0.1/32, ${gluetunNetwork.ipv4.gateway}/32
     '';
@@ -227,7 +279,7 @@ lib.mkIf cfg.enable {
         "${gluetunAuthConfig}:/gluetun/auth/config.toml:ro"
       ];
       ports = [
-        "127.0.0.1:${toString qbittorrent.port}:8080"
+        "127.0.0.1:${webPort}:${webPort}"
         "127.0.0.1:${toString gluetun.port}:${toString gluetun.internalPort}"
         "127.0.0.1:${toString flaresolverr.port}:${toString flaresolverr.internalPort}"
         # Containers sharing gluetun's namespace publish through it
@@ -238,26 +290,28 @@ lib.mkIf cfg.enable {
     };
 
     qbittorrent = {
-      inherit (qbittorrent) image;
+      image = qbtRef;
+      pull = "never";
+      user = qbtUser;
       dependsOn = [ "gluetun" ];
-      # The s6 init must run as root to drop to PUID/PGID; the app itself
-      # runs as the pinned account below.
-      rootReason = "linuxserver s6-overlay init runs as root and drops to PUID/PGID";
       extraOptions = [
-        "--network=container:${gluetunNetwork.name}"
+        "--network=container:gluetun"
         # SIGTERM saves resume data, then waits up to Session\ShutdownTimeout
         # (preStart) for libtorrent teardown; podman's 10s default SIGKILLs it.
         "--stop-timeout=30"
       ];
-      environment = {
-        UMASK = "002";
-        PUID = toString config.users.users.qbittorrent.uid;
-        PGID = toString mediaGid;
-      };
       volumes = [
         "${containerVolumesDir}/qbittorrent:/config"
-        "${mediaDir}:${mediaDir}"
-      ];
+      ]
+      ++ (
+        if qbittorrent.restrictDownloads then
+          map (sub: "${mediaDir}/downloads/${sub}:${mediaDir}/downloads/${sub}") [
+            "complete"
+            "incomplete"
+          ]
+        else
+          [ "${mediaDir}:${mediaDir}" ]
+      );
     };
 
     flaresolverr = {
@@ -280,6 +334,22 @@ lib.mkIf cfg.enable {
     ];
 
     services = {
+      arr-pressure = lib.mkIf (qbittorrent.reserveBytes > 0) {
+        description = "Pause active downloads below the media reserve";
+        serviceConfig = {
+          Type = "oneshot";
+          DynamicUser = true;
+          StateDirectory = "arr-pressure";
+          StateDirectoryMode = "0700";
+          IPAddressDeny = "any";
+          # qBittorrent shares gluetun's netns, so DNAT rewrites 127.0.0.1 -> gluetun IP before cgroup egress.
+          IPAddressAllow = [
+            "localhost"
+            "${gluetunNetwork.ipv4.host}/32"
+          ];
+          ExecStart = "${lib.getExe' cfg.package "arr-pressure"} ${lib.escapeShellArg mediaDir} http://127.0.0.1:${toString qbittorrent.port} ${toString qbittorrent.reserveBytes}";
+        };
+      };
       "podman-gluetun".serviceConfig = {
         # A port-forwarding give-up exits gluetun with status 0, which
         # Restart=on-failure (oci-containers.nix) ignores; Restart=always +
@@ -309,29 +379,32 @@ lib.mkIf cfg.enable {
             conf = "${qbtDir}/qBittorrent/qBittorrent.conf";
           in
           ''
-            mkdir -p ${lib.escapeShellArg "${qbtDir}/qBittorrent"}
+              set -o pipefail
+              ${podmanBin} image exists ${qbtRef} || ${qbtImage} | ${podmanBin} load
+              mkdir -p ${lib.escapeShellArg "${qbtDir}/qBittorrent"}
 
-            if [ ! -f ${lib.escapeShellArg conf} ]; then
-              cp ${config.sops.templates."qbittorrent.conf".path} ${lib.escapeShellArg conf}
-            fi
+              if [ ! -f ${lib.escapeShellArg conf} ]; then
+                cp ${config.sops.templates."qbittorrent.conf".path} ${lib.escapeShellArg conf}
+              fi
 
-            # Always enforce auth / interface settings (qBittorrent 5.x reads [BitTorrent]/[WebUI])
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\Interface'        tun0
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\InterfaceName'    tun0
-            ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      LocalHostAuth              false
-            ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      HostHeaderValidation       false
-            ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      AuthSubnetWhitelistEnabled true
-            ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      AuthSubnetWhitelist        "127.0.0.1/32, ${gluetunNetwork.ipv4.gateway}/32"
+              # Always enforce auth / interface settings (qBittorrent 5.x reads [BitTorrent]/[WebUI])
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\Interface'        tun0
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\InterfaceName'    tun0
+              ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      LocalHostAuth              false
+              ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      HostHeaderValidation       true
+            ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI ServerDomains ${lib.escapeShellArg webHostsIni}
+              ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      AuthSubnetWhitelistEnabled true
+              ${crudiniBin} --set ${lib.escapeShellArg conf} WebUI      AuthSubnetWhitelist        "127.0.0.1/32, ${gluetunNetwork.ipv4.gateway}/32"
 
-            # Bound libtorrent teardown (default -1: unlimited).
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\ShutdownTimeout' 5
+              # Bound libtorrent teardown (default -1: unlimited).
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\ShutdownTimeout' 5
 
-            # Default save paths, so a fresh volume never downloads into the container.
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\DefaultSavePath' ${lib.escapeShellArg "${mediaDir}/downloads/complete"}
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPathEnabled' true
-            ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPath'        ${lib.escapeShellArg "${mediaDir}/downloads/incomplete"}
+              # Default save paths, so a fresh volume never downloads into the container.
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\DefaultSavePath' ${lib.escapeShellArg "${mediaDir}/downloads/complete"}
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPathEnabled' true
+              ${crudiniBin} --set ${lib.escapeShellArg conf} BitTorrent 'Session\TempPath'        ${lib.escapeShellArg "${mediaDir}/downloads/incomplete"}
 
-            ${findBin} ${lib.escapeShellArg qbtDir} \( ! -user qbittorrent -o ! -group media \) -exec chown -h qbittorrent:media {} +
+              ${findBin} ${lib.escapeShellArg qbtDir} \( ! -user qbittorrent -o ! -group media \) -exec chown -h qbittorrent:media {} +
           '';
       };
 
@@ -370,6 +443,13 @@ lib.mkIf cfg.enable {
     };
 
     timers = {
+      arr-pressure = lib.mkIf (qbittorrent.reserveBytes > 0) {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "3min";
+          OnUnitInactiveSec = "1min";
+        };
+      };
       "restart-gluetun" = {
         description = "Timer to restart Gluetun VPN";
         wantedBy = [ "timers.target" ];

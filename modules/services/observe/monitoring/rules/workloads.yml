@@ -14,6 +14,42 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.name }} is restarting repeatedly on {{ $labels.instance }}"
+  - name: arr-reliability
+    rules:
+      - alert: ArrMaintenanceFailed
+        expr: node_systemd_unit_state{host="yifuwuqi",name=~"(arr-.*|bitmagnet-prune)\\.service",state="failed"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} failed on {{ $labels.host }}"
+      - alert: ArrInventoryIncomplete
+        expr: |
+          node_disk_scan_success{host="yifuwuqi"} == 0
+          or time() - node_disk_scan_timestamp_seconds{host="yifuwuqi"} > 129600
+          or time() - arr_audit_last_success_seconds{host="yifuwuqi"} > 93600
+          or time() - arr_drift_last_success_seconds{host="yifuwuqi"} > 3600
+          or absent(arr_drift_last_success_seconds{host="yifuwuqi"})
+          or absent(arr_audit_last_success_seconds{host="yifuwuqi"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Arr inventory or maintenance data is incomplete or stale"
+      - alert: ArrPersistentDrift
+        expr: arr_drift_changes > 0 or arr_health_issues > 0 or arr_reconcile_failures > 0
+        for: 45m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Arr health or configuration needs review on {{ $labels.host }}"
+      - alert: ArrStorageLow
+        expr: node_filesystem_avail_bytes{host="yifuwuqi",mountpoint="/"} / node_filesystem_size_bytes{host="yifuwuqi",mountpoint="/"} < 0.1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Media host has less than 10% root filesystem space available"
   - name: security-identity
     rules:
       - alert: SecurityDuplicateIds
