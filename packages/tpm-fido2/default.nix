@@ -9,13 +9,13 @@
 
 buildGoModule {
   pname = "tpm-fido2";
-  version = "0.1.0-unstable-2026-12-31";
+  version = "0.2.0-unstable-2027-01-02";
 
   src = fetchFromGitHub {
     owner = "mc256";
     repo = "tpm-fido2-thinkpad-linux";
-    rev = "53199085a78155cba8a109092bc21a337206d990";
-    hash = "sha256-xDSNwymFRNl+lA1z3gEIB6gVYqK8jsNbCK8/S90dx0g=";
+    rev = "bad85a0e23138bc04fd7acace83e3926343d8a49";
+    hash = "sha256-WlJqDQOShtdsxFY0PwOck92vri5lCF4z8qzZnIeYpN8=";
   };
 
   vendorHash = "sha256-Q/FapUvEW/i7acfIPtlJqlTQ4/LKCeUJa3gU7xMX/C4=";

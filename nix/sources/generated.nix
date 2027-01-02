@@ -153,8 +153,8 @@
     version = "latest";
     src = dockerTools.pullImage {
       imageName = "qmcgaw/gluetun";
-      imageDigest = "sha256:0d0967e284defb6057872de46664cbad03ab10de0eada59752bf60bcbbe9a4de";
-      sha256 = "sha256-Gg04lYjIcOgnPmXun1UzrgdK2mC0HYqkyFN+cn1novw=";
+      imageDigest = "sha256:663048f4e4d141ed513c218893966a73e63dcce6ea679f6bd633db28e05faa2f";
+      sha256 = "sha256-DytLAnIdNqOPR1BW1bjy3wriqUUPUpTnGxxOmU2l3/E=";
       finalImageTag = "latest";
       arch = "amd64";
     };

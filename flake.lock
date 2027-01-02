@@ -103,11 +103,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798800446,
-        "narHash": "sha256-5Ovin1rnLST+4mQqTKFCEF4gOrKBMA7NQke97ni1SJ0=",
+        "lastModified": 1798893285,
+        "narHash": "sha256-AeuFbepgVyPF6S2vUpQ3+tx/Ms8W7MgM6RKkfWZgKxs=",
         "owner": "chaotic-cx",
         "repo": "nyx",
-        "rev": "0f38e2e713e96fde9645209fdef5614a381777a7",
+        "rev": "ed26cae9a0e16e189a218159718fdb71891ecb06",
         "type": "github"
       },
       "original": {
@@ -519,11 +519,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798887586,
-        "narHash": "sha256-CqdzxHzLHM8WQCguhpjEWwAdY2GcV21rGZGTzALoJIg=",
+        "lastModified": 1798901837,
+        "narHash": "sha256-u4uVWmuEielB99IxhLhaNkCDbEQVLiRXnb+qCZUp3uE=",
         "owner": "ggml-org",
         "repo": "llama.cpp",
-        "rev": "38004c66c115636ed1c281e4f0d941f1da4bd963",
+        "rev": "0ef1b2fa3ecc28d46507f290e1ebeef3b2c6360a",
         "type": "github"
       },
       "original": {
@@ -868,11 +868,11 @@
         "tinted-zed": "tinted-zed"
       },
       "locked": {
-        "lastModified": 1798832451,
-        "narHash": "sha256-GAGyk1V+HICNOTTehsgzui7J4S6xGE3IhE05MZ164hg=",
+        "lastModified": 1798896105,
+        "narHash": "sha256-EU63JNF3lRsSyiAYPaFlMEPhWgTzb8n0CpnbqgNsamI=",
         "owner": "nix-community",
         "repo": "stylix",
-        "rev": "4da0388198620721f0ea4df2f6a92e2869edf1df",
+        "rev": "b875340627aee2f5c88403a87f3d9ebdde624d82",
         "type": "github"
       },
       "original": {
