@@ -29,7 +29,7 @@ ______________________________________________________________________
 ```
 
 - **Primary Build Host (`yifuwuqi`)**: Accepts build delegations over SSH from clients, offloads compilation to configured remote builders, and stores resulting paths in the local Nix store.
-- **High-Performance Worker (`yitaishi`)**: Remote worker configured with `speedFactor = 360` to accelerate parallel C++/Rust/Linux kernel builds.
+- **High-Performance Worker (`yitaishi`)** accepts only jobs requiring `big-parallel` from `yifuwuqi`. In reverse, `yitaishi` can send up to two jobs without that feature to `yifuwuqi`. This prevents either host from routing the same derivation back. The feature is a package declaration, so an untagged build can still be expensive.
 - **Client Nodes (`yixiaoqing`, `yichuang`)**: Request closures from `yifuwuqi`, minimizing laptop battery drain (`yirukou` deploys prebuilt closures remotely via `deploy-rs` with distributed builds disabled).
 
 ______________________________________________________________________

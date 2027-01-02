@@ -150,6 +150,7 @@ let
       ];
       missingDirectives = lib.filter (d: !lib.elem d matchBlock) requiredDirectives;
       yitaishiMachine = lib.findFirst (m: m.hostName == "yitaishi") null c.nix.buildMachines;
+      yifuwuqiMachine = lib.findFirst (m: m.hostName == "yifuwuqi") null yitaishiLive.nix.buildMachines;
     in
     lib.optional (!c.nix.distributedBuilds) "yifuwuqi must enable nix.distributedBuilds"
     ++ lib.optional (
@@ -158,6 +159,16 @@ let
       || yitaishiMachine.protocol != "ssh-ng"
       || yitaishiMachine.speedFactor <= yifuwuqiHost.nixBuild.speedFactor
     ) "yifuwuqi buildMachines must prefer ssh-ng://nix-builder@yitaishi"
+    ++ lib.optional (
+      yitaishiMachine == null || yitaishiMachine.mandatoryFeatures != [ "big-parallel" ]
+    ) "yifuwuqi may send only big-parallel builds to yitaishi"
+    ++ lib.optional (
+      !yitaishiLive.nix.distributedBuilds
+      || yifuwuqiMachine == null
+      || yifuwuqiMachine.maxJobs != 2
+      || yifuwuqiMachine.mandatoryFeatures != [ ]
+      || lib.elem "big-parallel" yifuwuqiMachine.supportedFeatures
+    ) "yitaishi must allow two concurrent jobs on yifuwuqi and exclude big-parallel builds"
     ++ lib.optional (
       matchIdx == null
     ) "yifuwuqi ssh config missing `Match User nix-builder Host yitaishi`"

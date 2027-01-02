@@ -27,6 +27,11 @@ let
     builtins.attrNames
   ];
 
+  # Break speed ties by hostname so each job class follows a strict order.
+  rank = name: [
+    hosts.${name}.nixBuild.speedFactor
+    name
+  ];
   buildMachines = map (
     name:
     let
@@ -43,11 +48,16 @@ let
         maxJobs
         speedFactor
         systems
-        supportedFeatures
         ;
-      mandatoryFeatures = lib.optionals (remoteBuild.speedFactor < localBuild.speedFactor) [
-        "big-parallel"
-      ];
+      # Keep reciprocal routes disjoint. NixOS adds mandatory features to supported ones.
+      supportedFeatures =
+        if localBuild.remoteBuilder then
+          lib.remove "big-parallel" remoteBuild.supportedFeatures
+        else
+          remoteBuild.supportedFeatures;
+      mandatoryFeatures = lib.optional (
+        localBuild.remoteBuilder && rank name > rank hostName
+      ) "big-parallel";
     }
   ) builderNames;
 
