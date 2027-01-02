@@ -94,33 +94,35 @@ in
 
     systemd.enable = true;
 
-    enableSystemMonitoring = true; # System monitoring widgets (dgop)
-    enableVPN = true; # VPN management widget
-    enableDynamicTheming = true; # Wallpaper-based theming (matugen)
-    enableAudioWavelength = true; # Audio visualizer (cava)
-    enableCalendarEvents = true; # Calendar integration (khal)
+    enableSystemMonitoring = lib.mkDefault true; # System monitoring widgets (dgop)
+    enableVPN = lib.mkDefault true; # VPN management widget
+    enableDynamicTheming = lib.mkDefault true; # Wallpaper-based theming (matugen)
+    enableAudioWavelength = lib.mkDefault true; # Audio visualizer (cava)
+    enableCalendarEvents = lib.mkDefault true; # Calendar integration (khal)
 
-    settings = lib.recursiveUpdate dmsSettings {
-      customThemeFile = "${pkgs.writeText "yimoka.json" (builtins.toJSON yimokaTheme)}";
-      lockScreenInactiveColor = yimokaTheme.dark.background;
-      cursorSettings = {
-        inherit (themeAssets.cursor) size;
-        theme = themeAssets.cursor.name;
-      };
-      fontFamily = themeAssets.fonts.sansSerif.name;
-      monoFontFamily = themeAssets.fonts.monospace.name;
-      barConfigs = map (bar: bar // { screenPreferences = barScreenPreferences; }) dmsSettings.barConfigs;
-      # DMS treats [ "all" ] and [ ] here as every output.
-      screenPreferences = lib.genAttrs [
-        "notifications"
-        "osd"
-        "toast"
-        "lockScreen"
-        "notepad"
-      ] (_: barScreenPreferences);
-      animationDuration = scaleMs baseMs;
-      popoutAnimationDuration = scaleMs 150;
-      modalAnimationDuration = scaleMs 150;
-    };
+    settings = lib.mapAttrsRecursive (_: lib.mkDefault) (
+      lib.recursiveUpdate dmsSettings {
+        customThemeFile = "${pkgs.writeText "yimoka.json" (builtins.toJSON yimokaTheme)}";
+        lockScreenInactiveColor = yimokaTheme.dark.background;
+        cursorSettings = {
+          inherit (themeAssets.cursor) size;
+          theme = themeAssets.cursor.name;
+        };
+        fontFamily = themeAssets.fonts.sansSerif.name;
+        monoFontFamily = themeAssets.fonts.monospace.name;
+        barConfigs = map (bar: bar // { screenPreferences = barScreenPreferences; }) dmsSettings.barConfigs;
+        # DMS treats [ "all" ] and [ ] here as every output.
+        screenPreferences = lib.genAttrs [
+          "notifications"
+          "osd"
+          "toast"
+          "lockScreen"
+          "notepad"
+        ] (_: barScreenPreferences);
+        animationDuration = scaleMs baseMs;
+        popoutAnimationDuration = scaleMs 150;
+        modalAnimationDuration = scaleMs 150;
+      }
+    );
   };
 }

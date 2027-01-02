@@ -161,46 +161,48 @@ in
       ++ lib.optional (config.programs.umbriel.enable or false) config.programs.umbriel.package;
 
       # DMS owns layout, geometry, and shell/theme behavior; config.toml holds Noctalia-only keys.
-      settings = lib.recursiveUpdate (fromTOML (builtins.readFile ./config.toml)) (
-        dmsBridge
-        // {
-          inherit (barConfig) bar widget;
-          plugins = {
-            auto_update = "none";
-            source = [
-              {
-                name = "official";
-                kind = "path";
-                location = "${inputs.noctalia-plugins}";
-                enabled = true;
-              }
-              {
-                name = "community";
-                kind = "git";
-                location = "https://github.com/noctalia-dev/community-plugins";
-                enabled = true;
-              }
-            ];
-            enabled = [
-              "noctalia/bitwarden"
-              "noctalia/bongocat"
-              "noctalia/kaomoji"
-              "noctalia/mpvpaper"
-              "noctalia/notes"
-              "noctalia/screen_recorder"
-              "noctalia/timer"
-              "noctalia/translator"
-              "noctalia/wallhaven"
-              "noctalia/wallpaper_depth"
-              "noctalia/world_clock"
-              "tranzem/media-lyrics"
-            ]
-            ++ lib.optionals (config.programs.umbriel.enable or false) [
-              "noctalia/umbriel-companion"
-              "barrulus/umbriel-shaders"
-            ];
-          };
-        }
+      settings = lib.mapAttrsRecursive (_: lib.mkDefault) (
+        lib.recursiveUpdate (fromTOML (builtins.readFile ./config.toml)) (
+          dmsBridge
+          // {
+            inherit (barConfig) bar widget;
+            plugins = {
+              auto_update = "none";
+              source = [
+                {
+                  name = "official";
+                  kind = "path";
+                  location = "${inputs.noctalia-plugins}";
+                  enabled = true;
+                }
+                {
+                  name = "community";
+                  kind = "git";
+                  location = "https://github.com/noctalia-dev/community-plugins";
+                  enabled = true;
+                }
+              ];
+              enabled = [
+                "noctalia/bitwarden"
+                "noctalia/bongocat"
+                "noctalia/kaomoji"
+                "noctalia/mpvpaper"
+                "noctalia/notes"
+                "noctalia/screen_recorder"
+                "noctalia/timer"
+                "noctalia/translator"
+                "noctalia/wallhaven"
+                "noctalia/wallpaper_depth"
+                "noctalia/world_clock"
+                "tranzem/media-lyrics"
+              ]
+              ++ lib.optionals (config.programs.umbriel.enable or false) [
+                "noctalia/umbriel-companion"
+                "barrulus/umbriel-shaders"
+              ];
+            };
+          }
+        )
       );
 
       customPalettes.yimoka = import ./palette.nix { inherit dmsTheme c; };

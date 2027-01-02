@@ -7,6 +7,7 @@
 
 let
   canSleep = config.systemd.targets.sleep.enable or false;
+  canHibernate = config.systemd.targets.hibernate.enable or false;
 in
 {
   config = lib.mkIf (config.desktop.shell == "dms") {
@@ -18,34 +19,24 @@ in
 
       programs.dank-material-shell.settings = {
         lockBeforeSuspend = canSleep;
-        powerMenuActions =
-          if canSleep then
-            [
-              "reboot"
-              "logout"
-              "poweroff"
-              "lock"
-              "suspend"
-              "hibernate"
-              "restart"
-            ]
-          else
-            [
-              "reboot"
-              "logout"
-              "poweroff"
-              "lock"
-              "restart"
-            ];
+        powerMenuActions = [
+          "reboot"
+          "logout"
+          "poweroff"
+          "lock"
+        ]
+        ++ lib.optional canSleep "suspend"
+        ++ lib.optional canHibernate "hibernate"
+        ++ [ "restart" ];
       };
     };
 
     services = {
       accounts-daemon.enable = true;
-      printing.enable = true;
+      printing.enable = lib.mkDefault true;
 
       geoclue2 = {
-        enable = true;
+        enable = lib.mkDefault true;
         appConfig."dms" = {
           isAllowed = true;
           isSystem = true;

@@ -103,6 +103,8 @@ in
       yitaishiHm = yitaishiCfg.home-manager.users.yi;
       yixiaoqingCfg = self.nixosConfigurations.yixiaoqing.config;
       yixiaoqingHm = yixiaoqingCfg.home-manager.users.yi;
+      yixiaoqingDmsHm = umbrielDms.home-manager.users.yi;
+      dmsS = yixiaoqingDmsHm.programs.dank-material-shell.settings;
       n = yixiaoqingHm.programs.noctalia.settings;
       center = n.bar.main.center;
     in
@@ -137,6 +139,18 @@ in
             yixiaoqingCfg.xdg.mime.defaultApplications."inode/directory" == "dev.noctalia.luciole.desktop";
           luciolePortal =
             yixiaoqingCfg.xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" == "luciole;gtk";
+          powerSyncBothShells =
+            yixiaoqingHm.systemd.user.services ? yixiaoqing-power-sync
+            && yixiaoqingDmsHm.systemd.user.services ? yixiaoqing-power-sync
+            && yixiaoqingHm.systemd.user.paths ? yixiaoqing-power-sync
+            && yixiaoqingDmsHm.systemd.user.paths ? yixiaoqing-power-sync
+            && yixiaoqingHm.systemd.user.services ? yixiaoqing-bt-rfkill
+            && yixiaoqingDmsHm.systemd.user.services ? yixiaoqing-bt-rfkill;
+          batteryIdleParity =
+            n.idle.behavior.screen-off.timeout == dmsS.batteryMonitorTimeout
+            && n.idle.behavior.screen-off.locked_timeout == dmsS.batteryPostLockMonitorTimeout
+            && n.idle.behavior.lock.timeout == dmsS.batteryLockTimeout
+            && n.idle.behavior.lock-and-suspend.timeout == dmsS.batterySuspendTimeout;
         };
       };
       expected = {
@@ -161,6 +175,8 @@ in
           lucioleTemplate = true;
           lucioleMime = true;
           luciolePortal = true;
+          powerSyncBothShells = true;
+          batteryIdleParity = true;
         };
       };
     };

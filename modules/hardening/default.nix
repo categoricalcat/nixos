@@ -340,7 +340,6 @@ in
       accounts-daemon = "upstream accountsservice";
       bluetooth = "upstream bluez";
       chronyd = reason.chrony;
-      docker = "upstream docker daemon; container namespaces and a real /dev";
       inherit (reason) fstrim;
       greetd = "upstream greetd";
       lastlog2-import = reason.lastlog;
@@ -348,10 +347,6 @@ in
       reload-systemd-vconsole-setup = reason.vconsole;
       inherit (reason) sshd;
       tailscaled = reason.tailscale;
-      thermald = "upstream thermald";
-      thinkfan = "upstream thinkfan";
-      thinkfan-sleep = "upstream thinkfan sleep helper";
-      thinkfan-wakeup = "upstream thinkfan wakeup helper";
       tlp = "upstream TLP";
       tlp-pd = "upstream tlp-pd";
       tlp-sleep = "upstream tlp-sleep";

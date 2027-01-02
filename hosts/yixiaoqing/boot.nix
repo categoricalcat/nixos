@@ -11,24 +11,12 @@
 
     kernelModules = lib.mkAfter [
       "fuse"
-      "kvm-intel"
       "coretemp"
     ];
 
-    # ThinkPad-specific kernel parameters to fix lid/resume freeze
-    kernelParams = [
-      # Intel graphics fixes - minimal changes for better battery life
-      "i915.panel_use_ssc=0" # Alternative fix for display issues
-      "i915.enable_guc=3" # Enable GuC for better GPU power management
-      "i915.enable_psr=1"
-      "i915.enable_fbc=1"
-      "i915.fastboot=1"
-      "nvme_core.default_ps_max_latency_us=55000"
-
-      # ACPI and sleep fixes
-      "acpi_osi=\"Windows 2020\"" # Better ThinkPad ACPI compatibility
-      "mem_sleep_default=deep" # Ensure proper S3 sleep state
-      "acpi_sleep=s3_bios" # Use BIOS S3 sleep method
-    ];
+    # Lunar Lake (Core Ultra 7 266V / Xe2) uses the `xe` driver (per-chip
+    # PSR2/Panel Replay, FBC, SAGV, and DC5/DC6 enabled by default), native
+    # S0ix `s2idle` (no S3 hardware), and the kernel's 100 ms NVMe APST budget.
+    kernelParams = [ ];
   };
 }
