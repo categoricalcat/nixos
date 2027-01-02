@@ -89,13 +89,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   # 1. Bind strictly to HOST (defaulting to loopback 127.0.0.1) instead of wildcard
   #    0.0.0.0 so Digarr matches yifuwuqi's loopback-only local-ingress posture.
-  # 2. Send MediaBrowser Authorization instead of legacy X-Emby-Token for
-  #    jellyfin-playlist targets (Jellyfin 12.x rejects X-Emby-Token with 401;
-  #    src/core/clients/jellyfin.ts already uses MediaBrowser Token).
-  # 3. Disable thinking on OpenAI-compatible (llama.cpp) recommendation requests:
+  # 2. Disable thinking on OpenAI-compatible (llama.cpp) recommendation requests:
   #    Digarr has no setting for it, and thinking spends the 4096-token cap and
   #    the timeout before any answer is produced.
-  # 4. Drop the hardcoded 12s Kubernetes kube-proxy drain sleep on SIGTERM:
+  # 3. Drop the hardcoded 12s Kubernetes kube-proxy drain sleep on SIGTERM:
   #    single-node systemd has no LB probe cadence to wait out, and digarr
   #    orders after postgresql/lidarr/llama-cpp (serializing their shutdown).
   postPatch = ''
@@ -110,10 +107,6 @@ stdenv.mkDerivation (finalAttrs: {
       --replace-fail \
         '    await sleep(12_000)' \
         ""
-    substituteInPlace src/core/targets/jellyfin-family-playlist.ts \
-      --replace-fail \
-        "headers: { 'X-Emby-Token': apiKey }," \
-        'headers: type === "jellyfin-playlist" ? { Authorization: `MediaBrowser Token="''${apiKey}"` } : { "X-Emby-Token": apiKey },'
   '';
 
   env = {
