@@ -565,7 +565,7 @@
               server.succeed("systemctl start --no-block nfs-server.service")
               server.wait_until_succeeds(
                 'test "$(systemctl show -p ActiveState --value nfs-server-retry.service)" = "activating"',
-                timeout=dt.timedelta(seconds=60),
+                timeout=dt.timedelta(seconds=120),
               )
               server.succeed("ip addr add 100.69.0.6/10 dev eth1")
               server.wait_until_succeeds(

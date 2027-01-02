@@ -281,8 +281,8 @@ in
     assert goaccess_listeners == ["127.0.0.1:7890"], f"expected loopback only, got {goaccess_listeners}"
 
     # --- Wave 2 (yifuwuqi): sillytavern, loki, vector ---
-    check_confined(central, "sillytavern")
     central.wait_for_open_port(${toString sillytavernPort})
+    check_confined(central, "sillytavern")
     central.succeed(
         "curl --fail --silent --show-error -o /dev/null http://127.0.0.1:${toString sillytavernPort}/"
     )

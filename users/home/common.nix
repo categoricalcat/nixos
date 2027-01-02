@@ -94,27 +94,31 @@ in
       in
       lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         run ${
-          pkgs.writeShellApplication {
-            name = "deny-flake-config";
-            runtimeInputs = [
-              pkgs.coreutils
-              pkgs.jq
-            ];
-            text = ''
-              dest=${lib.escapeShellArg dest}
-              generated=${trustedSettings}
-              mkdir -p "$(dirname "$dest")"
-              if [[ -f "$dest" && ! -L "$dest" ]]; then
-                tmp="$(mktemp)"
-                jq -s '.[0] * .[1]' "$dest" "$generated" >"$tmp"
-                install -m 0644 "$tmp" "$dest"
-                rm -f "$tmp"
-              else
-                install -D -m 0644 "$generated" "$dest"
-              fi
-            '';
-          }
-        }/bin/deny-flake-config
+          lib.getExe (
+            pkgs.writeShellApplication {
+              name = "deny-flake-config";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.jq
+              ];
+              text = ''
+                dest=${lib.escapeShellArg dest}
+                generated=${trustedSettings}
+                dir="$(dirname "$dest")"
+                mkdir -p "$dir"
+                tmp="$(mktemp "$dir/.trusted-settings.XXXXXX")"
+                trap 'rm -f "$tmp"' EXIT
+                if [[ -s "$dest" && ! -L "$dest" ]]; then
+                  jq -n --slurpfile cur "$dest" --slurpfile gen "$generated" '($cur[0] // {}) * $gen[0]' >"$tmp"
+                else
+                  cat "$generated" >"$tmp"
+                fi
+                chmod 0644 "$tmp"
+                mv -f "$tmp" "$dest"
+              '';
+            }
+          )
+        }
       '';
   };
 }

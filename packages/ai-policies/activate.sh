@@ -6,6 +6,7 @@ new=$2
 old=$3
 home=$(realpath -e -- "$HOME")
 sources=$(realpath -e -- "$new/home-files")
+store_dir=${sources%/*}
 mapfile -t current <"$new/ai-policy-paths"
 
 # Frozen allowlist for the last generation without a policy manifest.
@@ -45,13 +46,22 @@ keep_retired() {
   printf 'ai-policies: keeping unowned retired policy %s\n' "$1" >&2
 }
 
+# Symlinks into another Home Manager generation (e.g. left when a later
+# activation hook aborts between linkGeneration and realizeAgentPolicies).
+is_hm_policy_link() {
+  local rel=$1 link=$2 prefix
+  prefix=${link%"/$rel"}
+  [[ $prefix != "$link" && $prefix == "$store_dir/"* ]] &&
+    [[ ${prefix#"$store_dir/"} =~ ^[0-9a-df-np-sv-z]{32}-home-manager-files$ ]]
+}
+
 prepare() {
   local rel=$1 target=$home/$1 prior=${previous[$1]-}
   [[ ! -e $target && ! -L $target ]] && return 0
   if [[ -L $target ]]; then
     local link
     link=$(readlink -- "$target")
-    if [[ $link == "$prior" || $link == "$sources/$rel" ]]; then
+    if [[ $link == "$prior" || $link == "$sources/$rel" ]] || is_hm_policy_link "$rel" "$link"; then
       return 0
     fi
     [[ ! -v active[$rel] ]] || conflict "$target"

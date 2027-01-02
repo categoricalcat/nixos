@@ -109,4 +109,38 @@ check_copies "$generation"
 for rel in .config/opencode/AGENTS.md .opencode/skills/nixos/SKILL.md .opencode/skills/etiquette/SKILL.md; do
   [[ ! -e $HOME/$rel && ! -L $HOME/$rel ]]
 done
-echo "Policy lifecycle: dry run, install, repeat, conflicts, legacy upgrade, manifest retirement passed"
+# Aborted HM activation symlinks (live or GC'd, from an intermediate
+# home-manager-files store path) recover cleanly without backups, while non-HM
+# or wrong-path store links still fail ownership checks.
+fresh_home
+aborted_store_dir=$(dirname "$(realpath -e "$generation/home-files")")
+live_aborted_hm_files=$(realpath -e "$orchestratorGeneration/home-files")
+dangling_aborted_hm_files="$aborted_store_dir/00000000000000000000000000000000-home-manager-files"
+mkdir -p "$HOME/.agents/skills/fp-check/references"
+ln -sfn "$live_aborted_hm_files/.agents/skills/fp-check/references/category-theory.md" \
+  "$HOME/.agents/skills/fp-check/references/category-theory.md"
+ln -sfn "$dangling_aborted_hm_files/.agents/skills/fp-check/references/haskell.md" \
+  "$HOME/.agents/skills/fp-check/references/haskell.md"
+DRY_RUN=1 "$activate" "$generation" "$generation" >/dev/null
+[[ -L $HOME/.agents/skills/fp-check/references/category-theory.md ]]
+[[ -L $HOME/.agents/skills/fp-check/references/haskell.md ]]
+"$activate" "$generation" "$generation"
+check_copies
+[[ ! -e $HOME/.agents/skills/fp-check/references/category-theory.md.bkp ]]
+[[ ! -e $HOME/.agents/skills/fp-check/references/haskell.md.bkp ]]
+
+fresh_home
+mkdir -p "$HOME/.agents/skills/fp-check/references"
+ln -sfn "$live_aborted_hm_files/.agents/skills/fp-check/references/haskell.md" \
+  "$HOME/.agents/skills/fp-check/references/category-theory.md"
+expect_conflict "$generation" "$generation"
+[[ -L $HOME/.agents/skills/fp-check/references/category-theory.md ]]
+
+fresh_home
+mkdir -p "$HOME/.agents/skills/fp-check/references"
+ln -sfn "$aborted_store_dir/00000000000000000000000000000000-other-derivation/.agents/skills/fp-check/references/category-theory.md" \
+  "$HOME/.agents/skills/fp-check/references/category-theory.md"
+expect_conflict "$generation" "$generation"
+[[ -L $HOME/.agents/skills/fp-check/references/category-theory.md ]]
+
+echo "Policy lifecycle: dry run, install, repeat, conflicts, legacy upgrade, manifest retirement, aborted-link recovery passed"
